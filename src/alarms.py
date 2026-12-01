@@ -104,7 +104,7 @@ class LambdaErrorAlarms:
             treat_missing_data=cw.TreatMissingData.NOT_BREACHING,
             alarm_description=(
                 f"Lambda {stack.stack_name}/{path} had {self.errors_per_5_minutes}+ errors in"
-                f" 5 minutes. Its logs: /aws/lambda/{node.ref}"
+                " 5 minutes. Check the function's configured CloudWatch log group."
             ),
         )
         if self.alarm_topic:
