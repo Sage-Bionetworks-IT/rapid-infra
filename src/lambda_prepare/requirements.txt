@@ -1,3 +1,8 @@
 # Bundled into the Prepare Lambda. boto3 is pinned for S3's conditional writes (IfNoneMatch,
 # IfMatch), which the runtime's own copy may predate.
 boto3==1.42.86
+# Traces (src/telemetry.py), at the versions that opentelemetry-instrumentation-botocore 0.67b1
+# pins in the Sync bundle: the test environment installs both bundles' requirements together
+opentelemetry-sdk==1.46.1
+opentelemetry-exporter-otlp-proto-http==1.46.1
+opentelemetry-instrumentation-botocore==0.67b1

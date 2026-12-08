@@ -775,6 +775,93 @@ def test_failure_email(pipeline_template):
     )
 
 
+TELEMETRY = {"enabled": True, "redact_attributes": ["rapid.file.path", "exception.message"]}
+# Each Lambda's stage, in its service name
+STAGES = {
+    "prepare.handler": "prepare",
+    "sync.resolve_storage": "resolve-storage",
+    "submitter.wait": "wait-for-submitter",
+    "sync.handler": "sync",
+    "finalize.handler": "finalize",
+    "submitter.record": "recorder",
+}
+
+
+def _telemetry_template(app, telemetry):
+    stack = SyncPipelineStack(
+        app,
+        "test-pipeline",
+        buckets=[BUCKET],
+        projects={"rapid-test-a": {"project_name": "RAPID A", "notify": NO_ONE}},
+        sync_config=SYNC,
+        synapse_aws_account_id="325565585839",
+        telemetry=telemetry,
+        project_name="rapid",
+        env_name="dev",
+    )
+    return Template.from_stack(stack)
+
+
+def _telemetry_env(function):
+    env = function["Environment"]["Variables"]
+    return {k: v for k, v in env.items() if k.startswith(("OTEL_", "TELEMETRY_"))}
+
+
+def test_telemetry_gives_every_lambda_the_xray_endpoint_and_the_right_to_send_to_it(app):
+    template = _telemetry_template(app, TELEMETRY)
+    functions = template.find_resources("AWS::Lambda::Function").values()
+    assert sorted(f["Properties"]["Handler"] for f in functions) == sorted(STAGES)
+    for handler, stage in STAGES.items():
+        env = _telemetry_env(_function(template, handler))
+        assert {**env, "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": None} == {
+            "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": None,
+            "OTEL_SERVICE_NAME": f"rapid-dev-{stage}",
+            "OTEL_RESOURCE_ATTRIBUTES": "deployment.environment=dev",
+            "TELEMETRY_REDACT": "rapid.file.path,exception.message",
+        }
+        # The stack's region
+        assert _render(env["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"]) == (
+            "https://xray.AWS::Region.amazonaws.com/v1/traces"
+        )
+        assert _grants(template, handler, "xray") == {("xray:PutTraceSegments", "*")}
+
+
+def test_telemetry_turns_on_transaction_search_once_xray_may_write_aws_spans(app):
+    template = _telemetry_template(app, TELEMETRY)
+    (policy_id,) = template.find_resources("AWS::Logs::ResourcePolicy")
+    (search,) = template.find_resources("AWS::XRay::TransactionSearchConfig").values()
+    assert search["Properties"] == {"IndexingPercentage": 1}
+    assert search["DependsOn"] == [policy_id]
+    (policy,) = template.find_resources("AWS::Logs::ResourcePolicy").values()
+    assert policy["Properties"]["PolicyName"] == "test-pipeline-transaction-search"
+    (statement,) = json.loads(_render(policy["Properties"]["PolicyDocument"]))["Statement"]
+    arn = "arn:aws:{}:AWS::Region:AWS::AccountId:"
+    assert statement == {
+        "Effect": "Allow",
+        "Principal": {"Service": "xray.amazonaws.com"},
+        "Action": "logs:PutLogEvents",
+        "Resource": [
+            arn.format("logs") + "log-group:aws/spans:*",
+            arn.format("logs") + "log-group:/aws/application-signals/data:*",
+        ],
+        "Condition": {
+            "ArnLike": {"aws:SourceArn": arn.format("xray") + "*"},
+            "StringEquals": {"aws:SourceAccount": "AWS::AccountId"},
+        },
+    }
+
+
+@pytest.mark.parametrize("telemetry", [None, {**TELEMETRY, "enabled": False}])
+def test_no_telemetry_settings_grant_or_transaction_search_unless_enabled(app, telemetry):
+    template = _telemetry_template(app, telemetry)
+    for function in template.find_resources("AWS::Lambda::Function").values():
+        assert _telemetry_env(function["Properties"]) == {}
+    for handler in STAGES:
+        assert _grants(template, handler, "xray") == set()
+    assert template.find_resources("AWS::XRay::TransactionSearchConfig") == {}
+    assert template.find_resources("AWS::Logs::ResourcePolicy") == {}
+
+
 def _alarms(template, metric_name):
     return {
         k: a["Properties"]
@@ -871,6 +958,9 @@ def test_repo_configs_synthesize(app, env):
             ),
             sync_config=config["SYNC"],
             synapse_aws_account_id=config["SYNAPSE"]["aws_account_id"],
+            telemetry=config.get("TELEMETRY"),
+            project_name=config["PROJECT_NAME"],
+            env_name=env,
         )
     app.synth()
 
@@ -885,7 +975,7 @@ def test_a_lambda_bundle_is_built_from_its_own_files_only(directory, tmp_path):
     rddc_files = tmp_path if directory == "lambda_prepare" else None
     staged = {p.name for p in Path(_stage(directory, rddc_files)).iterdir()}
     own = {p.name for p in Path("src", directory).iterdir() if p.suffix in (".py", ".json")}
-    assert staged == {*own, "requirements.txt", *(RDDC_FILES if rddc_files else ())}
+    assert staged == {*own, "requirements.txt", "telemetry.py", *(RDDC_FILES if rddc_files else ())}
 
 
 def test_a_stack_that_is_not_bundled_builds_no_validator(monkeypatch, request):

@@ -11,10 +11,10 @@ AWS_ACCOUNT: "766808016710"
 SYNAPSE:
   aws_account_id: "325565585839"
 
-SYNC:
-  tolerated_failure_percentage: 0
-
 ALARM_EMAIL: ""
+
+TELEMETRY:
+  enabled: true
 
 BUCKETS:
   # Globally unique S3 bucket name
