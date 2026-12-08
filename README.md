@@ -243,6 +243,32 @@ every file in the folder is uploaded.
   changed file becomes a new version of its Synapse entity.
 - Deleting from S3 does **not** delete from Synapse.
 
+### The schema
+
+`src/lambda_prepare/rddc_sidecar.schema.json` is rddc-model's
+`schema/generated/rddc_sidecar.schema.json`, copied unchanged at commit
+`f82ad9d4ce520c06eb48b410be626884c0defea1`. `rddc_classes.json` beside it holds what the JSON
+Schema leaves out (each file class's modality and sensitivity), from `schema/data.yaml` at the
+same commit. Only the schema's own version is accepted. To move to another commit:
+
+```console
+git -C ../rddc-model checkout <sha>
+python tools/copy_rddc_schema.py --rddc-model ../rddc-model
+```
+
+then set `RDDC_MODEL_SHA` in `src/lambda_prepare/prepare.py`, and the SHA here.
+
+### Test batches
+
+```console
+python tools/make_fixtures.py --bucket <bucket> --source-id <source_id> \
+    --contributor-id <contributor_id> --out ./fixtures [--files 10000]
+```
+
+writes synthetic batches: valid ones, changed ones, and one for each rejection and each file
+finding, plus `./fixtures/EXPECTED.md`, which says how to upload each and what its report should
+show. `--files N` adds a batch of N files.
+
 ## Indexing code
 
 `src/lambda_sync/indexer.py` is ported from

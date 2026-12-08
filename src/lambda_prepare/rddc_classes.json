@@ -1,0 +1,275 @@
+{
+  "rddcModelSha": "f82ad9d4ce520c06eb48b410be626884c0defea1",
+  "fileClasses": {
+    "rddc:AudioFile": {
+      "modality": "audio",
+      "fixedSensitivity": {},
+      "defaultSensitivity": {
+        "containsSubStateGeography": false
+      },
+      "fileSetClass": null
+    },
+    "rddc:BamFile": {
+      "modality": "genomics",
+      "fixedSensitivity": {
+        "containsDates": false,
+        "containsSubStateGeography": false,
+        "containsFreeText": false,
+        "containsBiometricIdentifiers": false
+      },
+      "defaultSensitivity": {},
+      "fileSetClass": null
+    },
+    "rddc:CcdaDocumentFile": {
+      "modality": "clinical_ccda",
+      "fixedSensitivity": {},
+      "defaultSensitivity": {},
+      "fileSetClass": "rddc:CcdaDocumentSet"
+    },
+    "rddc:ClinicalDocumentFile": {
+      "modality": "clinical_text",
+      "fixedSensitivity": {
+        "containsFreeText": true
+      },
+      "defaultSensitivity": {},
+      "fileSetClass": null
+    },
+    "rddc:ConsentFile": {
+      "modality": "consent",
+      "fixedSensitivity": {},
+      "defaultSensitivity": {
+        "containsSubStateGeography": false,
+        "containsFreeText": false,
+        "containsBiometricIdentifiers": false
+      },
+      "fileSetClass": null
+    },
+    "rddc:CramFile": {
+      "modality": "genomics",
+      "fixedSensitivity": {
+        "containsDates": false,
+        "containsSubStateGeography": false,
+        "containsFreeText": false,
+        "containsBiometricIdentifiers": false
+      },
+      "defaultSensitivity": {},
+      "fileSetClass": null
+    },
+    "rddc:DicomImageFile": {
+      "modality": "imaging",
+      "fixedSensitivity": {},
+      "defaultSensitivity": {},
+      "fileSetClass": null
+    },
+    "rddc:DicomWaveformFile": {
+      "modality": "sensor",
+      "fixedSensitivity": {},
+      "defaultSensitivity": {
+        "containsBiometricIdentifiers": false
+      },
+      "fileSetClass": null
+    },
+    "rddc:DifferentialDiagnosisFile": {
+      "modality": "diagnosis_support",
+      "fixedSensitivity": {},
+      "defaultSensitivity": {
+        "containsSubStateGeography": false,
+        "containsBiometricIdentifiers": false
+      },
+      "fileSetClass": null
+    },
+    "rddc:DocumentationFile": {
+      "modality": "metadata",
+      "fixedSensitivity": {},
+      "defaultSensitivity": {
+        "containsDates": false,
+        "containsSubStateGeography": false,
+        "containsFreeText": false,
+        "containsBiometricIdentifiers": false
+      },
+      "fileSetClass": null
+    },
+    "rddc:EdfSignalFile": {
+      "modality": "sensor",
+      "fixedSensitivity": {},
+      "defaultSensitivity": {
+        "containsSubStateGeography": false,
+        "containsBiometricIdentifiers": false
+      },
+      "fileSetClass": null
+    },
+    "rddc:FacialImagingFile": {
+      "modality": "imaging",
+      "fixedSensitivity": {
+        "containsBiometricIdentifiers": true
+      },
+      "defaultSensitivity": {},
+      "fileSetClass": null
+    },
+    "rddc:FastqFile": {
+      "modality": "genomics",
+      "fixedSensitivity": {
+        "containsDates": false,
+        "containsSubStateGeography": false,
+        "containsFreeText": false,
+        "containsBiometricIdentifiers": false
+      },
+      "defaultSensitivity": {},
+      "fileSetClass": null
+    },
+    "rddc:FhirBundleFile": {
+      "modality": "clinical_fhir",
+      "fixedSensitivity": {},
+      "defaultSensitivity": {},
+      "fileSetClass": "rddc:FhirBundleCollection"
+    },
+    "rddc:FhirNdjsonFile": {
+      "modality": "clinical_fhir",
+      "fixedSensitivity": {},
+      "defaultSensitivity": {},
+      "fileSetClass": "rddc:FhirBulkExport"
+    },
+    "rddc:FhirResourceFile": {
+      "modality": "clinical_fhir",
+      "fixedSensitivity": {},
+      "defaultSensitivity": {},
+      "fileSetClass": "rddc:FhirResourceCollection"
+    },
+    "rddc:GeneExpressionFile": {
+      "modality": "genomics",
+      "fixedSensitivity": {
+        "containsDates": false,
+        "containsSubStateGeography": false,
+        "containsFreeText": false,
+        "containsBiometricIdentifiers": false
+      },
+      "defaultSensitivity": {},
+      "fileSetClass": null
+    },
+    "rddc:GenericFile": {
+      "modality": "other",
+      "fixedSensitivity": {},
+      "defaultSensitivity": {},
+      "fileSetClass": null
+    },
+    "rddc:GeneticTestResultFile": {
+      "modality": "genetic_testing",
+      "fixedSensitivity": {},
+      "defaultSensitivity": {
+        "containsSubStateGeography": false,
+        "containsBiometricIdentifiers": false
+      },
+      "fileSetClass": null
+    },
+    "rddc:GermlineVariantFile": {
+      "modality": "genomics",
+      "fixedSensitivity": {
+        "containsDates": false,
+        "containsSubStateGeography": false,
+        "containsFreeText": false,
+        "containsBiometricIdentifiers": false
+      },
+      "defaultSensitivity": {},
+      "fileSetClass": null
+    },
+    "rddc:ImageFile": {
+      "modality": "imaging",
+      "fixedSensitivity": {},
+      "defaultSensitivity": {
+        "containsSubStateGeography": false
+      },
+      "fileSetClass": null
+    },
+    "rddc:IndexFile": {
+      "modality": "genomics",
+      "fixedSensitivity": {
+        "containsDates": false,
+        "containsSubStateGeography": false,
+        "containsFreeText": false,
+        "containsBiometricIdentifiers": false
+      },
+      "defaultSensitivity": {},
+      "fileSetClass": null
+    },
+    "rddc:IntakeFormFile": {
+      "modality": "intake_form",
+      "fixedSensitivity": {},
+      "defaultSensitivity": {
+        "containsBiometricIdentifiers": false
+      },
+      "fileSetClass": null
+    },
+    "rddc:OmopTableFile": {
+      "modality": "clinical_omop",
+      "fixedSensitivity": {},
+      "defaultSensitivity": {
+        "containsBiometricIdentifiers": false
+      },
+      "fileSetClass": "rddc:OmopCdmInstance"
+    },
+    "rddc:SensorMeasureFile": {
+      "modality": "sensor",
+      "fixedSensitivity": {},
+      "defaultSensitivity": {
+        "containsSubStateGeography": false,
+        "containsFreeText": false,
+        "containsBiometricIdentifiers": false
+      },
+      "fileSetClass": null
+    },
+    "rddc:SomaticVariantFile": {
+      "modality": "genomics",
+      "fixedSensitivity": {
+        "containsDates": false,
+        "containsSubStateGeography": false,
+        "containsFreeText": false,
+        "containsBiometricIdentifiers": false
+      },
+      "defaultSensitivity": {},
+      "fileSetClass": null
+    },
+    "rddc:TabularFile": {
+      "modality": "clinical_tabular",
+      "fixedSensitivity": {},
+      "defaultSensitivity": {},
+      "fileSetClass": null
+    },
+    "rddc:UnalignedBamFile": {
+      "modality": "genomics",
+      "fixedSensitivity": {
+        "containsDates": false,
+        "containsSubStateGeography": false,
+        "containsFreeText": false,
+        "containsBiometricIdentifiers": false
+      },
+      "defaultSensitivity": {},
+      "fileSetClass": null
+    },
+    "rddc:VendorSignalFile": {
+      "modality": "sensor",
+      "fixedSensitivity": {},
+      "defaultSensitivity": {
+        "containsSubStateGeography": false,
+        "containsBiometricIdentifiers": false
+      },
+      "fileSetClass": null
+    },
+    "rddc:VideoFile": {
+      "modality": "video",
+      "fixedSensitivity": {},
+      "defaultSensitivity": {
+        "containsSubStateGeography": false
+      },
+      "fileSetClass": null
+    },
+    "rddc:WfdbSignalFile": {
+      "modality": "sensor",
+      "fixedSensitivity": {},
+      "defaultSensitivity": {
+        "containsSubStateGeography": false,
+        "containsBiometricIdentifiers": false
+      },
+      "fileSetClass": null
+    }
+  }
+}

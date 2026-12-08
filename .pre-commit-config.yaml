@@ -9,8 +9,9 @@ repos:
     rev: v6.0.0
     hooks:
       - id: end-of-file-fixer
-        # Synapse's icons, byte for byte (tools/copy_synapse_theme.py)
-        exclude: ^src/web/icons/
+        # Byte-for-byte copies: rddc-model's schema, which ends in a blank line, and Synapse's
+        # icons (tools/copy_synapse_theme.py)
+        exclude: ^(src/lambda_prepare/rddc_sidecar\.schema\.json|src/web/icons/.*)$
       - id: mixed-line-ending
       - id: trailing-whitespace
       - id: check-json
