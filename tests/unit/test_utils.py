@@ -200,10 +200,22 @@ def test_submitter_wait_bounds_are_valid(seconds):
     validate_config(_with(SYNC__submitter_wait_seconds=seconds))
 
 
-def test_telemetry_is_off_by_default_and_on_in_dev_and_sandbox():
+def test_telemetry_is_off_by_default_and_on_in_every_environment():
+    with open("config/aws/base.yaml") as base:
+        assert yaml.safe_load(base)["TELEMETRY"] == {
+            "enabled": False,
+            "redact_attributes": [],
+        }
+    # What can identify someone is redacted in prod
     assert load_context_config("prod")["TELEMETRY"] == {
-        "enabled": False,
-        "redact_attributes": [],
+        "enabled": True,
+        "redact_attributes": [
+            "rapid.file.path",
+            "rapid.file.name",
+            "rapid.sidecar.key",
+            "synapse.file.name",
+            "span.name",
+        ],
     }
     assert load_context_config("dev")["TELEMETRY"]["enabled"] is True
     assert load_context_config("sandbox")["TELEMETRY"]["enabled"] is True

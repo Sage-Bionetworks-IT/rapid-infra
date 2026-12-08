@@ -29,12 +29,16 @@ import os
 
 import boto3
 from botocore.exceptions import ClientError
+from opentelemetry import trace
 
 import report
+import telemetry
 from sync import _clients, _synapse
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
+
+telemetry.setup("finalize")
 
 s3 = boto3.client("s3")
 
@@ -52,6 +56,7 @@ NO_SUBMITTER = {
 ROW_KEYS = [*report.COLUMNS, "annotations"]
 
 
+@telemetry.traced("finalize")
 def handler(event, _context):
     try:
         rows = report_rows(event)
@@ -62,10 +67,18 @@ def handler(event, _context):
         write_outcome(event, rows, result, published)
     finally:
         release_lock(event["bucket"], event["prefix"], event["executionArn"])
+    trace.get_current_span().set_attributes(
+        {
+            "rapid.outcome": result["outcome"],
+            "rapid.row_count": len(rows),
+            **telemetry.status_counts(rows),
+        }
+    )
     logger.info(json.dumps({"event": "run_finalized", "runId": event["runId"], **result}))
     return result
 
 
+@telemetry.tracer.start_as_current_span("merge results")
 def report_rows(event: dict) -> list:
     """
     The receipt's rows, each that qualified (status None) completed with its file's Map
@@ -114,8 +127,9 @@ def _publish(event: dict, rows: list, *, failed: bool) -> dict | None:
             **report.publish(syn, event, rows, folder_id, run_outcome),
             "batchFolderId": folder_id,
         }
-    except Exception:
+    except Exception as e:
         _clients.pop(secret_arn, None)
+        trace.get_current_span().record_exception(e)
         logger.exception(json.dumps({"event": "report_failed", "runId": event["runId"]}))
         return None
     return published
@@ -220,6 +234,7 @@ def outcome(rows: list, *, rejected: bool, failed: bool) -> str:
     return "SUCCEEDED"
 
 
+@telemetry.tracer.start_as_current_span("release lock")
 def release_lock(bucket: str, prefix: str, execution_arn: str) -> None:
     # The lock's key, as prepare.lock_key() builds it
     key = f"locks/{bucket}/{prefix}lock.json"

@@ -17,6 +17,8 @@ import subprocess
 import tempfile
 from pathlib import Path, PurePosixPath
 
+import telemetry
+
 SIDECAR_SUFFIX = "_sidecar.json"
 
 _RDDC_FILES = Path(os.environ.get("RDDC_FILES") or Path(__file__).parent)
@@ -194,6 +196,7 @@ def folder_issues(bucket: str, prefix: str) -> list:
     ]
 
 
+@telemetry.tracer.start_as_current_span("check sidecar")
 def check_sidecar(doc: dict, *, bucket, prefix, source_id, contributor_id) -> list:
     """The sidecar's checks, schema and model-rule errors included: any issue rejects the batch."""
     issues = []
@@ -251,6 +254,7 @@ def check_sidecar(doc: dict, *, bucket, prefix, source_id, contributor_id) -> li
     return issues + errors
 
 
+@telemetry.tracer.start_as_current_span("validate sidecar")
 def validator_errors(doc: dict) -> list:
     """
     The errors rddc-sidecar's validator finds in the sidecar's document: its JSON Schema and its
@@ -422,6 +426,7 @@ def file_metadata(item: dict, doc: dict, sets: dict):
     return content_type or None, annotations
 
 
+@telemetry.tracer.start_as_current_span("compare files")
 def file_rows(files, listing: dict, *, prefix: str, batch_id: str, doc=None):
     """
     One report row per declared file and per object in the folder, sorted by relative path,
