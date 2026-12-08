@@ -9,10 +9,11 @@ from jsonschema import Draft201909Validator
 
 sys.path.insert(0, str(Path(__file__).parents[2] / "tools"))
 import make_fixtures  # noqa: E402
+import receipt  # noqa: E402
 from src import rddc_sidecar  # noqa: E402
 
 BUCKET, SOURCE, CONTRIBUTOR, BATCH = "provider-a", "src-01", "org-01", "fx-01"
-# The pinned JSON Schema only, not the model rules
+# The pinned JSON Schema only; test_good_batches_pass_the_pinned_validator runs the model rules too
 SCHEMA_VALIDATOR = Draft201909Validator(rddc_sidecar.schema())
 VISITS = "registry/visits.csv"
 
@@ -57,6 +58,11 @@ def test_good_batches_match_the_schema_and_list_exactly_their_files(out, name):
     items, files = file_items(s), data_files(out, name)
     assert items.keys() == files.keys()
     assert all(matches(items[path], content) for path, content in files.items())
+
+
+@pytest.mark.parametrize("name", ["good", "large"])
+def test_good_batches_pass_the_pinned_validator(out, name, validator):
+    assert receipt.validator_errors((out / name / make_fixtures.SIDECAR).read_bytes()) == []
 
 
 def test_good_has_a_patient_file_in_a_fhir_file_set(out):
@@ -159,3 +165,14 @@ def test_output_is_the_same_on_every_run(out, tmp_path):
         assert (tmp_path / folder.name / make_fixtures.SIDECAR).read_bytes() == (
             folder / make_fixtures.SIDECAR
         ).read_bytes()
+
+
+def test_expected_names_a_rejected_sidecars_report_after_its_folder(out):
+    text = (out / "EXPECTED.md").read_text()
+
+    assert f"| `reject-invalid-json` | `_{SOURCE}_{BATCH}-reject-invalid-json` |" in text
+    assert f"| `reject-url` | `_{SOURCE}_{BATCH}-reject-url` |" in text
+    assert f"| `reject-schema` | `_{SOURCE}_{BATCH}-reject-schema` |" in text
+    assert f"| `reject-folder` | `_site-a_2026-12_{BATCH}-reject-folder` |" in text
+    # Not rejected: its batchId names the report
+    assert f"| `good` | `{BATCH}` |" in text

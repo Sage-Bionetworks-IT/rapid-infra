@@ -55,7 +55,7 @@ def _item(key, secret_arn=SECRET_A):
 
 
 def test_resolve_storage(env):
-    # Prepare's output
+    # Part of Prepare's run context
     prepared = {
         "bucket": "provider-a",
         "prefix": "b/",

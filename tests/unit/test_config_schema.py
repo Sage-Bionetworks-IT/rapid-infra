@@ -7,6 +7,7 @@ from pathlib import Path
 import yaml
 from jsonschema import Draft7Validator
 
+import receipt
 from src.config_schema import bundle
 from src.synapse_template import PERMISSIONS, find_refs, load_template
 from src.utils import load_context_config
@@ -89,3 +90,7 @@ def test_the_acl_levels_are_the_permissions():
     assert list(levels) == list(PERMISSIONS)
     for level, access in PERMISSIONS.items():
         assert levels[level]["description"] == f"Access types: {', '.join(access)}."
+
+
+def test_the_report_rows_columns_are_the_receipts():
+    assert list(DEFINITIONS["ReportRow"]["properties"]) == receipt._COLUMNS

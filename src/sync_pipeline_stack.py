@@ -29,7 +29,8 @@ _ARCH = lambda_.Architecture.ARM_64
 # The Rust target of _ARCH, for the Prepare bundle's rddc-sidecar validator
 _RDDC_TARGET = {"arm64": "aarch64", "x86_64": "x86_64"}[_ARCH.name] + "-unknown-linux-musl"
 
-# Any key that ends in this is a sidecar, in any folder
+# Any key that ends in this starts a run, in any folder: Prepare rejects a sidecar outside its
+# batch's folder
 _SIDECAR_SUFFIX = "_sidecar.json"
 
 # Lambda service errors are retried by LambdaInvoke's default retrier (retry_on_service_exceptions)
@@ -60,14 +61,16 @@ class SyncPipelineStack(cdk.Stack):
         S3 "Object Created" (EventBridge, from each SynapseBucketStack bucket)
           → EventBridge rule: key ends with _sidecar.json, bucket is a configured one
             → Step Functions:
-                Prepare         read + validate the sidecar, find the bucket's Synapse project
-                                (by name) and its service account's PAT secret, from config
+                Prepare         check the sidecar and its folder, write the receipt and the
+                                items to the results bucket, and build the run context
+                                (prepare.py)
                 ResolveStorage  the project's ID and its storage location on the bucket, looked
                                 up, never created: tools/setup_synapse_projects.py sets them up
-                                after every deploy. Missing: the execution fails at once
+                                after every deploy. A rejected batch goes on to Finalize
                 SyncFiles       Distributed Map over ListObjectsV2(bucket, folder/)
                                   → one sync Lambda per object (indexer.index_object)
-                Succeed         per-file results are written to the results bucket
+                Finalize        the outcome from the receipt. FAILED: Fail (also after a
+                                caught ResolveStorage or SyncFiles error)
 
     Re-uploading a sidecar re-runs the folder; unchanged files (same MD5) are left alone.
     Nested folders are included (ListObjectsV2 is recursive). Deleting from S3 does not delete
@@ -107,7 +110,41 @@ class SyncPipelineStack(cdk.Stack):
         }
 
         # -------------------
-        # Prepare Lambda: sidecar event → {bucket, prefix, project_id}
+        # Per-run files (runs/<runId>/: receipt, items, Map results), in the results bucket
+        # -------------------
+        self.results_bucket = s3.Bucket(
+            self,
+            "ResultsBucket",
+            encryption=s3.BucketEncryption.S3_MANAGED,
+            block_public_access=s3.BlockPublicAccess.BLOCK_ALL,
+            object_ownership=s3.ObjectOwnership.BUCKET_OWNER_ENFORCED,
+            enforce_ssl=True,
+            lifecycle_rules=[
+                s3.LifecycleRule(
+                    expiration=cdk.Duration.days(sync_config["results_retention_days"])
+                )
+            ],
+        )
+        results_env = {"RESULTS_BUCKET": self.results_bucket.bucket_name}
+        runs = self.results_bucket.arn_for_objects("runs/*")
+
+        # Each Lambda directory with its requirements.txt
+        bundling = cdk.BundlingOptions(
+            image=_RUNTIME.bundling_image,
+            platform="linux/arm64",
+            command=[
+                "bash",
+                "-c",
+                "shopt -s nullglob"
+                " && pip install --no-cache-dir -r requirements.txt -t /asset-output"
+                " && cp *.py *.json /asset-output/"
+                # synapseclient's wheel installs a sample home/runner/.synapseConfig data file
+                " && rm -rf /asset-output/home",
+            ],
+        )
+
+        # -------------------
+        # Prepare Lambda: sidecar event → the run context, after the receipt checks
         # -------------------
         # The Prepare bundle also gets the pinned rddc-sidecar files for _ARCH, which are built
         # only when this stack is bundled
@@ -119,18 +156,31 @@ class SyncPipelineStack(cdk.Stack):
             architecture=_ARCH,
             handler="prepare.handler",
             code=lambda_.Code.from_asset(_prepare_stage(rddc_files)),
-            timeout=cdk.Duration.seconds(30),
-            memory_size=256,
+            environment=results_env,
+            # Parses the whole sidecar in memory, and validates every file entry
+            timeout=cdk.Duration.minutes(15),
+            memory_size=sync_config["prepare_memory_mb"],
             log_group=logs.LogGroup(
                 self, "PrepareFunctionLogs", retention=logs.RetentionDays.ONE_YEAR
             ),
         )
-        # Sidecars only, never a data file
+        # Sidecars are the only provider-bucket objects Prepare reads, never a data file. It also
+        # reads a sidecar's first version, to compare it with the one sent again
         self.prepare_fn.add_to_role_policy(
             iam.PolicyStatement(
-                actions=["s3:GetObject"],
+                actions=["s3:GetObject", "s3:GetObjectVersion"],
                 resources=[f"{arn}/*{_SIDECAR_SUFFIX}" for arn in bucket_arns],
             )
+        )
+        # To list the batch folder's latest versions. With s3:ListBucket, S3 answers a missing
+        # key with NoSuchKey rather than AccessDenied, which _open relies on
+        self.prepare_fn.add_to_role_policy(
+            iam.PolicyStatement(
+                actions=["s3:ListBucket", "s3:ListBucketVersions"], resources=bucket_arns
+            )
+        )
+        self.prepare_fn.add_to_role_policy(
+            iam.PolicyStatement(actions=["s3:PutObject"], resources=[runs])
         )
 
         # -------------------
@@ -141,18 +191,6 @@ class SyncPipelineStack(cdk.Stack):
             # so a deprecation shows up before the major version that removes it
             "PYTHONWARNINGS": "default::DeprecationWarning",
         }
-        bundling = cdk.BundlingOptions(
-            image=_RUNTIME.bundling_image,
-            platform="linux/arm64",
-            command=[
-                "bash",
-                "-c",
-                "pip install --no-cache-dir -r requirements.txt -t /asset-output"
-                " && cp *.py /asset-output/"
-                # synapseclient's wheel installs a sample home/runner/.synapseConfig data file
-                " && rm -rf /asset-output/home",
-            ],
-        )
         self.sync_fn = lambda_.Function(
             self,
             "SyncFunction",
@@ -191,21 +229,23 @@ class SyncPipelineStack(cdk.Stack):
             secret.grant_read(self.sync_fn)
             secret.grant_read(self.storage_fn)
 
-        # -------------------
-        # Per-run results (one JSON result per file), written by the Distributed Map
-        # -------------------
-        self.results_bucket = s3.Bucket(
+        # Same bundle, once per execution: the outcome
+        self.finalize_fn = lambda_.Function(
             self,
-            "ResultsBucket",
-            encryption=s3.BucketEncryption.S3_MANAGED,
-            block_public_access=s3.BlockPublicAccess.BLOCK_ALL,
-            object_ownership=s3.ObjectOwnership.BUCKET_OWNER_ENFORCED,
-            enforce_ssl=True,
-            lifecycle_rules=[
-                s3.LifecycleRule(
-                    expiration=cdk.Duration.days(sync_config["results_retention_days"])
-                )
-            ],
+            "FinalizeFunction",
+            runtime=_RUNTIME,
+            architecture=_ARCH,
+            handler="finalize.handler",
+            code=lambda_.Code.from_asset("src/lambda_sync", bundling=bundling),
+            environment=results_env,
+            timeout=cdk.Duration.minutes(5),
+            memory_size=sync_config["finalize_memory_mb"],
+            log_group=logs.LogGroup(
+                self, "FinalizeFunctionLogs", retention=logs.RetentionDays.ONE_YEAR
+            ),
+        )
+        self.finalize_fn.add_to_role_policy(
+            iam.PolicyStatement(actions=["s3:GetObject"], resources=[runs])
         )
 
         # -------------------
@@ -216,6 +256,8 @@ class SyncPipelineStack(cdk.Stack):
         sources = {
             b["bucket_name"]: {
                 "project_name": project_names[b["bucket_name"]],
+                "source_id": b["source_id"],
+                "contributor_id": b["contributor_id"],
                 "service_account_id": str(b["service_account_id"]),
                 "pat_secret_arn": self.pat_secrets[str(b["service_account_id"])].secret_arn,
             }
@@ -289,8 +331,34 @@ class SyncPipelineStack(cdk.Stack):
         )
         sync_files.item_processor(sync_file)
 
-        definition = (
-            prepare.next(resolve_storage).next(sync_files).next(sfn.Succeed(self, "Synced"))
+        finalize = tasks.LambdaInvoke(
+            self,
+            "Finalize",
+            lambda_function=self.finalize_fn,
+            payload_response_only=True,
+            result_path="$.finalize",
+        )
+        finalize.next(
+            sfn.Choice(self, "CheckOutcome")
+            .when(
+                sfn.Condition.string_equals("$.finalize.outcome", "FAILED"),
+                sfn.Fail(
+                    self,
+                    "Failed",
+                    error="SyncFailed",
+                    cause="A step or a file failed: see Finalize's input, and the run's receipt",
+                ),
+            )
+            .otherwise(sfn.Succeed(self, "Synced"))
+        )
+        # The error goes to $.error. Prepare has no catch: if it fails, the execution fails.
+        resolve_storage.add_catch(finalize, result_path="$.error")
+        sync_files.add_catch(finalize, result_path="$.error")
+
+        definition = prepare.next(resolve_storage).next(
+            sfn.Choice(self, "CheckRejected")
+            .when(sfn.Condition.boolean_equals("$.rejected", True), finalize)
+            .otherwise(sync_files.next(finalize))
         )
 
         self.state_machine = sfn.StateMachine(

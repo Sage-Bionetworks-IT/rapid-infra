@@ -19,6 +19,22 @@
       "maximum": 100,
       "default": 0
     },
+    "prepare_memory_mb": {
+      "title": "Prepare memory",
+      "description": "Memory (MB) of the Prepare Lambda, which parses the whole sidecar, within Lambda's range. A run whose sidecar needs more fails.",
+      "type": "integer",
+      "minimum": 128,
+      "maximum": 10240,
+      "default": 2048
+    },
+    "finalize_memory_mb": {
+      "title": "Finalize memory",
+      "description": "Memory (MB) of the Finalize Lambda: Lambda's range.",
+      "type": "integer",
+      "minimum": 128,
+      "maximum": 10240,
+      "default": 1024
+    },
     "results_retention_days": {
       "title": "Results retention",
       "description": "Days the per-run result files are kept in the results bucket.",
@@ -27,5 +43,6 @@
       "default": 90
     }
   },
+  "required": ["prepare_memory_mb", "finalize_memory_mb"],
   "additionalProperties": false
 }

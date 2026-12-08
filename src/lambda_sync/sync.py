@@ -1,8 +1,8 @@
 """
-The sync execution's Synapse steps. Two handlers in one bundle:
+The sync execution's Synapse steps: two handlers in the sync bundle, which also holds finalize.py.
 
 resolve_storage  once per execution, before the Map:
-    Input:  Prepare's output (prepare.py): {"bucket", "projectName", "patSecretArn", ...}
+    Input:  the run context (prepare.py): {"bucket", "projectName", "patSecretArn", ...}
     Output: {"projectId", "dataStorageLocationId"}
     The bucket's project and its storage location on the bucket (indexer.resolve_storage),
     looked up once rather than per file. Never created here: tools/setup_synapse_projects.py
