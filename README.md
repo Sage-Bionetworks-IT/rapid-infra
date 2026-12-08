@@ -191,15 +191,17 @@ Actions → Variables). `pages.yaml` then publishes it on every push to `dev`.
 ```console
 pip install synapseclient boto3
 export SYNAPSE_AUTH_TOKEN=<personal access token>     # or ~/.synapseConfig
-python tools/contribute.py --sts-folder <sts folder synID> ./my-batch data/my-batch
+python tools/contribute.py --sts-folder <sts folder synID> ./my-batch
 ```
 
-`./my-batch` needs a `sidecar.json` (any JSON object). This uploads every other file under
-`./my-batch` to `s3://<bucket>/data/my-batch/…`, then the sidecar last, which indexes the
-folder: the files appear in the project at `data/my-batch/…`.
+`./my-batch` needs exactly one `*_sidecar.json`, at its top level: a JSON object whose `url` is
+the folder to upload to, `s3://<bucket>/<folder>/` (the bucket of the `sts` folder's
+credentials, and a folder, not the bucket root). This uploads every other file under
+`./my-batch` to `s3://<bucket>/<folder>/…`, then the sidecar last, under its own name, which
+indexes the folder: the files appear in the project at `<folder>/…`.
 
 `python tools/contribute_mock_data.py` contributes a mock FHIR dataset to the dev project this
-way, under `<synapse username>/<timestamp>/`.
+way, under `<sourceId>/<timestamp>/`.
 
 To upload with other tools, get the credentials yourself
 (`Folder(id=<sts>).get_sts_storage_token(permission="read_write", output_format="shell")`) and

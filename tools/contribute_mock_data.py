@@ -1,6 +1,7 @@
 """
 Contribute the mock FHIR dataset to the dev provider project with contribute.py. Each run goes
-under <synapse username>/<timestamp>/, so runs never clash.
+under <sourceId>/<timestamp>/ (the sidecar's sourceId, else your Synapse username), so runs
+never clash.
 
     pip install synapseclient boto3
     export SYNAPSE_AUTH_TOKEN=<personal access token>
@@ -8,6 +9,7 @@ under <synapse username>/<timestamp>/, so runs never clash.
 """
 
 import datetime
+import json
 import tempfile
 from pathlib import Path
 
@@ -17,6 +19,7 @@ from contribute import contribute
 from synapseclient.models import UserProfile
 
 STS_FOLDER_ID = "syn78799585"  # the dev project's `sts` folder
+BUCKET = "rapid-dev-provider-example"  # the dev project's bucket
 FOLDERS = ["syn78593045", "syn78593053", "syn78593202"]  # docs/, fhir/, model/
 FILES = ["syn78592994", "syn78592993", "syn78813627"]  # manifest.json, manifest.sig, sidecar.json
 
@@ -43,8 +46,17 @@ def main():
         for file_id in FILES:
             syn.get(file_id, downloadLocation=tmp)
 
-        # 3. Upload it, the dataset's sidecar.json last
-        contribute(syn, STS_FOLDER_ID, local_dir, f"{username}/{run}")
+        # 3. Name the sidecar *_sidecar.json and point it at this run's folder
+        old = local_dir / "sidecar.json"
+        if old.is_file():
+            sidecar = json.loads(old.read_text())
+            source_id = sidecar.get("sourceId") or username
+            sidecar.update(url=f"s3://{BUCKET}/{source_id}/{run}/", batchId=run)
+            (local_dir / "_sidecar.json").write_text(json.dumps(sidecar, indent=2))
+            old.unlink()
+
+        # 4. Upload it, the sidecar last
+        contribute(syn, STS_FOLDER_ID, local_dir)
 
 
 if __name__ == "__main__":
