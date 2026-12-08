@@ -206,6 +206,11 @@ def test_bucket_is_private_retained_and_sends_events(bucket_template):
     )
 
 
+def test_bucket_keeps_every_object_version_by_default(bucket_template):
+    (bucket,) = bucket_template.find_resources("AWS::S3::Bucket").values()
+    assert bucket["Properties"]["VersioningConfiguration"] == {"Status": "Enabled"}
+
+
 def test_bucket_policy_grants_synapse(bucket_template):
     statements = _statements(bucket_template, "AWS::S3::BucketPolicy")
     principals = statements["WriteAccess"]["Principal"]["AWS"]

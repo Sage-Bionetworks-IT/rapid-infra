@@ -90,8 +90,7 @@ def contribute(syn, sts_folder_id: str, local_dir) -> str:
 
     # 4. Upload the sidecar last: it tells the pipeline the folder is complete
     key = f"{prefix}/{sidecar.name}"
-    # One PutObject, never a multipart upload, so its CloudTrail event has the version ID. One
-    # PUT takes up to 5 GB.
+    # One PutObject, which takes up to 5 GB
     s3.put_object(
         Bucket=bucket,
         Key=key,

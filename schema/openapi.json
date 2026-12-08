@@ -708,6 +708,11 @@
             "description": "The sidecar's S3 version ID.",
             "type": "string"
           },
+          "sidecarRequestId": {
+            "title": "Sidecar upload request",
+            "description": "The S3 request ID of the sidecar's upload, which its CloudTrail record has too: WaitForSubmitter finds the uploader by it.",
+            "type": "string"
+          },
           "sourceId": {
             "title": "Source",
             "description": "The bucket's `source_id`.",
@@ -818,6 +823,7 @@
           "prefix",
           "sidecarKey",
           "sidecarVersionId",
+          "sidecarRequestId",
           "sourceId",
           "contributorId",
           "batchId",

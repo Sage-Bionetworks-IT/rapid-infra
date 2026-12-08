@@ -560,7 +560,7 @@ class SyncPipelineStack(cdk.Stack):
 
         # -------------------
         # Who uploaded each sidecar: a trail of sidecar writes only → EventBridge rule →
-        # the recorder (submitter.record) → submitters/<bucket>/<key>/<versionId>.json, which
+        # the recorder (submitter.record) → submitters/<bucket>/<key>/<requestID>.json, which
         # WaitForSubmitter reads
         # -------------------
         self.trail_bucket = s3.Bucket(
