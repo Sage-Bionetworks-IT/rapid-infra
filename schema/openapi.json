@@ -334,6 +334,11 @@
             "title": "Sidecar version",
             "description": "The sidecar's RDDC version, `0.1.0`.",
             "type": "string"
+          },
+          "submittedBy": {
+            "title": "Submitted by",
+            "description": "The Synapse user who uploaded the sidecar with Synapse STS credentials, from the upload's CloudTrail record (the STS session name), when known. Set once: a file keeps the first one it gets, so whoever sends the same sidecar again does not replace it.",
+            "type": "string"
           }
         }
       },
@@ -349,7 +354,7 @@
           {
             "const": "REGISTERED",
             "title": "Registered",
-            "description": "The file is in Synapse: `message` is `created`, `new version`, `metadata updated`, `annotations updated` or `unchanged`."
+            "description": "The file is in Synapse: `message` is `created`, `new version`, `metadata updated`, `annotations updated`, `provenance linked` or `unchanged`."
           },
           {
             "const": "MISSING",
@@ -370,6 +375,11 @@
             "const": "UNEXPECTED",
             "title": "Unexpected",
             "description": "The file is in S3, not in the sidecar, or is another sidecar. Not registered."
+          },
+          {
+            "const": "METADATA_MISSING",
+            "title": "Metadata missing",
+            "description": "The sidecar's row when no `submittedBy` is known: `missingMetadata` is `[\"submittedBy\"]`."
           },
           {
             "const": "ERROR",
@@ -632,11 +642,6 @@
             "description": "The sidecar's S3 key.",
             "type": "string"
           },
-          "sidecarETag": {
-            "title": "Sidecar ETag",
-            "description": "The sidecar's S3 ETag, without quotes.",
-            "type": "string"
-          },
           "sidecarVersionId": {
             "title": "Sidecar version",
             "description": "The sidecar's S3 version ID.",
@@ -759,7 +764,6 @@
           "bucket",
           "prefix",
           "sidecarKey",
-          "sidecarETag",
           "sidecarVersionId",
           "sourceId",
           "contributorId",
@@ -866,6 +870,21 @@
             "type": "integer",
             "minimum": 1,
             "default": 90
+          },
+          "submitter_wait_seconds": {
+            "title": "Submitter wait",
+            "description": "Seconds a run waits for CloudTrail's record of who uploaded its sidecar (`submittedBy`) before it goes on without it, and the sidecar's report row is `METADATA_MISSING`. CloudTrail usually delivers within 5 minutes. At most 840: the waiting Lambda's timeout is a minute more, within Lambda's 15 minutes.",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 840,
+            "default": 300
+          },
+          "trail_retention_days": {
+            "title": "Trail retention",
+            "description": "Days the CloudTrail logs of sidecar writes are kept.",
+            "type": "integer",
+            "minimum": 1,
+            "default": 365
           }
         },
         "required": [
@@ -873,7 +892,8 @@
           "prepare_memory_mb",
           "sync_memory_mb",
           "finalize_memory_mb",
-          "run_timeout_hours"
+          "run_timeout_hours",
+          "submitter_wait_seconds"
         ],
         "additionalProperties": false
       }

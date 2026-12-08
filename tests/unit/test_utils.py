@@ -11,6 +11,7 @@ VALID = {
     "SYNAPSE": {"aws_account_id": "325565585839"},
     "SYNC": {
         "files_per_batch": 25,
+        "submitter_wait_seconds": 300,
         "prepare_memory_mb": 2048,
         "sync_memory_mb": 1024,
         "finalize_memory_mb": 1024,
@@ -177,6 +178,16 @@ def test_lambda_memory_and_run_timeout_bounds_are_valid(changes):
     validate_config(_with(**changes))
 
 
+def test_base_config_sets_the_submitter_wait_and_trail_retention():
+    sync = load_context_config("dev")["SYNC"]
+    assert (sync["submitter_wait_seconds"], sync["trail_retention_days"]) == (300, 365)
+
+
+@pytest.mark.parametrize("seconds", [0, 840])
+def test_submitter_wait_bounds_are_valid(seconds):
+    validate_config(_with(SYNC__submitter_wait_seconds=seconds))
+
+
 def test_missing_project_name_rejected():
     with pytest.raises(ValueError, match="'PROJECT_NAME' is a required property"):
         validate_config({})
@@ -204,6 +215,11 @@ def test_missing_project_name_rejected():
         ({"BUCKETS__0__source_id": "src:01"}, r"BUCKETS\[0\].source_id: 'src:01' does not match"),
         ({"BUCKETS__1__contributor_id": ""}, r"BUCKETS\[1\].contributor_id must match"),
         ({"BUCKETS__1__contributor_id": 7}, r"BUCKETS\[1\].contributor_id: 7 is not of type"),
+        # SYNC.submitter_wait_seconds: its Lambda's timeout is a minute more, within 15 minutes
+        ({"SYNC__submitter_wait_seconds": 841}, "submitter_wait_seconds: "),
+        ({"SYNC__submitter_wait_seconds": -1}, "submitter_wait_seconds: "),
+        ({"SYNC__submitter_wait_seconds": "300"}, "submitter_wait_seconds: "),
+        ({"SYNC__submitter_wait_seconds": True}, "submitter_wait_seconds: "),
         # Lambda's memory range, in MB
         ({"SYNC__prepare_memory_mb": 127}, "SYNC.prepare_memory_mb: 127 is less than"),
         ({"SYNC__finalize_memory_mb": 10241}, "SYNC.finalize_memory_mb: 10241 is greater than"),

@@ -29,11 +29,6 @@
       "description": "The sidecar's S3 key.",
       "type": "string"
     },
-    "sidecarETag": {
-      "title": "Sidecar ETag",
-      "description": "The sidecar's S3 ETag, without quotes.",
-      "type": "string"
-    },
     "sidecarVersionId": {
       "title": "Sidecar version",
       "description": "The sidecar's S3 version ID.",
@@ -147,7 +142,6 @@
     "bucket",
     "prefix",
     "sidecarKey",
-    "sidecarETag",
     "sidecarVersionId",
     "sourceId",
     "contributorId",

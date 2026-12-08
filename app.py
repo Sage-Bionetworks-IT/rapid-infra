@@ -46,6 +46,7 @@ if buckets:
         buckets=buckets,
         project_names=project_names(load_template(f"config/synapse/{env_name}.yaml"), buckets),
         sync_config=config["SYNC"],
+        synapse_aws_account_id=config["SYNAPSE"]["aws_account_id"],
         alarm_email=config.get("ALARM_EMAIL") or "",
         env=env,
     )

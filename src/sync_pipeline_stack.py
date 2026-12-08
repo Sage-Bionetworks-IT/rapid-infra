@@ -1,4 +1,5 @@
 import aws_cdk as cdk
+from aws_cdk import aws_cloudtrail as cloudtrail
 from aws_cdk import aws_cloudwatch as cw
 from aws_cdk import aws_cloudwatch_actions as cw_actions
 from aws_cdk import aws_events as events
@@ -25,6 +26,8 @@ _ARCH = lambda_.Architecture.ARM_64
 # Any key that ends in this starts a run, in any folder: Prepare rejects a sidecar outside its
 # batch's folder
 _SIDECAR_SUFFIX = "_sidecar.json"
+# The S3 calls that write an object a contributor uploads (CopyObject is not one)
+_WRITES = ["PutObject", "CompleteMultipartUpload"]
 
 # Lambda service errors are retried by LambdaInvoke's default retrier (retry_on_service_exceptions)
 
@@ -45,6 +48,10 @@ class SyncPipelineStack(cdk.Stack):
                                 up, never created: tools/setup_synapse_projects.py sets them up
                                 after every deploy; and the run's own new provenance
                                 activity. A rejected batch (no activity) goes on to Finalize
+                WaitForSubmitter
+                                find who uploaded the sidecar (submittedBy): wait up to
+                                SYNC.submitter_wait_seconds for its CloudTrail record (below),
+                                then go on without it
                 SyncFiles       Distributed Map over the files to register (items.json, with
                                 each file's content type and annotations), in batches of
                                 SYNC.files_per_batch → one sync Lambda per batch
@@ -52,8 +59,12 @@ class SyncPipelineStack(cdk.Stack):
                                 run's attribution annotations, and links each file it writes
                                 to the activity
                 Finalize        the outcome from the receipt and the Map's results; releases
-                                the lock. FAILED: Fail (also after a caught ResolveStorage or
-                                SyncFiles error)
+                                the lock. FAILED: Fail (also after a caught ResolveStorage,
+                                WaitForSubmitter or SyncFiles error)
+
+        CloudTrail data event of a sidecar write (a trail of those only)
+          → EventBridge rule: bucket is a configured one → the recorder (submitter.record):
+            the Synapse user in the STS session name → submitters/ in the results bucket
 
     Re-uploading a sidecar re-runs the batch: a file whose Synapse file has the same MD5, size,
     content type and annotations is left alone, so a run that failed partway is resumed.
@@ -67,6 +78,7 @@ class SyncPipelineStack(cdk.Stack):
         buckets: list,
         project_names: dict,
         sync_config: dict,
+        synapse_aws_account_id: str,
         alarm_email: str = "",
         **kwargs,
     ) -> None:
@@ -92,8 +104,8 @@ class SyncPipelineStack(cdk.Stack):
         }
 
         # -------------------
-        # Per-run files (runs/<runId>/: receipt, items, Map results) and the batch locks
-        # (locks/), in the results bucket
+        # Per-run files (runs/<runId>/: receipt, items, Map results), the batch locks (locks/)
+        # and each sidecar's uploader (submitters/), in the results bucket
         # -------------------
         self.results_bucket = s3.Bucket(
             self,
@@ -111,6 +123,7 @@ class SyncPipelineStack(cdk.Stack):
         results_env = {"RESULTS_BUCKET": self.results_bucket.bucket_name}
         locks = self.results_bucket.arn_for_objects("locks/*")
         runs = self.results_bucket.arn_for_objects("runs/*")
+        submitters = self.results_bucket.arn_for_objects("submitters/*")
 
         # Each Lambda directory with its requirements.txt
         bundling = cdk.BundlingOptions(
@@ -263,6 +276,34 @@ class SyncPipelineStack(cdk.Stack):
             )
         )
 
+        # Prepare's bundle, once per execution that is not rejected: waits for the sidecar's
+        # uploader (submitter.wait)
+        wait_seconds = sync_config["submitter_wait_seconds"]
+        self.waiter_fn = lambda_.Function(
+            self,
+            "WaitForSubmitterFunction",
+            runtime=_RUNTIME,
+            architecture=_ARCH,
+            handler="submitter.wait",
+            code=lambda_.Code.from_asset("src/lambda_prepare", bundling=bundling),
+            environment={**results_env, "SUBMITTER_WAIT_SECONDS": str(wait_seconds)},
+            # submitter.wait returns by itself once the wait is over
+            timeout=cdk.Duration.seconds(wait_seconds + 60),
+            memory_size=256,
+            log_group=logs.LogGroup(
+                self, "WaitForSubmitterFunctionLogs", retention=logs.RetentionDays.ONE_YEAR
+            ),
+        )
+        self.waiter_fn.add_to_role_policy(
+            iam.PolicyStatement(actions=["s3:GetObject"], resources=[submitters])
+        )
+        # So that a record not there yet is 404 NoSuchKey, not 403
+        self.waiter_fn.add_to_role_policy(
+            iam.PolicyStatement(
+                actions=["s3:ListBucket"], resources=[self.results_bucket.bucket_arn]
+            )
+        )
+
         # -------------------
         # State machine
         # -------------------
@@ -310,6 +351,20 @@ class SyncPipelineStack(cdk.Stack):
             max_attempts=3,
         )
 
+        wait_for_submitter = tasks.LambdaInvoke(
+            self,
+            "WaitForSubmitter",
+            lambda_function=self.waiter_fn,
+            payload_response_only=True,
+            result_path="$.submitter",
+        )
+        wait_for_submitter.add_retry(
+            errors=["States.TaskFailed"],
+            interval=cdk.Duration.seconds(5),
+            backoff_rate=2.0,
+            max_attempts=3,
+        )
+
         sync_file = tasks.LambdaInvoke(
             self,
             "SyncFile",
@@ -349,6 +404,7 @@ class SyncPipelineStack(cdk.Stack):
                     "contributorId.$": "$.contributorId",
                     "sidecarId.$": "$.sidecarId",
                     "sidecarVersion.$": "$.sidecarVersion",
+                    "submittedBy.$": "$.submitter.submittedBy",
                     # The annotations the run owns, which it compares and replaces
                     "annotationKeys.$": "$.annotationKeys",
                 },
@@ -388,6 +444,7 @@ class SyncPipelineStack(cdk.Stack):
         # A caught error goes to $.error. Prepare has no catch: when it fails, a later run's
         # Prepare frees the lock it may hold once its execution has stopped.
         resolve_storage.add_catch(finalize, result_path="$.error")
+        wait_for_submitter.add_catch(finalize, result_path="$.error")
         sync_files.add_catch(finalize, result_path="$.error")
 
         definition = prepare.next(
@@ -397,7 +454,7 @@ class SyncPipelineStack(cdk.Stack):
                 resolve_storage.next(
                     sfn.Choice(self, "CheckRejected")
                     .when(sfn.Condition.boolean_equals("$.rejected", True), finalize)
-                    .otherwise(sync_files.next(finalize))
+                    .otherwise(wait_for_submitter.next(sync_files.next(finalize)))
                 )
             )
         )
@@ -462,9 +519,103 @@ class SyncPipelineStack(cdk.Stack):
         )
 
         # -------------------
+        # Who uploaded each sidecar: a trail of sidecar writes only → EventBridge rule →
+        # the recorder (submitter.record) → submitters/<bucket>/<key>/<versionId>.json, which
+        # WaitForSubmitter reads
+        # -------------------
+        self.trail_bucket = s3.Bucket(
+            self,
+            "SidecarTrailBucket",
+            encryption=s3.BucketEncryption.S3_MANAGED,
+            block_public_access=s3.BlockPublicAccess.BLOCK_ALL,
+            object_ownership=s3.ObjectOwnership.BUCKET_OWNER_ENFORCED,
+            enforce_ssl=True,
+            removal_policy=cdk.RemovalPolicy.RETAIN,
+            lifecycle_rules=[
+                s3.LifecycleRule(expiration=cdk.Duration.days(sync_config["trail_retention_days"]))
+            ],
+        )
+        # The L2 adds CloudTrail's bucket policy. The advanced event selectors below select no
+        # management events
+        trail = cloudtrail.Trail(
+            self,
+            "SidecarTrail",
+            bucket=self.trail_bucket,
+            enable_file_validation=True,
+            is_multi_region_trail=False,
+            include_global_service_events=False,
+        )
+        # The L2 has no advanced event selectors, and a trail cannot have both kinds. Conditions
+        # on different fields must all hold; a StartsWith <bucket> condition on resources.ARN
+        # would be OR'd with the EndsWith and log every write, so the rule picks the buckets.
+        cfn_trail = trail.node.default_child
+        cfn_trail.add_property_deletion_override("EventSelectors")
+        field = cloudtrail.CfnTrail.AdvancedFieldSelectorProperty
+        cfn_trail.advanced_event_selectors = [
+            cloudtrail.CfnTrail.AdvancedEventSelectorProperty(
+                name="Sidecar writes",
+                field_selectors=[
+                    field(field="eventCategory", equal_to=["Data"]),
+                    field(field="resources.type", equal_to=["AWS::S3::Object"]),
+                    field(field="resources.ARN", ends_with=[_SIDECAR_SUFFIX]),
+                    field(field="eventSource", equal_to=["s3.amazonaws.com"]),
+                    field(field="eventName", equal_to=_WRITES),
+                    field(field="readOnly", equal_to=["false"]),
+                ],
+            )
+        ]
+
+        self.recorder_fn = lambda_.Function(
+            self,
+            "SubmitterRecorderFunction",
+            runtime=_RUNTIME,
+            architecture=_ARCH,
+            handler="submitter.record",
+            code=lambda_.Code.from_asset("src/lambda_prepare", bundling=bundling),
+            environment={**results_env, "SYNAPSE_AWS_ACCOUNT_ID": synapse_aws_account_id},
+            timeout=cdk.Duration.seconds(30),
+            memory_size=256,
+            log_group=logs.LogGroup(
+                self, "SubmitterRecorderFunctionLogs", retention=logs.RetentionDays.ONE_YEAR
+            ),
+        )
+        self.recorder_fn.add_to_role_policy(
+            iam.PolicyStatement(actions=["s3:PutObject"], resources=[submitters])
+        )
+        self.submitter_dlq = sqs.Queue(
+            self, "SubmitterRuleDLQ", retention_period=cdk.Duration.days(14), enforce_ssl=True
+        )
+        events.Rule(
+            self,
+            "SidecarUploadedRule",
+            description=f"S3 → Synapse sync: who wrote a key ending in {_SIDECAR_SUFFIX}",
+            event_pattern=events.EventPattern(
+                source=["aws.s3"],
+                detail_type=["AWS API Call via CloudTrail"],
+                detail={
+                    "eventSource": ["s3.amazonaws.com"],
+                    "eventName": _WRITES,
+                    # CloudTrail logs a denied write too, with an errorCode
+                    "errorCode": [{"exists": False}],
+                    "requestParameters": {
+                        "bucketName": bucket_names,
+                        "key": [{"suffix": _SIDECAR_SUFFIX}],
+                    },
+                },
+            ),
+            targets=[
+                targets.LambdaFunction(
+                    self.recorder_fn, dead_letter_queue=self.submitter_dlq, retry_attempts=3
+                )
+            ],
+        )
+
+        # -------------------
         # Alarms. All email this topic:
         # - each failed sync execution
         # - EventBridge couldn't start a sync (event in the DLQ); again if still there after 1 hour
+        # - a sidecar's CloudTrail event still in its DLQ after 1 hour (the recorder's errors
+        #   already email)
         # - any Lambda error, in any stack (added in app.py by LambdaErrorAlarms)
         # -------------------
         self.alarm_topic = sns.Topic(self, "AlarmTopic", enforce_ssl=True)
@@ -513,9 +664,17 @@ class SyncPipelineStack(cdk.Stack):
         dlq_age_alarm(
             self, "SidecarRuleDLQAgeAlarm", self.rule_dlq, "A sidecar event", self.alarm_topic
         )
+        dlq_age_alarm(
+            self,
+            "SubmitterRuleDLQAgeAlarm",
+            self.submitter_dlq,
+            "A sidecar's CloudTrail event",
+            self.alarm_topic,
+        )
 
         cdk.CfnOutput(self, "SyncStateMachineArn", value=self.state_machine.state_machine_arn)
         # Read by the deploy workflow, which sets each secret from SYNAPSE_AUTH_TOKEN_<id>
         for account, secret in self.pat_secrets.items():
             cdk.CfnOutput(self, f"SynapsePatSecretArn{account}", value=secret.secret_arn)
         cdk.CfnOutput(self, "ResultsBucketName", value=self.results_bucket.bucket_name)
+        cdk.CfnOutput(self, "SidecarTrailBucketName", value=self.trail_bucket.bucket_name)

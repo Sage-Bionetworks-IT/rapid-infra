@@ -103,6 +103,11 @@
       "title": "Sidecar version",
       "description": "The sidecar's RDDC version, `0.1.0`.",
       "type": "string"
+    },
+    "submittedBy": {
+      "title": "Submitted by",
+      "description": "The Synapse user who uploaded the sidecar with Synapse STS credentials, from the upload's CloudTrail record (the STS session name), when known. Set once: a file keeps the first one it gets, so whoever sends the same sidecar again does not replace it.",
+      "type": "string"
     }
   }
 }
