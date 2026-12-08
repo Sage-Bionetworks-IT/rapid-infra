@@ -14,7 +14,6 @@ write to the bucket could otherwise point the service account at any project it 
 
 import json
 import logging
-import os
 from urllib.parse import unquote_plus
 
 import boto3
@@ -24,6 +23,9 @@ logger.setLevel(logging.INFO)
 
 s3 = boto3.client("s3")
 
+# Any key that ends in this is a sidecar, in any folder
+SIDECAR_SUFFIX = "_sidecar.json"
+
 
 class InvalidSidecarError(Exception):
     """The sidecar's key or content is not acceptable; retrying will not help."""
@@ -32,17 +34,16 @@ class InvalidSidecarError(Exception):
 def handler(event, _context):
     bucket = event["detail"]["bucket"]["name"]
     key = event["detail"]["object"]["key"]
-    sidecar_name = os.environ["SIDECAR_FILENAME"]
     sources = event["sources"]
 
     if bucket not in sources:
         raise InvalidSidecarError(f"Bucket '{bucket}' has no Synapse project configured")
 
     folder, _, name = key.rpartition("/")
-    if name != sidecar_name or not folder:
-        # The rule only matches */{sidecar_name}; a root-level sidecar would sync the whole
-        # bucket, and s3-synapse-sync never syncs root-level files anyway
-        raise InvalidSidecarError(f"'{key}' is not a {sidecar_name} inside a folder")
+    if not name.endswith(SIDECAR_SUFFIX) or not folder:
+        # A root-level sidecar would sync the whole bucket, and s3-synapse-sync never syncs
+        # root-level files anyway
+        raise InvalidSidecarError(f"'{key}' is not a *{SIDECAR_SUFFIX} inside a folder")
 
     key, body = _read(bucket, key)
     try:

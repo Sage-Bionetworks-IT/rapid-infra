@@ -17,7 +17,6 @@ BUCKET = {
     "synapse_owners": {"team_ids": [3333333]},
 }
 SYNC = {
-    "sidecar_filename": "sidecar.json",
     "max_concurrency": 7,
     "tolerated_failure_percentage": 0,
     "results_retention_days": 30,
@@ -144,7 +143,7 @@ def test_sidecar_rule_matches_configured_buckets(pipeline_template):
                 "detail-type": ["Object Created"],
                 "detail": {
                     "bucket": {"name": ["rapid-test-a", "rapid-test-b", "rapid-test-c"]},
-                    "object": {"key": [{"suffix": "/sidecar.json"}]},
+                    "object": {"key": [{"suffix": "_sidecar.json"}]},
                 },
             },
             "Targets": [
@@ -197,9 +196,7 @@ def test_prepare_gets_each_buckets_settings_in_its_payload(pipeline_template):
     (prepare_fn,) = pipeline_template.find_resources(
         "AWS::Lambda::Function", {"Properties": {"Handler": "prepare.handler"}}
     ).values()
-    assert prepare_fn["Properties"]["Environment"]["Variables"] == {
-        "SIDECAR_FILENAME": "sidecar.json"
-    }
+    assert "Environment" not in prepare_fn["Properties"]
     secrets = _pat_secrets(pipeline_template)
     assert _definition(pipeline_template)["States"]["Prepare"]["Parameters"] == {
         "detail.$": "$",
@@ -223,6 +220,27 @@ def test_prepare_gets_each_buckets_settings_in_its_payload(pipeline_template):
             },
         },
     }
+
+
+def test_prepare_can_read_only_sidecars(pipeline_template):
+    (prepare_fn,) = pipeline_template.find_resources(
+        "AWS::Lambda::Function", {"Properties": {"Handler": "prepare.handler"}}
+    ).values()
+    role = prepare_fn["Properties"]["Role"]["Fn::GetAtt"][0]
+    (statement,) = [
+        s
+        for p in pipeline_template.find_resources("AWS::IAM::Policy").values()
+        if {"Ref": role} in p["Properties"]["Roles"]
+        for s in p["Properties"]["PolicyDocument"]["Statement"]
+        if "s3:" in json.dumps(s["Action"])
+    ]
+    assert statement["Action"] == "s3:GetObject"
+    # The partition token rendered "aws"
+    arns = [
+        "".join(p if isinstance(p, str) else "aws" for p in r["Fn::Join"][1])
+        for r in statement["Resource"]
+    ]
+    assert sorted(arns) == [f"arn:aws:s3:::rapid-test-{b}/*_sidecar.json" for b in "abc"]
 
 
 def test_state_machine_maps_over_the_sidecar_folder(pipeline_template):
