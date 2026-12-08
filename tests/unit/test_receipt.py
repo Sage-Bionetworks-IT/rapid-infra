@@ -10,6 +10,8 @@ import pytest
 import receipt
 
 ROOT = Path(__file__).parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+import make_fixtures  # noqa: E402
 
 
 def test_a_validator_failure_raises_and_names_its_exit_status():
@@ -30,6 +32,22 @@ def test_only_the_validators_errors_are_issues():
     ]
     found = subprocess.CompletedProcess([], 1, json.dumps({"findings": findings}), "")
     assert receipt._errors(found) == ["schema.required at `/`: missing url"]
+
+
+def test_a_sidecar_with_only_a_validator_warning_has_no_validator_errors(validator, tmp_path):
+    sidecar, _ = make_fixtures.good(
+        "provider-a", "src-01", "org-01", "fx-01", receipt.SUPPORTED_VERSION
+    )
+    sidecar["url"] = sidecar["url"].removesuffix("fx-01/") + "elsewhere/"
+    path = tmp_path / "_sidecar.json"
+    path.write_text(json.dumps(sidecar))
+    report = subprocess.run(
+        [str(validator), "validate", str(path), "--no-data", "--format", "json"],
+        capture_output=True,
+        text=True,
+    )
+    assert {f["severity"] for f in json.loads(report.stdout)["findings"]} == {"warning"}
+    assert receipt.validator_errors(path.read_bytes()) == []
 
 
 def test_the_bundled_layout_runs_with_no_rddc_files_set(validator, tmp_path):

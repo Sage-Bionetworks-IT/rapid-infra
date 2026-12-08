@@ -275,6 +275,17 @@ To move to another commit, set `SHA` in `src/rddc_sidecar.py`, then run the comm
 `--target aarch64-unknown-linux-musl` and with `--target x86_64-unknown-linux-musl`. Each build
 fails and names its digest until `BINARY_SHA256` has it.
 
+### Test batches
+
+```console
+python tools/make_fixtures.py --bucket <bucket> --source-id <source_id> \
+    --contributor-id <contributor_id> --out ./fixtures [--files 10000]
+```
+
+`tools/make_fixtures.py` writes synthetic batches: valid ones, changed ones, and one for each
+rejection and each file finding. It also writes `./fixtures/EXPECTED.md`, which says how to
+upload each batch and what its report should show. `--files N` adds a batch of N files.
+
 ## Indexing code
 
 `src/lambda_sync/indexer.py` is ported from
