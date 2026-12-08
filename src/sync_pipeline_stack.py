@@ -59,13 +59,14 @@ class SyncPipelineStack(cdk.Stack):
                                 (indexer.index_file), which reads no S3 object, adds the
                                 run's attribution annotations, and links each file it writes
                                 to the activity
-                Finalize        the report from the receipt and the Map's results, published to
-                                the project's intake-reports folder as a RecordSet (report.py);
-                                the outcome; deletes the run's activity, and any its in-place
-                                updates left, if no file is linked to it; writes
-                                runs/<runId>/outcome.json; releases the lock.
-                                FAILED: Fail (also after a caught ResolveStorage,
-                                WaitForSubmitter or SyncFiles error)
+                Finalize        build the report from the receipt and the Map's results and
+                                publish it to the project's intake-reports folder as a
+                                RecordSet, with the batch's files task (report.py); message the
+                                outcome to the project's notify lists; delete each activity no
+                                file links to (the run's own, or one its in-place updates
+                                emptied); write runs/<runId>/outcome.json; release the lock.
+                                A FAILED outcome, which a caught ResolveStorage,
+                                WaitForSubmitter or SyncFiles error also gives, ends in Fail
 
         CloudTrail data event of a sidecar write (a trail of those only)
           → EventBridge rule: bucket is a configured one → the recorder (submitter.record):

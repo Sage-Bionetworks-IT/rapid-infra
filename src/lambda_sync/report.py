@@ -14,7 +14,9 @@ A run's report, published by Finalize (finalize.py) to the bucket's Synapse proj
   the FileView
   `files <sourceId> <batchId>` of the batch folder with the batch's file-based curation task
   `files:<sourceId>:<batchId>` on it, assigned to filesAssigneeId, which the sample-sheet
-  generator takes. The task is created once, and never updated.
+  generator takes. The task is created once, and never updated. Last, one
+  Synapse message to the run's notify lists for its outcome: a notice, the report's link
+  and the run ID, never a path or a finding, since Synapse delivers it by email.
 
 Every call is made as the bucket's service account, which uploads the CSV and so may use it
 (Synapse lets only a file handle's creator put it in an entity).
@@ -69,6 +71,28 @@ FILES_INSTRUCTIONS = (
     "This batch's registered files and their metadata, in a file view. The sample-sheet "
     "generator is started from this task."
 )
+
+# The notify lists messaged about each outcome
+RECIPIENTS = {
+    "SUCCEEDED": ("success",),
+    "SUCCEEDED_WITH_FINDINGS": ("contributors", "failure", "success"),
+    "FAILED": ("failure",),
+}
+NOTICES = {
+    "SUCCEEDED": "A RAPID intake run registered every file of its batch.",
+    "SUCCEEDED_WITH_FINDINGS": (
+        "A RAPID intake run has findings for its batch: its report says what they are. Upload "
+        "a missing file and then the same sidecar again, or the corrected batch with a new "
+        "batchId, to run intake again."
+    ),
+    "FAILED": (
+        "A RAPID intake run failed: once the cause is fixed, upload the same sidecar again to "
+        "resume it."
+    ),
+}
+# Synapse allows 10 messages a minute per sender, so a message is retried for 120 s rather than
+# the 60 s sync.py gives every other Synapse call
+MESSAGE_RETRY = {"retry_max_wait_before_failure": 120}
 
 
 def _view_column(key: str, values: list) -> Column:
@@ -164,12 +188,13 @@ def csv_text(rows: list) -> str:
     return out.getvalue()
 
 
-def publish(syn: Synapse, run: dict, rows: list, folder_id: str | None) -> dict:
+def publish(syn: Synapse, run: dict, rows: list, folder_id: str | None, outcome: str) -> dict:
     """
-    Store the rows as a new version of the batch's RecordSet, and create the batch's files task
-    if it does not exist yet: it (and its view of folder_id, the batch folder) waits until a file
-    is registered. A rejected batch registers none: its report is all it writes. The task is
-    never updated: synapseclient's update clears its due date, which a curator may have set.
+    Store the rows as a new version of the batch's RecordSet, create the batch's files task if
+    it does not exist yet, and message the run's outcome. The files task (and its view of
+    folder_id, the batch folder) waits until a file is registered. A rejected batch registers
+    none: its report and the message are all it writes. The task is never updated:
+    synapseclient's update clears a due date set in Synapse.
     Returns what it published (RunOutcome's published): the RecordSet and its version, the
     files task and the FileView, None when there is none yet.
     """
@@ -192,6 +217,7 @@ def publish(syn: Synapse, run: dict, rows: list, folder_id: str | None) -> dict:
                 file_view_id=_ensure_view(syn, run, folder_id, rows),
             ),
         ).store(synapse_client=syn)
+    recipients = send_message(syn, run, outcome, record_set.id)
     logger.info(
         json.dumps(
             {
@@ -199,6 +225,7 @@ def publish(syn: Synapse, run: dict, rows: list, folder_id: str | None) -> dict:
                 "runId": run["runId"],
                 "recordSetId": f"{record_set.id}.{record_set.version_number}",
                 "rows": len(rows),
+                "recipients": recipients,
             }
         )
     )
@@ -272,3 +299,41 @@ def _ensure_view(syn: Synapse, run: dict, folder_id: str, rows: list) -> str:
             .id
         )
     return view_id
+
+
+def send_message(syn: Synapse, run: dict, outcome: str, record_set_id: str) -> int:
+    """
+    One Synapse message about the run to its notify lists for the outcome, each principal once
+    (each member of a team gets it); none if they are empty. Returns how many principals it
+    went to.
+    """
+    notify = run["notify"]
+    recipients = list(
+        dict.fromkeys(
+            principal for group in RECIPIENTS[outcome] for principal in notify.get(group, [])
+        )
+    )
+    if not recipients:
+        return 0
+    body = (
+        f"{NOTICES[outcome]}\nhttps://www.synapse.org/Synapse:{record_set_id}\n"
+        f"Run ID: {run['runId']}\n"
+    )
+    # Synapse's own storage (the default), like any message body
+    body_id = wrap_async_to_sync(
+        multipart_upload_string_async(syn, body, content_type="text/plain")
+    )
+    wrap_async_to_sync(
+        syn.rest_post_async(
+            "/message",
+            body=json.dumps(
+                {
+                    "recipients": recipients,
+                    "subject": f"RAPID intake: {outcome.replace('_', ' ').lower()}",
+                    "fileHandleId": body_id,
+                }
+            ),
+            retry_policy=MESSAGE_RETRY,
+        )
+    )
+    return len(recipients)

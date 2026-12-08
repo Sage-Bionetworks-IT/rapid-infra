@@ -10,3 +10,7 @@ projects:
       edit_delete:
         team_ids: [3453016]  # DPE (Sage Bionetworks Data Processing & Engineering)
     assignees: {}
+    notify:
+      contributors: {}
+      failure: {}
+      success: {}

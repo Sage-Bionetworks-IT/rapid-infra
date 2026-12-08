@@ -14,3 +14,10 @@ projects:
         team_id: 1000003             # a Synapse team ID, or user_id: a user ID
       files:                         # assigned each batch's files task
         team_id: 1000004             # a Synapse team ID, or user_id: a user ID
+    notify:                          # optional: messaged after each run, at most 50
+      contributors:                  # distinct IDs in all
+        user_ids: [2000001]
+      failure:
+        team_ids: [1000005]
+      success:
+        user_ids: [2000002]

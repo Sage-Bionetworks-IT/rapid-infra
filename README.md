@@ -32,16 +32,17 @@ provider (contribute.py, STS credentials from <project>/sts)
                         wait up to SYNC.submitter_wait_seconds for CloudTrail's record of who
                         uploaded the sidecar, else go on without it
         SyncFiles       Distributed Map over the files to register (not for a rejected batch),
-                        SYNC.files_per_batch at a time
-                          → sync Lambda per batch, for each file: Synapse folders for the key's
-                            path, then an external S3 file handle + File entity, at
-                            <project>/<folder>/... (the same path as in S3), with the
-                            sidecar's MD5, the listed size, the sidecar's content type and
-                            the file's annotations (no object is read)
-        Finalize        each file's result, the run's report published to Synapse (a
-                        RecordSet in <project>/intake-reports) and the run's outcome; deletes
-                        the run's activity, and each one its in-place updates left, if no file
-                        is linked to it; releases the lock
+                        SYNC.files_per_batch files per Map batch
+                          → one Sync Lambda invocation per Map batch, for each file: Synapse
+                            folders for the key's path, then an external S3 file handle + File
+                            entity, at <project>/<folder>/... (the same path as in S3), with
+                            the sidecar's MD5, the size S3 lists, the sidecar's content type
+                            and the file's annotations (no object is read)
+        Finalize        collect each file's result, publish the run's report to Synapse (a
+                        RecordSet in <project>/intake-reports, with the batch's files task),
+                        message the run's outcome to the project's notify lists, delete each
+                        provenance activity that no file is linked to (the run's own, or an
+                        earlier run's that this run's updates left empty), release the lock
     → receipts and per-file results in the results bucket; a failed execution emails ALARM_EMAIL
 ```
 
@@ -82,11 +83,12 @@ config/synapse/dev.yaml       projects: [{name: RAPID dev provider example,
 ```
 
 After every deploy, CI's `synapse-setup` job (`aws-deploy.yaml`) runs the script with the deploy
-job's outputs (an artifact; the job needs no AWS credentials). For each project, idempotently,
-as its bucket's service account (the bucket stack's `SynapseServiceAccountId` output), which
-must be certified, once it has checked in Synapse, before any change, that each of the
-project's `team_ids` is a team (`POST /teamList`) and each `user_ids` a user
-(`GET /userGroupHeaders/batch`):
+job's outputs (an artifact; the job needs no AWS credentials). The script works on each project
+idempotently, logged in as its bucket's service account (the bucket stack's
+`SynapseServiceAccountId` output), which must be certified. Before it changes anything, it
+checks in Synapse that each of the project's `team_ids` is a team (`POST /teamList`), that each
+of its `user_ids` is a user (`GET /userGroupHeaders/batch`), and that the service account may
+message each `notify` team (`canSendEmail`). Then, for each project, the script:
 
 1. Finds the project by name, or creates it. Renaming it in the template makes a new project,
    so rename it in Synapse first.
@@ -173,10 +175,11 @@ unit test loads the same way synth and the setup script load config.
 
 Every field that names Synapse principals takes `team_ids` and `user_ids` (either may be left
 out), except an assignee, which takes exactly one `team_id` or `user_id` (Synapse assigns a task
-to one principal). A team ID and a user ID look alike, so the kind is stated, and the setup script
-checks it in Synapse before it changes anything. Synth rejects an ID that a project lists as both,
-and one under two levels of a `project_acl`. The setup script creates no teams: their IDs go in the
-template once they exist.
+to one principal). A team ID and a user ID look alike, so each field states the kind, and the
+setup script checks the kind in Synapse before it changes anything. Synth rejects an ID that a
+project lists as both a team and a user, an ID under two levels of one `project_acl`, `sts_acl` or `report_acl`, and `notify` lists
+of more than 50 distinct IDs. The setup script creates no teams: a team's ID goes in the template once the team
+exists.
 
 `owner.txt` (`synapse_owners`) lists the principals that may register a storage location on the
 bucket; the bucket's service account is always among them. Uploads use only the service
@@ -399,7 +402,31 @@ due date a curator set):
   task, so the generator is started from this task. The task is assigned to the project's
   `assignees.files`, or to no one.
 
-A rejected batch writes only its report (the new RecordSet version).
+For a rejected batch, the run writes only its report (the new RecordSet version) and sends
+only its message.
+
+### Notifications
+
+Each run that has a report sends one Synapse message (which Synapse delivers by email) to the
+project's `notify` lists for its outcome, once to each principal; every member of a listed team
+gets the message.
+
+| Outcome | Lists |
+|---|---|
+| `SUCCEEDED` | `success` |
+| `SUCCEEDED_WITH_FINDINGS`, a rejected batch included | `contributors`, `failure` and `success`: uploading a missing file and then the same sidecar again, or the corrected batch with a new `batchId`, starts a new run |
+| `FAILED` | `failure`: uploading the same sidecar again, once the cause is fixed, starts a run that finishes the batch |
+
+The message's subject is `RAPID intake: <outcome>` (`succeeded`, `succeeded with findings`,
+`failed`). Its body has one notice line, the RecordSet's link and `Run ID: <run ID>` (the Step
+Functions execution name), never a path or a finding. No message is sent when the lists are
+empty. A Synapse message goes to at most 50 recipients, counted before a team is expanded into
+its members, so config validation rejects a project whose lists hold more than 50 distinct IDs
+together. A team that the service account may not message (the account lacks `SEND_MESSAGE`
+on the team) would be skipped, so the setup script checks each notify team's `canSendEmail` for
+the service account before it changes anything. Synapse also allows 10 messages a minute from
+one sender: a throttled message is retried for up to 2 minutes, then the run is `FAILED` (its
+report is already stored).
 
 ### Synapse metadata
 

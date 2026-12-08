@@ -6,7 +6,8 @@ Input (the state machine's payload):
     {"detail": <the EventBridge event's detail: {"bucket": {"name"}, "object": {"key"}, ...}>,
      "runId", "executionArn",
      "sources": {<bucket>: {"project_name", "source_id", "contributor_id",
-                            "service_account_id", "pat_secret_arn", "files_assignee_id"?}}}
+                            "service_account_id", "pat_secret_arn", "files_assignee_id"?,
+                            "notify": {"contributors", "failure", "success"}}}}
 Output, the run context:
     {"runId", "executionArn", "bucket", "prefix", "sidecarKey",
      "sidecarVersionId", "sourceId", "contributorId", "batchId", "sidecarId",

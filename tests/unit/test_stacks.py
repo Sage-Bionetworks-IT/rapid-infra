@@ -47,6 +47,10 @@ def bucket_template(app):
     return Template.from_stack(stack)
 
 
+NOTIFY = {"contributors": ["7000001"], "failure": ["3412395"], "success": ["3412396"]}
+NO_ONE = {"contributors": [], "failure": [], "success": []}
+
+
 @pytest.fixture
 def pipeline_template(app):
     stack = SyncPipelineStack(
@@ -68,9 +72,10 @@ def pipeline_template(app):
             "rapid-test-a": {
                 "project_name": "RAPID A",
                 "files_assignee_id": "3629182",
+                "notify": NOTIFY,
             },
-            "rapid-test-b": {"project_name": "RAPID B"},
-            "rapid-test-c": {"project_name": "RAPID C"},
+            "rapid-test-b": {"project_name": "RAPID B", "notify": NO_ONE},
+            "rapid-test-c": {"project_name": "RAPID C", "notify": NO_ONE},
         },
         sync_config=SYNC,
         synapse_aws_account_id="325565585839",
@@ -297,8 +302,9 @@ def test_prepare_gets_each_buckets_settings_in_its_payload(pipeline_template):
         "sources": {
             "rapid-test-a": {
                 "project_name": "RAPID A",
-                # The files task's assignee
+                # The files task's assignee, and who is messaged after each run
                 "files_assignee_id": "3629182",
+                "notify": NOTIFY,
                 "source_id": "src-01",
                 "contributor_id": "org-01",
                 "service_account_id": "1234567",
@@ -306,6 +312,7 @@ def test_prepare_gets_each_buckets_settings_in_its_payload(pipeline_template):
             },
             "rapid-test-b": {
                 "project_name": "RAPID B",
+                "notify": NO_ONE,
                 "source_id": "src-01",
                 "contributor_id": "org-01",
                 "service_account_id": "1234567",
@@ -313,6 +320,7 @@ def test_prepare_gets_each_buckets_settings_in_its_payload(pipeline_template):
             },
             "rapid-test-c": {
                 "project_name": "RAPID C",
+                "notify": NO_ONE,
                 "source_id": "src-03",
                 "contributor_id": "org-01",
                 "service_account_id": "7654321",
