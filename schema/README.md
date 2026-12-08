@@ -61,7 +61,6 @@ projects:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `sidecar_filename` (required) | string<br>matches `^[^/]+$` | `"sidecar.json"` | **Sidecar file name.** The completion sentinel: uploading `<folder>/<sidecar_filename>` syncs everything under `<folder>/`. |
 | `max_concurrency` | integer<br>at least 1 | `10` | **Concurrent sync Lambdas.** Per-file sync Lambdas running at once for one sidecar: the Distributed Map's `MaxConcurrency`. The Synapse API's rate is the limit. |
 | `tolerated_failure_percentage` | number<br>0 to 100 | `0` | **Tolerated failure percentage.** The percentage of a folder's files allowed to fail before the execution fails. 0: any failure fails it. |
 | `results_retention_days` | integer<br>at least 1 | `90` | **Results retention.** Days the per-run result files are kept in the results bucket. |
