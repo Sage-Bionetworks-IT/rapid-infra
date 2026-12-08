@@ -19,6 +19,8 @@ from pathlib import Path
 
 from jsonschema import Draft201909Validator
 
+import telemetry
+
 SIDECAR_SUFFIX = "_sidecar.json"
 
 SCHEMA = json.loads((Path(__file__).parent / "rddc_sidecar.schema.json").read_text())
@@ -202,6 +204,7 @@ def folder_issues(bucket: str, prefix: str) -> list:
     ]
 
 
+@telemetry.tracer.start_as_current_span("check sidecar")
 def check_sidecar(doc: dict, *, bucket, prefix, source_id, contributor_id) -> list:
     """The sidecar's own checks: each issue rejects the batch, schema and model-rule errors too."""
     issues = []
@@ -422,6 +425,7 @@ def file_metadata(item: dict, doc: dict, sets: dict):
     return content_type or None, annotations
 
 
+@telemetry.tracer.start_as_current_span("compare files")
 def file_rows(files, listing: dict, *, prefix: str, batch_id: str, doc=None):
     """
     One report row per declared file and per object in the folder, sorted by relative path,

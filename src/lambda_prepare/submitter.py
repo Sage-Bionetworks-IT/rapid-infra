@@ -30,9 +30,14 @@ from datetime import datetime
 
 import boto3
 from botocore.exceptions import ClientError
+from opentelemetry import trace
+
+import telemetry
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
+
+telemetry.setup("submitter")
 
 s3 = boto3.client("s3")
 
@@ -70,6 +75,8 @@ def submitted_by(identity: dict):
     return None
 
 
+# Its own trace: CloudTrail's event has no traceparent
+@telemetry.traced("record submitter")
 def record(event, _context):
     detail = event["detail"]
     request, identity = detail["requestParameters"], detail.get("userIdentity") or {}
@@ -79,6 +86,14 @@ def record(event, _context):
         "eventTime": detail.get("eventTime"),
         "principalType": identity.get("type"),
     }
+    # Never the user ID
+    trace.get_current_span().set_attributes(
+        {
+            "rapid.bucket": request["bucketName"],
+            "rapid.sidecar.key": request["key"],
+            "rapid.submitter.known": found["submittedBy"] is not None,
+        }
+    )
     s3.put_object(
         Bucket=RESULTS_BUCKET,
         Key=key,
@@ -101,17 +116,21 @@ def record(event, _context):
     )
 
 
+@telemetry.traced("wait for submitter")
 def wait(event, _context):
     key = submitter_key(event["bucket"], event["sidecarKey"], event["sidecarRequestId"])
     deadline = time.monotonic() + int(os.environ["SUBMITTER_WAIT_SECONDS"])
+    span = trace.get_current_span()
     while True:
         try:
             found = json.loads(s3.get_object(Bucket=RESULTS_BUCKET, Key=key)["Body"].read())
+            span.set_attribute("rapid.submitter.known", found["submittedBy"] is not None)
             return {"submittedBy": found["submittedBy"], "recorded": True}
         except ClientError as e:
             if e.response["Error"]["Code"] != "NoSuchKey":
                 raise
         if time.monotonic() >= deadline:
             logger.warning(json.dumps({"event": "submitter_unknown", "key": key}))
+            span.set_attribute("rapid.submitter.known", False)
             return {"submittedBy": None, "recorded": False}
         time.sleep(POLL_SECONDS)

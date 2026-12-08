@@ -8,11 +8,15 @@ from pathlib import Path
 
 import pytest
 from botocore.exceptions import ClientError
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 import finalize
 import indexer
 import prepare
 import receipt
+import telemetry
 from src.config_schema import check
 
 sys.path.insert(0, str(Path(__file__).parents[2] / "tools"))
@@ -243,6 +247,8 @@ def test_good_batch(s3):
         "itemCount": 3,
         "rejected": False,
         "busy": False,
+        # Tracing is off
+        "traceparent": "",
     }
     found = rows(s3)
     assert written(s3, "items.json") == [
@@ -293,6 +299,26 @@ def test_the_run_context_and_rows_follow_their_schemas(s3):
     check("RunContext", run())
     for row in written(s3, "receipt.json")["rows"]:
         check("ReportRow", row)
+
+
+def test_the_run_is_its_own_trace_rooted_at_prepare(s3, monkeypatch):
+    exporter, provider = InMemorySpanExporter(), TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    monkeypatch.setattr(telemetry, "tracer", provider.get_tracer("test"))
+    sidecar, files = good()
+    upload(s3, sidecar, files)
+
+    context = run()
+
+    (span,) = [s for s in exporter.get_finished_spans() if s.name == "prepare"]
+    assert span.parent is None
+    # Every later state's span is a child of this one
+    assert context["traceparent"] == (
+        f"00-{span.context.trace_id:032x}-{span.context.span_id:016x}"
+        f"-{span.context.trace_flags:02x}"
+    )
+    assert span.attributes["rapid.sidecar.key"] == KEY
+    assert span.attributes["rapid.file_count"] == len(files)
 
 
 def test_a_fhir_patient_file_gets_its_metadata(s3):

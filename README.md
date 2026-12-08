@@ -677,3 +677,49 @@ file.
 Each sync Lambda run indexes `SYNC.files_per_batch` files (`config/aws/base.yaml`, default 25;
 1 is one file per run), and `SYNC.max_concurrency` (default 20) run at once. Both are set from a
 sandbox measurement of a large batch, with no code change.
+
+### Telemetry
+
+With `TELEMETRY.enabled` (`config/aws/{env}.yaml`; off in `base.yaml`, on in dev, sandbox and
+prod, where `rapid.file.path`, `rapid.file.name` and `rapid.sidecar.key` are redacted), every
+pipeline Lambda sends OpenTelemetry traces to CloudWatch: each stage, the steps inside Prepare
+and Finalize, each file indexed (`index file`), and every AWS call (botocore) and Synapse call
+(synapseclient's HTTP instrumentation). Each run is one trace: Prepare's span is its root, and
+its `traceparent` travels in the run context to every later state and each Map batch. The
+CloudTrail recorder is its own small trace. Telemetry never fails a run.
+
+Each Lambda sends its spans as OTLP over HTTP (protobuf) to the region's X-Ray endpoint,
+`https://xray.<region>.amazonaws.com/v1/traces`, signed with SigV4 with its own role's
+credentials; the role may `xray:PutTraceSegments`, the action that endpoint authorizes. X-Ray
+stores the spans as log events in the `aws/spans` log group. Find them in the CloudWatch console
+under Application Signals, Transaction Search (filter on an attribute such as `rapid.run.id`,
+then open a span's trace), or query `aws/spans` with Logs Insights. Every stage flushes its
+spans before its handler returns, since Lambda may freeze or end the container then. An export
+that fails, and a flush that does not finish, log a `span_export_failed` warning, so a span
+missing from `aws/spans` is never silent.
+
+The pipeline stack turns Transaction Search on (`AWS::XRay::TransactionSearchConfig`), with the
+CloudWatch Logs resource policy that lets X-Ray write to `aws/spans`, and indexes 1% of spans as
+X-Ray trace summaries. Transaction Search is a setting of the whole account and region, not of
+the stack: while it is on, X-Ray puts every span and segment sent in that account and region, by
+this pipeline or anything else, in `aws/spans` (billed as CloudWatch span ingestion), and indexes
+1% of them as trace summaries. CloudFormation turns it on only while it is off. Turning
+`TELEMETRY.enabled` off, or deleting the stack, turns Transaction Search off for the account and
+region and keeps `aws/spans`. So each environment's pipeline stack owns its account's
+Transaction Search setting: prod's owns the prod account's, as the sandbox's owns the sandbox
+account's.
+
+The pipeline's spans carry IDs, counts, statuses, sizes, timings and error messages; never
+sidecar values, contributors' Synapse user IDs or credentials. Values that can identify someone
+are only in `rapid.file.path`, `rapid.file.name`, `rapid.sidecar.key` and `exception.message`,
+never in a span name. List an attribute in `TELEMETRY.redact_attributes` to have its value
+replaced with `[REDACTED]` before export, on every span and span event (`exception.message`
+also covers the stack trace and span status that repeat it). The instrumentation adds its own:
+synapseclient's `synapse.file.name` and `user.id` (the service account) can be listed too, and
+some of its span names include the name of the folder they store (`Folder_Store: <name>`): list
+`span.name` to cut every span name at its first `: `. The query string of every `http.url` and
+`url.full` value (a presigned URL's signature) is always removed before export, and from the URL
+of every `HTTP Request:` log line, tracing on or off (the Lambdas' and the setup job's).
+
+Each stage span's `faas.invocation_id` is the Lambda request ID, which is on every line of that
+invocation's CloudWatch log.

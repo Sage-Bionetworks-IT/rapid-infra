@@ -44,6 +44,8 @@ from synapseclient.models import (
 )
 from synapseclient.operations import find_entity_id
 
+import telemetry
+
 logger = logging.getLogger()
 
 # The report's columns, in order: receipt.row()'s, in the Prepare bundle
@@ -123,6 +125,7 @@ def batch_folder(syn: Synapse, project_id: str, prefix: str) -> str | None:
     return None if folder_id == project_id else folder_id
 
 
+@telemetry.tracer.start_as_current_span("find orphaned files")
 def orphaned_rows(syn: Synapse, run: dict, folder_id: str | None, rows: list) -> list:
     """An ORPHANED row for each file under the batch folder (folder_id) that no row names."""
     if folder_id is None:
@@ -169,6 +172,7 @@ def _cell(value, column: str) -> str:
     return "'" + text if text.startswith(formula) else text
 
 
+@telemetry.tracer.start_as_current_span("write csv")
 def csv_text(rows: list) -> str:
     """The report CSV: a header, then one line per row."""
     keys = sorted({key for row in rows for key in row["annotations"]})
@@ -197,23 +201,24 @@ def publish(syn: Synapse, run: dict, rows: list, folder_id: str | None, outcome:
     """
     project_id = run["storage"]["projectId"]
     record_set = store_report(syn, run, rows)
-    # Synapse allows one task per dataType in a project. A task with no team is unassigned.
-    tasks = {
-        task.data_type: task
-        for task in CurationTask.list(project_id=project_id, synapse_client=syn)
-    }
-    files_task = f"files:{run['sourceId']}:{run['batchId']}"
-    if files_task not in tasks and any(row["status"] == "REGISTERED" for row in rows):
-        tasks[files_task] = CurationTask(
-            project_id=project_id,
-            data_type=files_task,
-            instructions=FILES_INSTRUCTIONS,
-            assignee_principal_id=run["filesAssigneeId"],
-            task_properties=FileBasedMetadataTaskProperties(
-                upload_folder_id=folder_id,
-                file_view_id=_ensure_view(syn, run, folder_id, rows),
-            ),
-        ).store(synapse_client=syn)
+    with telemetry.tracer.start_as_current_span("create curation task"):
+        # Synapse allows one task per dataType in a project. A task with no team is unassigned.
+        tasks = {
+            task.data_type: task
+            for task in CurationTask.list(project_id=project_id, synapse_client=syn)
+        }
+        files_task = f"files:{run['sourceId']}:{run['batchId']}"
+        if files_task not in tasks and any(row["status"] == "REGISTERED" for row in rows):
+            tasks[files_task] = CurationTask(
+                project_id=project_id,
+                data_type=files_task,
+                instructions=FILES_INSTRUCTIONS,
+                assignee_principal_id=run["filesAssigneeId"],
+                task_properties=FileBasedMetadataTaskProperties(
+                    upload_folder_id=folder_id,
+                    file_view_id=_ensure_view(syn, run, folder_id, rows),
+                ),
+            ).store(synapse_client=syn)
     recipients = send_message(syn, run, outcome, record_set.id)
     logger.info(
         json.dumps(
@@ -247,31 +252,37 @@ def batch_folder_url(run: dict) -> str:
 
 def store_report(syn: Synapse, run: dict, rows: list) -> RecordSet:
     name = report_name(run)
+    text = csv_text(rows)
     # File.store() or RecordSet.store() with a path would upload to the project's (the
     # bucket's) storage
-    file_handle_id = wrap_async_to_sync(
-        multipart_upload_string_async(
-            syn,
-            csv_text(rows),
-            dest_file_name=f"{name}.csv",
-            content_type="text/csv",
-            storage_location_id=SYNAPSE_STORAGE,
-            preview=False,
+    with telemetry.tracer.start_as_current_span("upload report"):
+        file_handle_id = wrap_async_to_sync(
+            multipart_upload_string_async(
+                syn,
+                text,
+                dest_file_name=f"{name}.csv",
+                content_type="text/csv",
+                storage_location_id=SYNAPSE_STORAGE,
+                preview=False,
+            )
         )
-    )
     # Found by name and parent; Synapse stores a new version of it only when the CSV differs
     # from the latest version's
-    return RecordSet(
-        name=name,
-        parent_id=run["storage"]["reportFolderId"],
-        data_file_handle_id=file_handle_id,
-        upsert_keys=UPSERT_KEYS,
-        csv_descriptor=CsvTableDescriptor(line_end="\n", is_first_line_header=True),
-        # The folder that holds this batchId (sync.resolve_storage)
-        annotations={"batchFolder": [batch_folder_url(run)]},
-    ).store(synapse_client=syn)
+    with telemetry.tracer.start_as_current_span("store record set") as span:
+        record_set = RecordSet(
+            name=name,
+            parent_id=run["storage"]["reportFolderId"],
+            data_file_handle_id=file_handle_id,
+            upsert_keys=UPSERT_KEYS,
+            csv_descriptor=CsvTableDescriptor(line_end="\n", is_first_line_header=True),
+            # The folder that holds this batchId (sync.resolve_storage)
+            annotations={"batchFolder": [batch_folder_url(run)]},
+        ).store(synapse_client=syn)
+        span.set_attribute("rapid.entity.id", f"{record_set.id}.{record_set.version_number}")
+    return record_set
 
 
+@telemetry.tracer.start_as_current_span("create file view")
 def _ensure_view(syn: Synapse, run: dict, folder_id: str, rows: list) -> str:
     """
     The batch's FileView: the files under its folder, with a column per annotation key the rows
@@ -305,6 +316,7 @@ def _ensure_view(syn: Synapse, run: dict, folder_id: str, rows: list) -> str:
     return view_id
 
 
+@telemetry.tracer.start_as_current_span("send message")
 def send_message(syn: Synapse, run: dict, outcome: str, record_set_id: str) -> int:
     """
     One Synapse message about the run to its notify lists for the outcome, each principal once

@@ -2,3 +2,8 @@
 # 3631549 (rapid-prod-infra-service)
 
 ALARM_EMAIL: "aws-rapid-prod@sagebase.org"
+
+TELEMETRY:
+  enabled: true
+  # Span attributes whose values can identify someone (README "Telemetry")
+  redact_attributes: [rapid.file.path, rapid.file.name, rapid.sidecar.key]

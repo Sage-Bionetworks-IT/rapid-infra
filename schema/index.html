@@ -663,6 +663,7 @@ failure:
 <tr id="RunContext.itemCount"><td><code>itemCount</code><br>required</td><td>integer<br>at least 0</td><td></td><td><b>Item count.</b> How many files are listed for registering.</td></tr>
 <tr id="RunContext.rejected"><td><code>rejected</code><br>required</td><td>boolean</td><td></td><td><b>Rejected.</b> Whether the batch is rejected: then no file is registered.</td></tr>
 <tr id="RunContext.busy"><td><code>busy</code><br>required</td><td>boolean</td><td></td><td><b>Busy.</b> Whether another execution holds the batch folder's lock: then this one ends at once, as <code>BatchBusy</code>, and does nothing else.</td></tr>
+<tr id="RunContext.traceparent"><td><code>traceparent</code><br>required</td><td>string</td><td></td><td><b>Trace parent.</b> The W3C traceparent of Prepare's span, the root of the run's trace, so that each later state's span is its child; empty when tracing is off.</td></tr>
 </table>
 </section>
 <section id="RunOutcome">

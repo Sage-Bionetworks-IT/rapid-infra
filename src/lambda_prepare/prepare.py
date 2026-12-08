@@ -14,7 +14,7 @@ Output, the run context:
      "sidecarVersionId", "sourceId", "contributorId", "batchId", "folderBatchId", "sidecarId",
      "sidecarVersion", "projectName", "runAsPrincipalId", "patSecretArn", "filesAssigneeId",
      "notify", "annotationKeys", "receiptKey", "itemsKey", "mapResultsPrefix", "itemCount",
-     "rejected", "busy"}
+     "rejected", "busy", "traceparent"}
 
 1. Open the sidecar (its key, ETag and version; not yet its content) and take its folder's lock.
    If a running execution holds it, return busy: true and do nothing else.
@@ -41,6 +41,9 @@ folder, else a name made from the folder ("_root" for the bucket's root).
 
 The project, account and IDs come from config (sources), never from the sidecar: anyone who can
 write to the bucket could otherwise point the service account at any project it can edit.
+
+Its span is the root of the run's trace (telemetry.py), and traceparent names it, so that each
+later state's span is its child.
 """
 
 import json
@@ -50,11 +53,15 @@ from urllib.parse import unquote_plus
 
 import boto3
 from botocore.exceptions import ClientError
+from opentelemetry import trace
 
 import receipt
+import telemetry
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
+
+telemetry.setup("prepare")
 
 s3 = boto3.client("s3")
 sfn = boto3.client("stepfunctions")
@@ -74,10 +81,20 @@ class InvalidSidecarError(Exception):
     """The event is not for a configured bucket's sidecar; retrying will not help."""
 
 
+@telemetry.traced("prepare")
 def handler(event, _context):
+    span = trace.get_current_span()
     bucket, key, source = _source(event)
 
     key, sidecar = _open(bucket, key)
+    span.set_attributes(
+        {
+            "rapid.bucket": bucket,
+            "rapid.sidecar.key": key,
+            "rapid.sidecar.size": sidecar["ContentLength"],
+            "rapid.source.id": source["source_id"],
+        }
+    )
     prefix = key[: key.rfind("/") + 1]
     run_id = event["runId"]
     context = {
@@ -110,8 +127,10 @@ def handler(event, _context):
         "itemCount": 0,
         "rejected": False,
         "busy": False,
+        "traceparent": telemetry.traceparent(),
     }
     if not take_lock(bucket, prefix, event["executionArn"]):
+        span.set_attribute("rapid.busy", True)
         sidecar["Body"].close()
         logger.info(json.dumps({"event": "batch_busy", "bucket": bucket, "prefix": prefix}))
         return {**context, "busy": True}
@@ -167,16 +186,26 @@ def handler(event, _context):
             sidecarId=sidecar_id if isinstance(sidecar_id, str) else None,
             sidecarVersion=receipt.SUPPORTED_VERSION,
         )
-    _put_json(context["itemsKey"], items)
-    _put_json(
-        context["receiptKey"],
+    with telemetry.tracer.start_as_current_span("write receipt and items"):
+        _put_json(context["itemsKey"], items)
+        _put_json(
+            context["receiptKey"],
+            {
+                "rddcModelSha": RDDC_MODEL_SHA,
+                "runContext": context,
+                "issues": issues,
+                "rows": rows,
+                "sidecarRow": sidecar_row,
+            },
+        )
+    span.set_attributes(
         {
-            "rddcModelSha": RDDC_MODEL_SHA,
-            "runContext": context,
-            "issues": issues,
-            "rows": rows,
-            "sidecarRow": sidecar_row,
-        },
+            "rapid.batch.id": batch_id,
+            "rapid.rejected": rejected,
+            "rapid.file_count": len(items),
+            "rapid.issue_count": len(issues),
+            **telemetry.status_counts(rows),
+        }
     )
     logger.info(
         json.dumps(
@@ -208,6 +237,7 @@ def lock_key(bucket: str, prefix: str) -> str:
     return f"locks/{bucket}/{prefix}lock.json"
 
 
+@telemetry.tracer.start_as_current_span("take lock")
 def take_lock(bucket: str, prefix: str, execution_arn: str) -> bool:
     """
     Take the batch's lock: an object naming the execution that holds it, written only if
@@ -261,6 +291,7 @@ def _running(execution_arn: str) -> bool:
         return False
 
 
+@telemetry.tracer.start_as_current_span("read sidecar")
 def _open(bucket: str, key: str):
     """
     The sidecar's GetObject response, its body not yet read, and its key: the event's key, or
@@ -275,6 +306,7 @@ def _open(bucket: str, key: str):
         return decoded, s3.get_object(Bucket=bucket, Key=decoded)
 
 
+@telemetry.tracer.start_as_current_span("parse sidecar")
 def _parse(sidecar):
     """(the sidecar's JSON object, []), or (None, [the issue]) if it is not one."""
     try:
@@ -286,6 +318,7 @@ def _parse(sidecar):
     return doc, []
 
 
+@telemetry.tracer.start_as_current_span("list folder")
 def _list_folder(bucket: str, prefix: str, sidecar_key: str) -> dict:
     """
     {relative path: {"size", "versionId"}} of the latest version of every object under the
@@ -305,9 +338,11 @@ def _list_folder(bucket: str, prefix: str, sidecar_key: str) -> dict:
                 # S3 lists every object of an unversioned bucket as version "null"
                 "versionId": None if version["VersionId"] == "null" else version["VersionId"],
             }
+    trace.get_current_span().set_attribute("rapid.file_count", len(objects))
     return objects
 
 
+@telemetry.tracer.start_as_current_span("list folders above")
 def _sidecars_above(bucket: str, prefix: str) -> list:
     """
     The sidecars directly in each folder above prefix but the bucket's root: a root-level

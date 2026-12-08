@@ -35,23 +35,30 @@ handler          one batch of the Distributed Map (SYNC.files_per_batch files of
     login, or a Lambda timeout, fails the batch: Step Functions retries it (indexing is
     idempotent), then counts it against the map's tolerated failure percentage.
 
-Both log in as the bucket's service account, with the PAT in the secret patSecretArn.
+Both log in as the bucket's service account, with the PAT in the secret patSecretArn. Each file
+is an `index file` span, a child of its batch's (telemetry.py).
 """
 
 import json
 import logging
+import posixpath
 from urllib.parse import quote
 
 import boto3
 import synapseclient
+from opentelemetry import trace
+from opentelemetry.trace import StatusCode
 from synapseclient.operations import find_entity_id
 
 import report
+import telemetry
 from indexer import IndexingError, create_activity, folder_ids, index_file
 from indexer import resolve_storage as resolve_synapse_storage
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
+
+telemetry.setup("sync")
 
 secrets = boto3.client("secretsmanager")
 
@@ -79,6 +86,7 @@ synapseclient.client.STANDARD_RETRY_ASYNC_PARAMS["retry_max_wait_before_failure"
 _clients = {}
 
 
+@telemetry.traced("resolve storage")
 def resolve_storage(event, _context):
     bucket, project_name = event["bucket"], event["projectName"]
     secret_arn = event["patSecretArn"]
@@ -101,6 +109,7 @@ def resolve_storage(event, _context):
     }
     if used_by:
         result["rejection"] = f"`batchId` `{event['batchId']}` is already used by `{used_by}`"
+    trace.get_current_span().set_attribute("rapid.project.id", project_id)
     logger.info(
         json.dumps(
             {"event": "storage_location", "bucket": bucket, "project_name": project_name, **result}
@@ -146,48 +155,66 @@ def _activity(syn, run: dict) -> str:
     )
 
 
+@telemetry.traced("sync batch")
 def handler(event, _context):
     batch = event["BatchInput"]
-    return {"results": [_sync(batch, item) for item in event["Items"]]}
+    span = trace.get_current_span()
+    span.set_attribute("rapid.batch.size", len(event["Items"]))
+    results = [_sync(batch, item) for item in event["Items"]]
+    span.set_attributes(telemetry.status_counts(results))
+    return {"results": results}
 
 
 def _sync(batch: dict, item: dict) -> dict:
     secret_arn = batch["patSecretArn"]
     # Not caught: a login error fails the batch, which Step Functions retries
     syn = _synapse(secret_arn)
-    try:
-        result = {
-            "status": "REGISTERED",
-            **index_file(
-                syn,
-                bucket=batch["bucket"],
-                key=item["key"],
-                size=item["size"],
-                md5=item["md5"],
-                content_type=item.get("contentType"),
-                annotations={
-                    **item["annotations"],
-                    **{k: batch[k] for k in _ATTRIBUTION if batch.get(k)},
-                },
-                owned={*batch["annotationKeys"], *_ATTRIBUTION},
-                project_id=batch["projectId"],
-                storage_location_id=batch["dataStorageLocationId"],
-                activity_id=batch["activityId"],
-            ),
-        }
-    except Exception as e:
-        _clients.pop(secret_arn, None)
-        folder_ids.clear()
-        result = {
-            "status": "ERROR",
-            # The exception's message stays in the log line below, out of the report
-            "message": f"indexing failed ({type(e).__name__})",
-            "fileHandleId": None,
-            "entityId": None,
-        }
-        logger.exception(_log_line(item, result))
-    else:
-        logger.info(_log_line(item, result))
+    with telemetry.tracer.start_as_current_span("index file") as span:
+        span.set_attributes(
+            {
+                "rapid.file.path": item["relativePath"],
+                "rapid.file.name": posixpath.basename(item["key"]),
+                "rapid.file.size": item["size"],
+            }
+        )
+        try:
+            result = {
+                "status": "REGISTERED",
+                **index_file(
+                    syn,
+                    bucket=batch["bucket"],
+                    key=item["key"],
+                    size=item["size"],
+                    md5=item["md5"],
+                    content_type=item.get("contentType"),
+                    annotations={
+                        **item["annotations"],
+                        **{k: batch[k] for k in _ATTRIBUTION if batch.get(k)},
+                    },
+                    owned={*batch["annotationKeys"], *_ATTRIBUTION},
+                    project_id=batch["projectId"],
+                    storage_location_id=batch["dataStorageLocationId"],
+                    activity_id=batch["activityId"],
+                ),
+            }
+        except Exception as e:
+            _clients.pop(secret_arn, None)
+            folder_ids.clear()
+            span.record_exception(e)
+            span.set_status(StatusCode.ERROR)
+            result = {
+                "status": "ERROR",
+                # The exception's message stays in the log line below, out of the report
+                "message": f"indexing failed ({type(e).__name__})",
+                "fileHandleId": None,
+                "entityId": None,
+            }
+            logger.exception(_log_line(item, result))
+        else:
+            span.set_attributes(
+                {"rapid.file.result": result["message"], "rapid.entity.id": result["entityId"]}
+            )
+            logger.info(_log_line(item, result))
     return {"relativePath": item["relativePath"], **result}
 
 
