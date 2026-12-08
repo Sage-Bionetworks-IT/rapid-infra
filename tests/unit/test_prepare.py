@@ -13,7 +13,7 @@ import prepare
 import receipt
 from src import rddc_sidecar
 from src.config_schema import check
-from tests.unit.fakes import FakeS3
+from tests.unit.fakes import FakeS3, client_error
 
 sys.path.insert(0, str(Path(__file__).parents[2] / "tools"))
 import make_fixtures  # noqa: E402
@@ -22,7 +22,9 @@ BUCKET, SOURCE, CONTRIBUTOR, BATCH = "provider-a", "src-01", "org-01", "fx-01"
 PREFIX = f"{SOURCE}/{BATCH}/"
 KEY = f"{PREFIX}_sidecar.json"
 RESULTS = "results"
+LOCK = f"locks/{BUCKET}/{PREFIX}lock.json"
 ARN = "arn:aws:states:us-east-1:111111111111:execution:sync:run-1"
+OTHER = "arn:aws:states:us-east-1:111111111111:execution:sync:run-0"
 VISITS = "registry/visits.csv"
 
 SECRET_A = "arn:aws:secretsmanager:us-east-1:111111111111:secret:pipeline/synapse-pat/1234567"
@@ -54,6 +56,21 @@ class UnreadableBody:
         self.closed = True
 
 
+@pytest.fixture(autouse=True)
+def executions(monkeypatch):
+    """Execution ARN → status, for DescribeExecution; an ARN not in it does not exist."""
+    statuses = {}
+
+    class FakeStepFunctions:
+        def describe_execution(self, executionArn):
+            if executionArn not in statuses:
+                raise client_error("ExecutionDoesNotExist", "DescribeExecution")
+            return {"status": statuses[executionArn]}
+
+    monkeypatch.setattr(prepare, "sfn", FakeStepFunctions())
+    return statuses
+
+
 @pytest.fixture
 def s3(monkeypatch):
     fake = FakeS3()
@@ -82,11 +99,11 @@ def upload(s3, sidecar, files, prefix=PREFIX, name="_sidecar.json", bucket=BUCKE
     return prefix + name
 
 
-def run(key=KEY, bucket=BUCKET):
+def run(key=KEY, bucket=BUCKET, execution_arn=ARN):
     event = {
         "detail": {"bucket": {"name": bucket}, "object": {"key": key}},
         "runId": "run-1",
-        "executionArn": ARN,
+        "executionArn": execution_arn,
         "sources": copy.deepcopy(SOURCES),
     }
     return prepare.handler(event, None)
@@ -98,6 +115,10 @@ def written(s3, name):
 
 def rows(s3):
     return {r["relativePath"]: r for r in written(s3, "receipt.json")["rows"]}
+
+
+def lock_holder(s3):
+    return json.loads(s3.objects[(RESULTS, LOCK)]["body"])["executionArn"]
 
 
 def test_good_batch(s3):
@@ -126,6 +147,7 @@ def test_good_batch(s3):
         "itemsKey": "runs/run-1/items.json",
         "itemCount": 3,
         "rejected": False,
+        "busy": False,
     }
     assert written(s3, "items.json") == [
         {
@@ -155,6 +177,7 @@ def test_good_batch(s3):
     }
     # The report's columns, in order
     assert list(rows(s3)[VISITS]) == receipt._COLUMNS
+    assert lock_holder(s3) == ARN
 
 
 def test_the_run_context_and_rows_follow_their_schemas(s3):
@@ -242,6 +265,7 @@ def test_root_level_sidecar_is_rejected_and_the_bucket_is_not_listed(s3):
     assert context["batchId"] == "_root"  # not the sidecar's batchId
     assert s3.listed == []
     assert list(rows(s3)) == ["x_sidecar.json"]
+    assert json.loads(s3.objects[(RESULTS, f"locks/{BUCKET}/lock.json")]["body"])
 
 
 def test_root_level_unreadable_sidecar_is_named_root(s3):
@@ -347,7 +371,7 @@ def test_a_listed_file_that_arrives_late_is_registered_when_the_same_sidecar_is_
 
     s3.put(BUCKET, PREFIX + late, files[late])
     upload(s3, sidecar, {})
-    context = run()
+    context = run(execution_arn=ARN + "-again")
 
     assert context["rejected"] is False
     assert context["itemCount"] == len(files)
@@ -609,6 +633,67 @@ def test_another_sidecar_in_the_folder_or_below_it_rejects(s3, other, issue):
     assert_rejected(s3, context, f"{issue}`{relative}`")
     assert rows(s3)[relative]["status"] == "UNEXPECTED"
     assert rows(s3)[relative]["message"] == "another sidecar"
+
+
+def test_lock_held_by_a_running_execution_is_busy_and_nothing_else_is_done(s3, executions):
+    sidecar, files = good()
+    upload(s3, sidecar, files)
+    body = UnreadableBody()
+    s3.objects[(BUCKET, KEY)]["body"] = body
+    s3.put(RESULTS, LOCK, json.dumps({"executionArn": OTHER}).encode())
+    executions[OTHER] = "RUNNING"
+
+    context = run()
+
+    assert context["busy"] is True
+    assert body.closed
+    assert lock_holder(s3) == OTHER
+    assert not [k for b, k in s3.objects if b == RESULTS and k.startswith("runs/")]
+    assert s3.listed == []
+
+
+@pytest.mark.parametrize("status", ["SUCCEEDED", "FAILED", "TIMED_OUT", "ABORTED", None])
+def test_lock_of_an_execution_that_is_not_running_is_taken_over(s3, executions, status):
+    sidecar, files = good()
+    upload(s3, sidecar, files)
+    s3.put(RESULTS, LOCK, json.dumps({"executionArn": OTHER}).encode())
+    if status:  # else: DescribeExecution finds no such execution
+        executions[OTHER] = status
+
+    context = run()
+
+    assert context["busy"] is False
+    assert context["rejected"] is False
+    assert lock_holder(s3) == ARN
+
+
+def test_lock_this_execution_holds_is_kept(s3):
+    # A retried invocation of the same execution
+    sidecar, files = good()
+    upload(s3, sidecar, files)
+    s3.put(RESULTS, LOCK, json.dumps({"executionArn": ARN}).encode())
+    assert run()["busy"] is False
+    assert lock_holder(s3) == ARN
+
+
+def test_lock_taken_over_by_another_run_first_is_busy(s3, monkeypatch):
+    sidecar, files = good()
+    upload(s3, sidecar, files)
+    stale = OTHER.replace("run-0", "run-stale")
+    s3.put(RESULTS, LOCK, json.dumps({"executionArn": stale}).encode())
+
+    class RacingStepFunctions:
+        def describe_execution(self, executionArn):
+            if executionArn == stale:
+                # Another run takes the stale lock over between this run's read and its write
+                s3.put(RESULTS, LOCK, json.dumps({"executionArn": OTHER}).encode())
+                return {"status": "FAILED"}
+            return {"status": "RUNNING"}
+
+    monkeypatch.setattr(prepare, "sfn", RacingStepFunctions())
+
+    assert run()["busy"] is True
+    assert lock_holder(s3) == OTHER
 
 
 def test_the_class_table_is_from_the_pinned_commit():

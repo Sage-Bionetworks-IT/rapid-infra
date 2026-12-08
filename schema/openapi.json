@@ -602,6 +602,11 @@
             "title": "Rejected",
             "description": "Whether the batch is rejected: then no file is registered.",
             "type": "boolean"
+          },
+          "busy": {
+            "title": "Busy",
+            "description": "Whether another execution holds the batch folder's lock: then this one ends at once, as `BatchBusy`, and does nothing else.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -623,7 +628,8 @@
           "receiptKey",
           "itemsKey",
           "itemCount",
-          "rejected"
+          "rejected",
+          "busy"
         ],
         "additionalProperties": false
       },
