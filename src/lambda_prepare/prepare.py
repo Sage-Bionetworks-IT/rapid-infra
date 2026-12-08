@@ -11,23 +11,25 @@ Output, the run context:
     {"runId", "executionArn", "bucket", "prefix", "sidecarKey", "sidecarETag",
      "sidecarVersionId", "sourceId", "contributorId", "batchId", "validationMode",
      "projectName", "runAsPrincipalId", "patSecretArn", "filesAssigneeId", "notify",
-     "receiptKey", "itemsKey", "itemCount", "rejected"}
+     "receiptKey", "itemsKey", "itemCount", "rejected", "busy"}
 
-1. Read the sidecar and run every sidecar-level and folder-level check (receipt.check_sidecar,
+1. Open the sidecar (its key, ETag and version; not yet its content) and take its folder's lock.
+   If a running execution holds it, return busy: true and do nothing else.
+2. Read the sidecar and run every sidecar-level and folder-level check (receipt.check_sidecar,
    receipt.folder_issues), the one-sidecar-per-folder check included. Every issue is
    collected, and any issue rejects the batch: no file is registered.
-2. List the folder's latest object versions and compare them with the sidecar's files: one
+3. List the folder's latest object versions and compare them with the sidecar's files: one
    report row per file.
-3. Write runs/<runId>/receipt.json (the run context, issues, warnings and rows) and
+4. Write runs/<runId>/receipt.json (the run context, issues, warnings and rows) and
    runs/<runId>/items.json (the files to register, empty when rejected) to the results bucket.
 
-A rejected batch is an outcome, not an error: only an infrastructure error raises. prefix is
-the sidecar's folder: a batch is the folder that holds its sidecar, anywhere in the bucket but
-its root, and each segment of it must be able to name a Synapse folder. A root-level sidecar is
-rejected (prefix ""): its folder is the whole bucket, so it is neither listed nor compared. A
-batch's report and task are named with the bucket's source_id and receipt.batch_name(): the
-sidecar's batchId if its url is its own folder, else a name made from the folder ("_root" for
-the bucket's root).
+A rejected batch is an outcome, not an error: only an infrastructure error raises, and leaves
+the lock to the liveness check. prefix is the sidecar's folder: a batch is the folder that
+holds its sidecar, anywhere in the bucket but its root, and each segment of it must be able to
+name a Synapse folder. A root-level sidecar is rejected (prefix ""): its folder is the whole
+bucket, so it is neither listed nor compared. A batch's report and task are named with the
+bucket's source_id and receipt.batch_name(): the sidecar's batchId if its url is its own
+folder, else a name made from the folder ("_root" for the bucket's root).
 
 The project, account and IDs come from config (sources), never from the sidecar: anyone who can
 write to the bucket could otherwise point the service account at any project it can edit.
@@ -47,6 +49,7 @@ logger = logging.getLogger()
 logger.setLevel(logging.INFO)
 
 s3 = boto3.client("s3")
+sfn = boto3.client("stepfunctions")
 
 RESULTS_BUCKET = os.environ["RESULTS_BUCKET"]
 
@@ -94,7 +97,13 @@ def handler(event, _context):
         "itemsKey": f"runs/{run_id}/items.json",
         "itemCount": 0,
         "rejected": False,
+        "busy": False,
     }
+    if not take_lock(bucket, prefix, event["executionArn"]):
+        sidecar["Body"].close()
+        logger.info(json.dumps({"event": "batch_busy", "bucket": bucket, "prefix": prefix}))
+        return {**context, "busy": True}
+
     doc, issues = _parse(sidecar)
     issues += receipt.folder_issues(bucket, prefix)
     if doc is not None:
@@ -164,6 +173,64 @@ def handler(event, _context):
         )
     )
     return context
+
+
+def lock_key(bucket: str, prefix: str) -> str:
+    """The batch's lock in the results bucket; finalize.py releases it."""
+    return f"locks/{bucket}/{prefix}lock.json"
+
+
+def take_lock(bucket: str, prefix: str, execution_arn: str) -> bool:
+    """
+    Take the batch's lock: an object naming the execution that holds it, written only if
+    absent (If-None-Match). A lock that this execution already holds (a retried invocation) is
+    kept. A lock whose execution is no longer running (it timed out, was aborted, or ran out of
+    memory before Finalize) is taken over, only if unchanged since it was read (If-Match).
+    Returns False if a running execution holds it.
+    """
+    key = lock_key(bucket, prefix)
+    body = json.dumps({"executionArn": execution_arn})
+    while True:
+        try:
+            s3.put_object(Bucket=RESULTS_BUCKET, Key=key, Body=body, IfNoneMatch="*")
+            return True
+        except ClientError as e:
+            # 409: a delete of the lock raced this write
+            if _code(e) not in ("PreconditionFailed", "ConditionalRequestConflict"):
+                raise
+        try:
+            held = s3.get_object(Bucket=RESULTS_BUCKET, Key=key)
+        except ClientError as e:
+            if _code(e) != "NoSuchKey":
+                raise
+            continue  # released since the write
+        holder = json.loads(held["Body"].read())["executionArn"]
+        if holder == execution_arn:
+            return True
+        if _running(holder):
+            return False
+        if _take_over(key, body, held["ETag"]):
+            return True
+
+
+def _take_over(key: str, body: str, etag: str) -> bool:
+    try:
+        s3.put_object(Bucket=RESULTS_BUCKET, Key=key, Body=body, IfMatch=etag)
+        return True
+    except ClientError as e:
+        # Another run took it over first, or released it: try again from the start
+        if _code(e) not in ("PreconditionFailed", "ConditionalRequestConflict", "NoSuchKey"):
+            raise
+        return False
+
+
+def _running(execution_arn: str) -> bool:
+    try:
+        return sfn.describe_execution(executionArn=execution_arn)["status"] == "RUNNING"
+    except ClientError as e:
+        if _code(e) != "ExecutionDoesNotExist":
+            raise
+        return False
 
 
 def _open(bucket: str, key: str):

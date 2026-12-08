@@ -21,8 +21,9 @@ provider (contribute.py, STS credentials from <project>/sts)
   then writes    s3://<provider-bucket>/<folder>/<name>_sidecar.json   ← written LAST
   → S3 "Object Created" → EventBridge rule (*_sidecar.json, configured buckets only)
     → Step Functions  rapid-{env}-pipeline
-        Prepare         check the sidecar and the folder, write the receipt; the bucket's
-                        Synapse project and service account come from config
+        Prepare         take the folder's lock (held by a running sync: BatchBusy), check the
+                        sidecar and the folder, write the receipt; the bucket's Synapse project
+                        and service account come from config
         ResolveStorage  look up the project and its (non-STS) storage location on the bucket
                         (set up after each deploy by tools/setup_synapse_projects.py, never here)
         SyncFiles       Distributed Map over every object under <folder>/ (not for a rejected
@@ -30,7 +31,7 @@ provider (contribute.py, STS credentials from <project>/sts)
                           → sync Lambda per object: Synapse folders for the key's path,
                             then an external S3 file handle + File entity, at
                             <project>/<folder>/... (the same path as in S3)
-        Finalize        the run's outcome
+        Finalize        the run's outcome; releases the lock
     → receipts and per-file results in the results bucket; a failed execution emails ALARM_EMAIL
 ```
 
@@ -285,6 +286,16 @@ under the folder) gets a row. Only a file without a finding is listed for regist
 
 Finalize gives each run an outcome: `SUCCEEDED`, `SUCCEEDED_WITH_FINDINGS` (a rejection or any
 finding; the execution succeeds) or `FAILED` (a step failed; the execution fails).
+
+### One sync per batch
+
+Prepare takes a lock on the folder (`locks/<bucket>/<folder>/lock.json` in the results bucket,
+written only if absent) before it reads the sidecar. While an execution holds it, another
+upload of a sidecar to that folder ends at once as `BatchBusy`, a successful execution that
+does nothing: upload the sidecar again when the first sync has finished. Finalize releases the
+lock at the end of every execution it runs in, failed ones included. A lock whose execution died
+without Finalize (timed out, aborted, out of memory) is taken over by the next upload, once
+Step Functions says that execution is not running.
 
 ### The schema
 
