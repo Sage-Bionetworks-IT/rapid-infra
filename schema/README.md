@@ -6,7 +6,7 @@ The config files of rapid-infra (AwsConfig, SynapseTemplate) and the objects its
 
 Every schema, as one draft-07 document: [rapid-config.schema.json](rapid-config.schema.json); as OpenAPI 3.1 components: [openapi.json](openapi.json).
 
-- Configuration: [AwsConfig](#awsconfig), [Sync](#sync), [Bucket](#bucket), [Principals](#principals), [SynapseTemplate](#synapsetemplate), [Project](#project), [Acl](#acl)
+- Configuration: [AwsConfig](#awsconfig), [Sync](#sync), [Bucket](#bucket), [Principals](#principals), [SynapseTemplate](#synapsetemplate), [Project](#project), [Acl](#acl), [Notify](#notify)
 - Pipeline objects: [FileAnnotations](#fileannotations), [FileStatus](#filestatus), [Outcome](#outcome), [ReportRow](#reportrow), [RunContext](#runcontext), [RunOutcome](#runoutcome)
 
 ## Adding a provider
@@ -38,6 +38,13 @@ projects:
       edit:                          # view, download, edit, edit_delete or admin
         team_ids: [1000001]          # Synapse team IDs
         user_ids: [2000001]          # Synapse user IDs
+    notify:                          # optional: messaged after each run, at most 50
+      contributors:                  # distinct IDs in all
+        user_ids: [2000001]
+      failure:
+        team_ids: [1000005]
+      success:
+        user_ids: [2000002]
 ```
 
 ## AwsConfig
@@ -121,6 +128,7 @@ user_ids: [2000001]
 | `bucket` (required) | string<br>matches `^\$ref\.BucketName\.[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$` |  | **Bucket.** The project's bucket, as the `BucketName` output of its stack: `$ref.BucketName.<bucket_name>`, with a `BUCKETS` `bucket_name` of the environment's AWS config. The setup script resolves it from the deploy's CDK outputs. A bucket has one project. Example: `"$ref.BucketName.rapid-dev-provider-example"`. |
 | `sts_folder` | string<br>matches `^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$` | `"sts"` | **STS folder.** The empty folder at the project's root with an STS storage location on the whole bucket, from which those with edit and delete access to it get read-write STS credentials to upload. Files are indexed at the project root, mirroring S3. |
 | `project_acl` | [Acl](#acl) |  | **Project sharing settings.** The project's sharing settings, made to match exactly. None: only the service account has access. |
+| `notify` | [Notify](#notify) |  | **Run notifications.** Who is messaged after each run. None: no one. |
 
 ## Acl
 
@@ -141,6 +149,25 @@ edit:
   team_ids: [1000001]
 edit_delete:
   team_ids: [1000007]
+```
+
+## Notify
+
+**Run notifications.** Who is messaged after each run (`POST /message`), by outcome: one Synapse message per run, which Synapse delivers by email, with a notice, the report's link and the run ID, never a path or a finding. Each principal gets it once, and each member of a team gets it. A message goes to at most 50 recipients, counted before a team is expanded, so the lists hold at most 50 distinct IDs together. The setup script checks the service account may message each team. No message is sent when the lists are empty.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `contributors` | [Principals](#principals) |  | **Contributors.** Messaged about a batch with findings (`SUCCEEDED_WITH_FINDINGS`, a rejected batch too): fixing the batch and uploading a new sidecar runs intake again. |
+| `failure` | [Principals](#principals) |  | **Failure.** Messaged about a batch with findings, and a failed run (`FAILED`): uploading the same sidecar again once the cause is fixed starts a run that registers what the failed run did not. |
+| `success` | [Principals](#principals) |  | **Success.** Messaged about a batch with findings, and a run that registered every file (`SUCCEEDED`). |
+
+Example:
+
+```yaml
+contributors:
+  user_ids: [2000001]
+failure:
+  team_ids: [1000005]
 ```
 
 ## FileAnnotations
@@ -235,7 +262,7 @@ edit_delete:
 | `projectName` (required) | string |  | **Project.** The name of the bucket's Synapse project. |
 | `runAsPrincipalId` (required) | string |  | **Service account.** The bucket's `service_account_id`, which every Synapse call is made as. |
 | `patSecretArn` (required) | string |  | **PAT secret.** The ARN of the pipeline's secret holding the service account's Synapse personal access token (PAT). |
-| `notify` (required) | map of array of string |  | **Notify.** The principals messaged after the run, by list. |
+| `notify` (required) | map of array of string |  | **Notify.** The project's `notify`, every list with its principals' IDs, teams and users alike. |
 | `annotationKeys` (required) | array of string |  | **Annotation keys.** The file annotations (FileAnnotations) the run owns, sorted: every one that `receipt.file_metadata` can set from a file's sidecar entry and class. Sync compares and replaces only these, those under `ext.` and the run's own attribution annotations. |
 | `receiptKey` (required) | string |  | **Receipt.** The run's receipt in the results bucket: `runs/<runId>/receipt.json`, with the run context, the issues and the report rows. |
 | `itemsKey` (required) | string |  | **Items.** The files to register, in the results bucket: `runs/<runId>/items.json`; empty when the batch is rejected. |

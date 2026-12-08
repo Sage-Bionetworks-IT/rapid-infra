@@ -5,7 +5,7 @@ from src.synapse_template import (
     find_refs,
     load_template,
     parse_ref,
-    project_names,
+    project_settings,
     validate_template,
 )
 from src.utils import VALID_ENVS, load_context_config
@@ -156,18 +156,102 @@ def test_repo_templates_reference_configured_buckets(env):
             assert ref.bucket in bucket_names, f"{env}: {where} → {ref.bucket}"
 
 
-def test_project_names_by_bucket_name():
-    template = {"projects": [{"name": "RAPID A", "bucket": A}, {"name": "RAPID B", "bucket": B}]}
-    buckets = [{"bucket_name": "rapid-test-a"}, {"bucket_name": "rapid-test-b"}]
-    assert project_names(template, buckets) == {
-        "rapid-test-a": "RAPID A",
-        "rapid-test-b": "RAPID B",
+def test_project_settings_by_bucket_name():
+    notify = {"contributors": {"user_ids": [7000001]}, "failure": {"team_ids": [3412395]}}
+    template = {
+        "projects": [
+            {
+                "name": "RAPID A",
+                "bucket": A,
+                "notify": notify,
+            },
+            {
+                "name": "RAPID B",
+                "bucket": B,
+                "project_acl": {},
+            },
+        ]
     }
+    buckets = [{"bucket_name": "rapid-test-a"}, {"bucket_name": "rapid-test-b"}]
+    # Only what the pipeline needs; IDs as strings, and every notify list
+    assert project_settings(template, buckets) == {
+        "rapid-test-a": {
+            "project_name": "RAPID A",
+            "notify": {"contributors": ["7000001"], "failure": ["3412395"], "success": []},
+        },
+        "rapid-test-b": {
+            "project_name": "RAPID B",
+            "notify": {"contributors": [], "failure": [], "success": []},
+        },
+    }
+
+
+def test_settings_left_out_are_not_set():
+    # Empty notify lists, as in the repo's templates
+    project = {"name": "RAPID A", "bucket": A}
+    project.update(notify={"contributors": {}, "success": {"user_ids": []}})
+    template = {"projects": [project]}
+    validate_template(template)
+    assert project_settings(template, [{"bucket_name": "rapid-test-a"}]) == {
+        "rapid-test-a": {
+            "project_name": "RAPID A",
+            "notify": {"contributors": [], "failure": [], "success": []},
+        }
+    }
+
+
+def test_an_id_is_a_team_or_a_user_in_every_field():
+    project = {
+        "name": "RAPID A",
+        "bucket": A,
+        "project_acl": {"view": {"team_ids": [1]}},
+        "notify": {"failure": {"user_ids": [1]}},
+    }
+    with pytest.raises(
+        ValueError, match=r"notify.failure: 1 is a user here and a team in project_acl.view"
+    ):
+        validate_template({"projects": [project]})
+
+
+def _notify(notify):
+    return {"projects": [{"name": "RAPID A", "bucket": A, "notify": notify}]}
+
+
+def test_fifty_principals_can_be_notified():
+    # A principal in several lists is one recipient
+    users = {"user_ids": list(range(1000, 1050))}
+    validate_template(_notify({"contributors": users, "failure": users, "success": users}))
+
+
+def test_more_than_fifty_principals_cannot_be_notified():
+    # Synapse sends a message to at most 50 recipients, a team counting as one, and a run sends
+    # one message
+    notify = {
+        "contributors": {"user_ids": list(range(1000, 1030))},
+        "failure": {"team_ids": list(range(1030, 1051))},
+    }
+    with pytest.raises(
+        ValueError, match=r"projects\[0\].notify lists 51 principals: .* at most 50"
+    ):
+        validate_template(_notify(notify))
+
+
+@pytest.mark.parametrize(
+    "notify, message",
+    [
+        ([7000001], r"notify: \[7000001\] is not of type 'object'"),
+        ({"failures": {"user_ids": [7000001]}}, r"notify: .* \('failures' was unexpected\)"),
+        ({"success": [7000001]}, r"notify.success: \[7000001\] is not of type 'object'"),
+    ],
+)
+def test_invalid_notify_rejected(notify, message):
+    with pytest.raises(ValueError, match=message):
+        validate_template(_notify(notify))
 
 
 def test_every_bucket_needs_a_project():
     with pytest.raises(ValueError, match="BUCKETS rapid-test-b have no project"):
-        project_names(
+        project_settings(
             {"projects": [{"name": "RAPID A", "bucket": A}]},
             [{"bucket_name": "rapid-test-a"}, {"bucket_name": "rapid-test-b"}],
         )

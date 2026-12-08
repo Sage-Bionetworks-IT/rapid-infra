@@ -29,6 +29,11 @@
       "$ref": "#/definitions/Acl",
       "title": "Project sharing settings",
       "description": "The project's sharing settings, made to match exactly. None: only the service account has access."
+    },
+    "notify": {
+      "$ref": "#/definitions/Notify",
+      "title": "Run notifications",
+      "description": "Who is messaged after each run. None: no one."
     }
   },
   "required": ["name", "bucket"],

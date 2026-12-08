@@ -14,14 +14,20 @@ FOLDER = "org.sagebionetworks.repo.model.Folder"
 class FakeSynapse:
     """
     In-memory Synapse behind fakes of the synapseclient calls report.py makes (patched in
-    below): entities by parent and name, uploads, and each RecordSet's versions.
+    below): entities by parent and name, uploads, each RecordSet's versions and messages.
     """
 
     def __init__(self):
         self.entities = {}  # (parent ID, name) → {"id", "type", "version"}
         self.uploads = []  # (text, kwargs) of each file handle uploaded
         self.record_sets = {}  # ID → the kwargs each version was stored with
+        self.messages = []  # (body, retry_policy) of each POST /message
         self._next = 100
+
+    def rest_post_async(self, uri, *, body, retry_policy):
+        assert uri == "/message"
+        self.messages.append((json.loads(body), retry_policy))
+        return {"id": str(len(self.messages))}
 
     def new_id(self):
         self._next += 1
@@ -108,8 +114,10 @@ RUN = {
     "sourceId": "src-01",
     "batchId": "fx-01",
     "rejected": False,
+    "notify": {"contributors": [], "failure": [], "success": []},
     "storage": {"projectId": "syn1", "reportFolderId": "syn101"},
 }
+FINDINGS = "SUCCEEDED_WITH_FINDINGS"
 
 
 def _row(path, status="REGISTERED", **fields):
@@ -238,8 +246,8 @@ def test_no_orphaned_rows_without_a_batch_folder(syn):
 
 
 def test_publish_uploads_the_csv_to_synapse_storage(syn):
-    rows = [_row("a.csv")]
-    report.publish(syn, RUN, rows)
+    rows = [_row("a.csv", "MISSING")]
+    report.publish(syn, RUN, rows, FINDINGS)
     ((text, kwargs),) = syn.uploads
     assert text == report.csv_text(rows)
     assert kwargs == {
@@ -252,8 +260,8 @@ def test_publish_uploads_the_csv_to_synapse_storage(syn):
 
 
 def test_each_run_stores_a_new_version_of_the_batchs_record_set(syn):
-    report.publish(syn, RUN, [_row("a.csv")])
-    report.publish(syn, {**RUN, "runId": "run-2"}, [_row("a.csv"), _row("b.csv")])
+    report.publish(syn, RUN, [_row("a.csv")], "SUCCEEDED")
+    report.publish(syn, {**RUN, "runId": "run-2"}, [_row("a.csv"), _row("b.csv")], "SUCCEEDED")
 
     record_set_id = syn.entities[("syn101", "intake-report src-01 fx-01")]["id"]
     first, second = syn.record_sets[record_set_id]
@@ -268,8 +276,86 @@ def test_each_run_stores_a_new_version_of_the_batchs_record_set(syn):
 
 
 def test_publish_returns_the_record_set_and_the_version_it_stored(syn):
-    first = report.publish(syn, RUN, [_row("a.csv")])
-    second = report.publish(syn, {**RUN, "runId": "run-2"}, [_row("a.csv")])
+    first = report.publish(syn, RUN, [_row("a.csv")], "SUCCEEDED")
+    second = report.publish(syn, {**RUN, "runId": "run-2"}, [_row("a.csv")], "SUCCEEDED")
     record_set_id = syn.entities[("syn101", "intake-report src-01 fx-01")]["id"]
     assert first == {"recordSetId": record_set_id, "recordSetVersion": 1}
     assert second == {"recordSetId": record_set_id, "recordSetVersion": 2}
+
+
+def test_a_rejected_run_writes_only_its_report_and_a_message(syn):
+    # A batch that was indexed before, then rejected
+    syn.put("src-01/fx-01/a.csv")
+    rows = [
+        _row("_sidecar.json", "ERROR", message="unsupported sidecar version 9.9.9"),
+        _row("a.csv", "ERROR", message="not registered: the sidecar was rejected"),
+    ]
+    report.publish(syn, {**RUN, "rejected": True, "notify": NOTIFY}, rows, FINDINGS)
+
+    # The CSV and the message's body
+    assert [kwargs.get("content_type") for _, kwargs in syn.uploads] == ["text/csv", "text/plain"]
+    record_set_id = syn.entities[("syn101", "intake-report src-01 fx-01")]["id"]
+    assert len(syn.record_sets[record_set_id]) == 1
+    assert len(syn.messages) == 1
+
+
+NOTIFY = {"contributors": ["11", "12"], "failure": ["21", "11"], "success": ["31"]}
+
+
+@pytest.mark.parametrize(
+    "outcome, recipients",
+    [
+        ("SUCCEEDED", ["31"]),
+        # A finding, a rejection included, messages every list, each principal once
+        (FINDINGS, ["11", "12", "21", "31"]),
+        ("FAILED", ["21", "11"]),
+    ],
+)
+def test_one_message_per_run_to_the_outcomes_lists(syn, outcome, recipients):
+    report.publish(syn, {**RUN, "notify": NOTIFY}, [_row("a.csv")], outcome)
+
+    ((message, retry_policy),) = syn.messages
+    assert message["recipients"] == recipients
+    assert (
+        message["subject"]
+        == {
+            "SUCCEEDED": "RAPID intake: succeeded",
+            FINDINGS: "RAPID intake: succeeded with findings",
+            "FAILED": "RAPID intake: failed",
+        }[outcome]
+    )
+    # The 429 retries end well inside the Lambda's 15 minutes
+    assert retry_policy == {"retry_max_wait_before_failure": 120}
+    body, kwargs = syn.uploads[-1]
+    assert message["fileHandleId"] == f"fh{len(syn.uploads)}"
+    assert kwargs == {"content_type": "text/plain"}
+    record_set_id = syn.entities[("syn101", "intake-report src-01 fx-01")]["id"]
+    notice, link, run_id = body.splitlines()
+    assert notice == report.NOTICES[outcome]
+    assert link == f"https://www.synapse.org/Synapse:{record_set_id}"
+    assert run_id == "Run ID: run-1"
+
+
+def test_the_message_has_no_path_or_finding(syn):
+    rows = [_row("participant-0001/visits.csv", "MISSING", message="not in S3")]
+    report.publish(syn, {**RUN, "notify": NOTIFY}, rows, FINDINGS)
+    body, _ = syn.uploads[-1]
+    ((message, _),) = syn.messages
+    for text in (body, message["subject"]):
+        assert "participant-0001" not in text
+        assert "not in S3" not in text
+        assert "fx-01" not in text
+
+
+@pytest.mark.parametrize(
+    "notify",
+    [
+        {"contributors": [], "failure": [], "success": []},
+        # Only lists this outcome does not message
+        {"contributors": ["11"], "failure": ["21"], "success": []},
+    ],
+)
+def test_no_message_without_recipients(syn, notify):
+    report.publish(syn, {**RUN, "notify": notify}, [_row("a.csv")], "SUCCEEDED")
+    assert syn.messages == []
+    assert len(syn.uploads) == 1  # the CSV only

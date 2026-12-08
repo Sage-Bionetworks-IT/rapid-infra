@@ -9,7 +9,8 @@ that gives the service account.
 Never create a provider's project by hand: until its upload destination is set, a new project
 stores uploads in Synapse's default S3 bucket, where RAPID data must not go. For each project,
 idempotently, as its bucket's service account, once verify_principals() has checked in Synapse
-that each of its team IDs is a team and each user ID a user, before any change:
+that each of its team IDs is a team and each user ID a user, and that the service account may
+message each notify team, before any change:
 
 1. The project, found by name or created (the service account becomes its administrator).
    Renaming it in the template makes a new project: rename it in Synapse first.
@@ -173,7 +174,7 @@ def setup_project(syn, current_user: str, project: dict, bucket: dict) -> dict:
             f"{bucket['SynapseServiceAccountId']} in s3://{bucket_name}'s owner.txt: the sync "
             "could not use the storage location"
         )
-    verify_principals(syn, project)
+    verify_principals(syn, project, current_user)
     try:
         project_id = ensure_project(syn, name)
         # Straight after creation: nothing can be uploaded to the project before this
@@ -221,11 +222,13 @@ def setup_project(syn, current_user: str, project: dict, bucket: dict) -> dict:
     }
 
 
-def verify_principals(syn, project: dict) -> None:
+def verify_principals(syn, project: dict, current_user: str) -> None:
     """
     Check in Synapse that each of the project's team IDs is a team (POST /teamList) and each
     user ID a user (GET /userGroupHeaders/batch), as the template states them: synth cannot
-    tell, since teams and users share one ID space. Raises one SetupError naming every mismatch.
+    tell, since teams and users share one ID space. Also checks that the service account may
+    message each notify team (canSendEmail): Synapse would skip a team it may not message, and
+    email only the sender. Raises one SetupError naming every problem.
     """
     where = {}
     for at, kind, principal in principals(project):
@@ -239,6 +242,13 @@ def verify_principals(syn, project: dict) -> None:
         problems += [
             f"{where['team', t]}: {t} is not a Synapse team" for t in teams if t not in known
         ]
+        for team in sorted(t for t in known if where["team", t].startswith("notify.")):
+            status = syn.restGET(f"/team/{team}/member/{current_user}/membershipStatus")
+            if not status["canSendEmail"]:
+                problems.append(
+                    f"{where['team', team]}: the service account {current_user} may not "
+                    f"message team {team}"
+                )
     if users:
         found = syn.restGET(f"/userGroupHeaders/batch?ids={','.join(map(str, users))}")["children"]
         known = {int(header["ownerId"]) for header in found if header["isIndividual"]}

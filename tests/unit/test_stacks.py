@@ -8,7 +8,7 @@ from aws_cdk.assertions import Match, Template
 
 from src import rddc_sidecar
 from src.alarms import LambdaErrorAlarms
-from src.synapse_template import load_template, project_names
+from src.synapse_template import load_template, project_settings
 from src.synapse_bucket_stack import SynapseBucketStack
 from src.sync_pipeline_stack import SyncPipelineStack, _prepare_stage
 from src.utils import load_context_config
@@ -49,6 +49,10 @@ def bucket_template(app):
     return Template.from_stack(stack)
 
 
+NOTIFY = {"contributors": ["7000001"], "failure": ["3412395"], "success": ["3412396"]}
+NO_ONE = {"contributors": [], "failure": [], "success": []}
+
+
 @pytest.fixture
 def pipeline_template(app):
     stack = SyncPipelineStack(
@@ -65,10 +69,11 @@ def pipeline_template(app):
                 "source_id": "src-03",
             },
         ],
-        project_names={
-            "rapid-test-a": "RAPID A",
-            "rapid-test-b": "RAPID B",
-            "rapid-test-c": "RAPID C",
+        # As synapse_template.project_settings() gives them
+        projects={
+            "rapid-test-a": {"project_name": "RAPID A", "notify": NOTIFY},
+            "rapid-test-b": {"project_name": "RAPID B", "notify": NO_ONE},
+            "rapid-test-c": {"project_name": "RAPID C", "notify": NO_ONE},
         },
         sync_config=SYNC,
         synapse_aws_account_id="325565585839",
@@ -295,6 +300,8 @@ def test_prepare_gets_each_buckets_settings_in_its_payload(pipeline_template):
         "sources": {
             "rapid-test-a": {
                 "project_name": "RAPID A",
+                # Who is messaged after each run
+                "notify": NOTIFY,
                 "source_id": "src-01",
                 "contributor_id": "org-01",
                 "service_account_id": "1234567",
@@ -302,6 +309,7 @@ def test_prepare_gets_each_buckets_settings_in_its_payload(pipeline_template):
             },
             "rapid-test-b": {
                 "project_name": "RAPID B",
+                "notify": NO_ONE,
                 "source_id": "src-01",
                 "contributor_id": "org-01",
                 "service_account_id": "1234567",
@@ -309,6 +317,7 @@ def test_prepare_gets_each_buckets_settings_in_its_payload(pipeline_template):
             },
             "rapid-test-c": {
                 "project_name": "RAPID C",
+                "notify": NO_ONE,
                 "source_id": "src-03",
                 "contributor_id": "org-01",
                 "service_account_id": "7654321",
@@ -726,7 +735,7 @@ def test_repo_configs_synthesize(app, env):
             app,
             "pipeline",
             buckets=config["BUCKETS"],
-            project_names=project_names(
+            projects=project_settings(
                 load_template(f"config/synapse/{env}.yaml"), config["BUCKETS"]
             ),
             sync_config=config["SYNC"],
