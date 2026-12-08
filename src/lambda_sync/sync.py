@@ -20,7 +20,6 @@ Both log in as the bucket's service account, with the PAT in the secret pat_secr
 
 import json
 import logging
-import os
 import posixpath
 
 import boto3
@@ -34,6 +33,9 @@ logger.setLevel(logging.INFO)
 
 s3 = boto3.client("s3")
 secrets = boto3.client("secretsmanager")
+
+# Any key that ends in this is a sidecar, in any folder
+SIDECAR_SUFFIX = "_sidecar.json"
 
 # One login per PAT secret (service account) per warm container, not per file. A login is
 # dropped after any error with it, so a retry starts clean.
@@ -65,8 +67,8 @@ def handler(event, _context):
 
     if not filename:
         return _log({"key": key, "status": "skipped", "reason": "folder marker"})
-    if filename == os.environ["SIDECAR_FILENAME"]:
-        # The trigger (or a nested folder's); it is not data
+    if filename.endswith(SIDECAR_SUFFIX):
+        # The trigger, or another sidecar under the folder; it is not data
         return _log({"key": key, "status": "skipped", "reason": "sidecar"})
 
     try:

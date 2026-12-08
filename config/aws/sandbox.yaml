@@ -12,7 +12,6 @@ SYNAPSE:
   aws_account_id: "325565585839"
 
 SYNC:
-  sidecar_filename: sidecar.json
   max_concurrency: 5
   tolerated_failure_percentage: 0
   results_retention_days: 7

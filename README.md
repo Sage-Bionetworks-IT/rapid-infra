@@ -5,8 +5,9 @@ the AWS CDK (Python).
 
 RAPID data ingestion into Synapse is one of the resources deployed here. Each data provider gets
 its own S3 bucket, connected to its own Synapse project. Providers upload a folder of files,
-then a `sidecar.json` in it; the sidecar's arrival indexes every file in the folder into the
-provider's Synapse project, as Synapse files that point at the S3 objects (no data is copied).
+then a sidecar in it (any file whose name ends in `_sidecar.json`); the sidecar's arrival
+indexes every file in the folder into the provider's Synapse project, as Synapse files that
+point at the S3 objects (no data is copied).
 
 Providers upload with **read-write STS credentials** that Synapse issues from an empty `sts`
 "shim" folder in their project ([Synapse STS](https://docs.synapse.org/synapse-docs/compute-directly-on-data-in-synapse-or-s3)),
@@ -17,8 +18,8 @@ read-write STS credentials), not AWS credentials.
 ```
 provider (contribute.py, STS credentials from <project>/sts)
   uploads        s3://<provider-bucket>/<folder>/...files...
-  then writes    s3://<provider-bucket>/<folder>/sidecar.json   ← written LAST
-  → S3 "Object Created" → EventBridge rule (*/sidecar.json, configured buckets only)
+  then writes    s3://<provider-bucket>/<folder>/<name>_sidecar.json   ← written LAST
+  → S3 "Object Created" → EventBridge rule (*_sidecar.json, configured buckets only)
     → Step Functions  rapid-{env}-pipeline
         Prepare         validate the sidecar, take the bucket's Synapse project and service
                         account (from config)
@@ -229,12 +230,13 @@ bucket: their Synapse path is their S3 key, and curators can reorganize them fre
 The sidecar is the completion sentinel, like `manifest.ttl` in sagebrain-infra: write it after
 every file in the folder is uploaded.
 
-- Its key must be `<folder>/sidecar.json` (`SYNC.sidecar_filename`). A root-level sidecar is
-  ignored.
+- Its key ends in `_sidecar.json`, in a folder at any depth (`<folder>/<name>_sidecar.json`).
+  A root-level sidecar is rejected.
+- The Prepare step's role can read only keys that end in `_sidecar.json` (`s3:GetObject`).
 - Its content must be a JSON object. No fields are required yet; the Synapse project is taken
   from config, never from the sidecar, so a provider cannot index into another project.
-- Everything under `<folder>/` is synced, including subfolders. Sidecars and folder markers are
-  skipped.
+- Everything under `<folder>/` is synced, including subfolders. Sidecars (any key that ends in
+  `_sidecar.json`) and folder markers are skipped.
 - Re-uploading the sidecar re-runs the folder. Files with an unchanged MD5 are left alone; a
   changed file becomes a new version of its Synapse entity.
 - Deleting from S3 does **not** delete from Synapse.

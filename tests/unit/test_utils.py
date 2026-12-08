@@ -9,7 +9,7 @@ from src.utils import _deep_merge, load_context_config, validate_config
 VALID = {
     "PROJECT_NAME": "rapid",
     "SYNAPSE": {"aws_account_id": "325565585839"},
-    "SYNC": {"sidecar_filename": "sidecar.json"},
+    "SYNC": {},
     # One service account can serve several buckets
     "BUCKETS": [
         {"bucket_name": "rapid-test-a", "service_account_id": "1234567"},
@@ -149,7 +149,6 @@ def test_missing_project_name_rejected():
         ),
         ({"BUCKETS__0__s3_user_arns": "arn:aws:iam::1:root"}, "is not of type 'array'"),
         ({"BUCKETS__1__service_account_id": "TODO"}, r"BUCKETS\[1\].service_account_id: "),
-        ({"SYNC__sidecar_filename": "a/sidecar.json"}, "SYNC.sidecar_filename: "),
         ({"AWS_ACCOUNT": "dnt-dev"}, "AWS_ACCOUNT: "),
         # A misspelled key
         ({"SYNC__max_concurency": 5}, r"SYNC: .* \('max_concurency' was unexpected\)"),

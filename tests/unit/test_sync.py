@@ -7,7 +7,6 @@ SECRET_A, SECRET_B = "arn:secret:1234567", "arn:secret:7654321"
 
 @pytest.fixture(autouse=True)
 def env(monkeypatch):
-    monkeypatch.setenv("SIDECAR_FILENAME", "sidecar.json")
     sync._clients.clear()
     calls = {"login": [], "resolve": [], "index": []}
 
@@ -59,7 +58,7 @@ def test_resolve_storage(env):
     prepared = {
         "bucket": "provider-a",
         "prefix": "b/",
-        "sidecar_key": "b/sidecar.json",
+        "sidecar_key": "b/b_sidecar.json",
         "project_name": "RAPID A",
         "pat_secret_arn": SECRET_A,
     }
@@ -100,7 +99,12 @@ def test_indexes_a_file_with_the_given_location(env):
 
 @pytest.mark.parametrize(
     "key, reason",
-    [("b/", "folder marker"), ("b/sidecar.json", "sidecar"), ("b/nested/sidecar.json", "sidecar")],
+    [
+        ("b/", "folder marker"),
+        ("b/b_sidecar.json", "sidecar"),
+        ("b/_sidecar.json", "sidecar"),
+        ("b/nested/other_sidecar.json", "sidecar"),
+    ],
 )
 def test_skips(env, key, reason):
     assert sync.handler(_item(key), None) == {"key": key, "status": "skipped", "reason": reason}

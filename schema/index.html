@@ -385,7 +385,6 @@ projects:
 <p><code>SYNC</code>: how the pipeline syncs a folder once its sidecar lands.</p>
 <table>
 <tr><th>Field</th><th>Type</th><th>Default</th><th>Description</th></tr>
-<tr id="Sync.sidecar_filename"><td><code>sidecar_filename</code><br>required</td><td>string<br>matches <code>^[^/]+$</code></td><td><code>&quot;sidecar.json&quot;</code></td><td><b>Sidecar file name.</b> The completion sentinel: uploading <code>&lt;folder&gt;/&lt;sidecar_filename&gt;</code> syncs everything under <code>&lt;folder&gt;/</code>.</td></tr>
 <tr id="Sync.max_concurrency"><td><code>max_concurrency</code></td><td>integer<br>at least 1</td><td><code>10</code></td><td><b>Concurrent sync Lambdas.</b> Per-file sync Lambdas running at once for one sidecar: the Distributed Map's <code>MaxConcurrency</code>. The Synapse API's rate is the limit.</td></tr>
 <tr id="Sync.tolerated_failure_percentage"><td><code>tolerated_failure_percentage</code></td><td>number<br>0 to 100</td><td><code>0</code></td><td><b>Tolerated failure percentage.</b> The percentage of a folder's files allowed to fail before the execution fails. 0: any failure fails it.</td></tr>
 <tr id="Sync.results_retention_days"><td><code>results_retention_days</code></td><td>integer<br>at least 1</td><td><code>90</code></td><td><b>Results retention.</b> Days the per-run result files are kept in the results bucket.</td></tr>
