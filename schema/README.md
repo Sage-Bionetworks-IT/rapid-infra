@@ -173,7 +173,7 @@ edit_delete:
 | Value | Description |
 |---|---|
 | `null` | **Qualifies.** In the receipt only: the file has no finding, so it is listed for registering. |
-| `REGISTERED` | **Registered.** The file is in Synapse: `message` is `created`, `new version`, `annotations updated` or `unchanged`. |
+| `REGISTERED` | **Registered.** The file is in Synapse: `message` is `created`, `new version`, `metadata updated`, `annotations updated` or `unchanged`. |
 | `MISSING` | **Missing.** The file is in the sidecar, not in S3. Not registered. |
 | `SIZE_MISMATCH` | **Size mismatch.** The file has an S3 size other than its `contentSize`, or a `contentSize` that is not `<n> B`. Not registered. |
 | `CHECKSUM_MISSING` | **Checksum missing.** The file has no `md5`, or one that is not 32 lowercase hex digits. Not registered. |
