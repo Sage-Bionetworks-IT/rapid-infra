@@ -214,6 +214,7 @@ def test_creates_the_project_on_the_deployed_bucket_with_the_sts_shim(syn):
     location_id = syn.locations[("rapid-test-a", False)]
     sts_location_id = syn.locations[("rapid-test-a", True)]
     sts_folder_id = syn.folders[(project_id, "sts")]
+    report_folder_id = syn.folders[(project_id, "intake-reports")]
     assert result == {
         "name": "RAPID A",
         "project_id": project_id,
@@ -221,15 +222,26 @@ def test_creates_the_project_on_the_deployed_bucket_with_the_sts_shim(syn):
         "storage_location_id": location_id,
         "sts_folder_id": sts_folder_id,
         "sts_location_id": sts_location_id,
+        "report_folder_id": report_folder_id,
     }
     assert syn.settings[project_id] == [location_id]
     assert syn.settings[sts_folder_id] == [sts_location_id]
     assert syn.children(sts_folder_id) == {}
+    # The reports folder has the project's upload setting: nothing is uploaded through it
+    assert report_folder_id not in syn.settings
+
+
+def test_finds_an_existing_intake_reports_folder(syn):
+    project_id = syn.create_project("RAPID A")
+    report_folder_id = syn.create_folder("intake-reports", project_id)
+    result = setup.setup_project(syn, SERVICE_ACCOUNT, PROJECT, BUCKET)
+    assert result["report_folder_id"] == report_folder_id
+    assert set(syn.children(project_id)) == {"sts", "intake-reports"}
 
 
 def test_custom_sts_folder_name(syn):
     setup.setup_project(syn, SERVICE_ACCOUNT, {**PROJECT, "sts_folder": "contribute"}, BUCKET)
-    assert set(syn.children(syn.projects["RAPID A"])) == {"contribute"}
+    assert set(syn.children(syn.projects["RAPID A"])) == {"contribute", "intake-reports"}
 
 
 def test_non_empty_sts_folder_is_a_setup_error(syn):
@@ -429,6 +441,7 @@ def test_main_sets_up_every_project_and_writes_the_job_summary(syn, monkeypatch,
     }
     assert "`rapid-test-a`" in summary.read_text()
     assert "`rapid-test-b`" in summary.read_text()
+    assert syn.folders[(syn.projects["RAPID A"], "intake-reports")] in summary.read_text()
     # Both buckets have the same service account: one login
     assert syn.logins == [f"pat-{SERVICE_ACCOUNT}"]
 

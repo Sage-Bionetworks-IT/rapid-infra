@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Report row",
-  "description": "One row of a run's report, in its receipt's `rows`: one per file in the sidecar or in S3, plus the sidecar's own row when the batch is rejected. Its columns are in this order, then its file's `annotations` (FileAnnotations). Open: a row may have more keys.",
+  "description": "One row of a run's report: in its receipt's `rows`, and as a record of the batch's RecordSet, `intake-report <sourceId> <batchId>` in the project's `intake-reports` folder, keyed by `batchId` and `relativePath`. The report has one row per file in the sidecar, in S3 or under the batch's Synapse folder, plus the sidecar's own row when the batch is rejected or its uploader is unknown. The report's columns are the fields below, in order, then one column per annotation key a row has (FileAnnotations), sorted. In the RecordSet's CSV, a list is JSON, a boolean `true` or `false`, and a missing value an empty cell.",
   "type": "object",
   "properties": {
     "batchId": {
@@ -83,5 +83,9 @@
     "fileHandleId",
     "entityId",
     "message"
-  ]
+  ],
+  "additionalProperties": {
+    "title": "Annotation",
+    "description": "One column per annotation key a row has (FileAnnotations); in the receipt, the row's `annotations`."
+  }
 }

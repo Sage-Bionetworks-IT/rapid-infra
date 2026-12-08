@@ -20,10 +20,12 @@ that each of its team IDs is a team and each user ID a user, before any change:
    on the whole bucket, from which contributors with edit and delete access get read-write STS
    credentials.
    Logs the contribute.py command to send the provider.
-4. Its sharing settings, made to match the project's project_acl, as CloudFormation does a stack's
+4. The intake-reports folder (REPORT_FOLDER) at the project root, where each batch's report
+   goes, apart from the data. The pipeline finds it by name, and never creates it.
+5. The project's sharing settings, made to match the project's project_acl, as CloudFormation does a stack's
    resources: each principal in it gets exactly its permission level, and every other principal
    (anyone shared by hand, public access) is removed, except the service account.
-5. apply_project_template(): placeholder for the rest of the project setup.
+6. apply_project_template(): placeholder for the rest of the project setup.
 
 Each project is set up as the service account in its bucket stack's SynapseServiceAccountId
 output (the bucket's service_account_id), logged in with the personal access token (PAT) in
@@ -64,6 +66,10 @@ from src.synapse_template import (  # noqa: E402
 )
 
 logger = logging.getLogger(__name__)
+
+# Each project's folder of batch reports; ResolveStorage (src/lambda_sync/sync.py) finds it by
+# this name
+REPORT_FOLDER = "intake-reports"
 # Where a contributor downloads contribute.py, the one file that uploads a batch
 CONTRIBUTE_URL = "https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/contribute.py"
 
@@ -178,6 +184,8 @@ def setup_project(syn, current_user: str, project: dict, bucket: dict) -> dict:
         sts_folder_id = find_entity_id(sts_folder, project_id, synapse_client=syn)
         sts_folder_id = sts_folder_id or _create_folder(syn, sts_folder, project_id)
         sts_location_id = ensure_only_location(syn, Folder(id=sts_folder_id), bucket_name, sts=True)
+        report_folder_id = find_entity_id(REPORT_FOLDER, project_id, synapse_client=syn)
+        report_folder_id = report_folder_id or _create_folder(syn, REPORT_FOLDER, project_id)
         acl_changes = ensure_acl(
             syn, Project(id=project_id), project.get("project_acl", {}), current_user
         )
@@ -192,7 +200,7 @@ def setup_project(syn, current_user: str, project: dict, bucket: dict) -> dict:
             ) from e
         raise
     logger.info(
-        "✓ %s: %s on s3://%s, upload location %s; STS folder %s %s (location %s)",
+        "✓ %s: %s on s3://%s, upload location %s; STS folder %s %s (location %s); %s %s",
         name,
         project_id,
         bucket_name,
@@ -200,6 +208,8 @@ def setup_project(syn, current_user: str, project: dict, bucket: dict) -> dict:
         sts_folder,
         sts_folder_id,
         sts_location_id,
+        REPORT_FOLDER,
+        report_folder_id,
     )
     for change in acl_changes:
         logger.info("  sharing %s", change)
@@ -211,6 +221,7 @@ def setup_project(syn, current_user: str, project: dict, bucket: dict) -> dict:
         "storage_location_id": location_id,
         "sts_folder_id": sts_folder_id,
         "sts_location_id": sts_location_id,
+        "report_folder_id": report_folder_id,
     }
 
 
@@ -360,15 +371,15 @@ def _report(template: str, results: list, failures: list) -> None:
     lines = [
         f"### Synapse projects ({template})",
         "",
-        "| Project | ID | Bucket | Upload location | STS folder |",
-        "|---|---|---|---|---|",
+        f"| Project | ID | Bucket | Upload location | STS folder | {REPORT_FOLDER} |",
+        "|---|---|---|---|---|---|",
     ]
     lines += [
         f"| {r['name']} | {r['project_id']} | `{r['bucket']}` | {r['storage_location_id']} "
-        f"| {r['sts_folder_id']} (location {r['sts_location_id']}) |"
+        f"| {r['sts_folder_id']} (location {r['sts_location_id']}) | {r['report_folder_id']} |"
         for r in results
     ]
-    lines += [f"| {p['name']} | ✗ {e} | | | |" for p, e in failures]
+    lines += [f"| {p['name']} | ✗ {e} | | | | |" for p, e in failures]
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a") as f:

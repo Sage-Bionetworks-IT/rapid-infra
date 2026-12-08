@@ -11,11 +11,15 @@ VALID = {
     "SYNAPSE": {"aws_account_id": "325565585839"},
     "SYNC": {
         "files_per_batch": 25,
+        "max_concurrency": 20,
+        "tolerated_failure_percentage": 0,
         "submitter_wait_seconds": 300,
         "prepare_memory_mb": 2048,
         "sync_memory_mb": 1024,
-        "finalize_memory_mb": 1024,
+        "finalize_memory_mb": 2048,
         "run_timeout_hours": 24,
+        "runs_retention_days": 365,
+        "trail_retention_days": 365,
     },
     # One service account can serve several buckets
     "BUCKETS": [
@@ -59,9 +63,9 @@ class TestDeepMerge:
         assert _deep_merge({"a": 1, "b": 2}, {"b": 3, "c": 4}) == {"a": 1, "b": 3, "c": 4}
 
     def test_nested_merge_preserves_base_keys(self):
-        base = {"SYNC": {"max_concurrency": 10, "results_retention_days": 90}}
+        base = {"SYNC": {"max_concurrency": 10, "trail_retention_days": 365}}
         result = _deep_merge(base, {"SYNC": {"max_concurrency": 5}})
-        assert result == {"SYNC": {"max_concurrency": 5, "results_retention_days": 90}}
+        assert result == {"SYNC": {"max_concurrency": 5, "trail_retention_days": 365}}
 
     def test_lists_are_replaced(self):
         assert _deep_merge({"a": [1, 2]}, {"a": [3]}) == {"a": [3]}
@@ -159,7 +163,7 @@ def test_base_config_sets_files_per_batch():
 def test_base_config_sets_the_lambdas_memory_and_the_run_timeout():
     sync = load_context_config("dev")["SYNC"]
     memory = (sync["prepare_memory_mb"], sync["sync_memory_mb"], sync["finalize_memory_mb"])
-    assert (memory, sync["run_timeout_hours"]) == ((2048, 1024, 1024), 24)
+    assert (memory, sync["run_timeout_hours"]) == ((2048, 1024, 2048), 24)
 
 
 def test_dev_runs_the_base_configs_sync_lambdas_at_once():
@@ -181,6 +185,10 @@ def test_lambda_memory_and_run_timeout_bounds_are_valid(changes):
 def test_base_config_sets_the_submitter_wait_and_trail_retention():
     sync = load_context_config("dev")["SYNC"]
     assert (sync["submitter_wait_seconds"], sync["trail_retention_days"]) == (300, 365)
+
+
+def test_base_config_keeps_run_files_365_days():
+    assert load_context_config("dev")["SYNC"]["runs_retention_days"] == 365
 
 
 @pytest.mark.parametrize("seconds", [0, 840])

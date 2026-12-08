@@ -44,10 +44,11 @@ class SyncPipelineStack(cdk.Stack):
                 Prepare         take the batch's lock (busy: Succeed BatchBusy), check the
                                 sidecar and its folder, write the receipt and the items to
                                 the results bucket, and build the run context (prepare.py)
-                ResolveStorage  the project's ID and its storage location on the bucket, looked
-                                up, never created: tools/setup_synapse_projects.py sets them up
-                                after every deploy; and the run's own new provenance
-                                activity. A rejected batch (no activity) goes on to Finalize
+                ResolveStorage  look up (never create) the project's ID, its storage location
+                                on the bucket and its intake-reports folder, which
+                                tools/setup_synapse_projects.py sets up after every deploy;
+                                create the run's provenance activity. A rejected batch gets
+                                no activity and goes on to Finalize
                 WaitForSubmitter
                                 find who uploaded the sidecar (submittedBy): wait up to
                                 SYNC.submitter_wait_seconds for its CloudTrail record (below),
@@ -58,8 +59,12 @@ class SyncPipelineStack(cdk.Stack):
                                 (indexer.index_file), which reads no S3 object, adds the
                                 run's attribution annotations, and links each file it writes
                                 to the activity
-                Finalize        the outcome from the receipt and the Map's results; releases
-                                the lock. FAILED: Fail (also after a caught ResolveStorage,
+                Finalize        the report from the receipt and the Map's results, published to
+                                the project's intake-reports folder as a RecordSet (report.py);
+                                the outcome; deletes the run's activity, and any its in-place
+                                updates left, if no file is linked to it; writes
+                                runs/<runId>/outcome.json; releases the lock.
+                                FAILED: Fail (also after a caught ResolveStorage,
                                 WaitForSubmitter or SyncFiles error)
 
         CloudTrail data event of a sidecar write (a trail of those only)
@@ -104,8 +109,9 @@ class SyncPipelineStack(cdk.Stack):
         }
 
         # -------------------
-        # Per-run files (runs/<runId>/: receipt, items, Map results), the batch locks (locks/)
-        # and each sidecar's uploader (submitters/), in the results bucket
+        # Per-run files (runs/<runId>/: receipt, items, Map results, outcome), the batch locks
+        # (locks/) and each sidecar's uploader (submitters/), in the results bucket. Only runs/
+        # expires: the report in Synapse is the lasting record
         # -------------------
         self.results_bucket = s3.Bucket(
             self,
@@ -116,7 +122,8 @@ class SyncPipelineStack(cdk.Stack):
             enforce_ssl=True,
             lifecycle_rules=[
                 s3.LifecycleRule(
-                    expiration=cdk.Duration.days(sync_config["results_retention_days"])
+                    prefix="runs/",
+                    expiration=cdk.Duration.days(sync_config["runs_retention_days"]),
                 )
             ],
         )
@@ -228,8 +235,8 @@ class SyncPipelineStack(cdk.Stack):
             ),
         )
 
-        # Same bundle, once per execution: finds the project and its location on the bucket,
-        # and the run's provenance activity
+        # The sync bundle, once per execution: finds the project, its location on the bucket and
+        # its intake-reports folder, and creates the run's provenance activity
         self.storage_fn = lambda_.Function(
             self,
             "ResolveStorageFunction",
@@ -248,7 +255,8 @@ class SyncPipelineStack(cdk.Stack):
             secret.grant_read(self.sync_fn)
             secret.grant_read(self.storage_fn)
 
-        # Same bundle, once per execution that was not busy: the outcome, and the lock released
+        # The sync bundle, once per execution that was not busy: publishes the report to Synapse,
+        # records the outcome and releases the lock
         self.finalize_fn = lambda_.Function(
             self,
             "FinalizeFunction",
@@ -256,18 +264,23 @@ class SyncPipelineStack(cdk.Stack):
             architecture=_ARCH,
             handler="finalize.handler",
             code=lambda_.Code.from_asset("src/lambda_sync", bundling=bundling),
-            environment=results_env,
-            timeout=cdk.Duration.minutes(5),
+            environment={**synapse_env, **results_env},
+            # A large batch's report, built in memory, after a walk of the batch's Synapse folder
+            # 50 files per call
+            timeout=cdk.Duration.minutes(15),
             memory_size=sync_config["finalize_memory_mb"],
             log_group=logs.LogGroup(
                 self, "FinalizeFunctionLogs", retention=logs.RetentionDays.ONE_YEAR
             ),
         )
+        for secret in self.pat_secrets.values():
+            secret.grant_read(self.finalize_fn)
         self.finalize_fn.add_to_role_policy(
             iam.PolicyStatement(actions=["s3:GetObject", "s3:DeleteObject"], resources=[locks])
         )
+        # The run's receipt and Map results, and its outcome.json
         self.finalize_fn.add_to_role_policy(
-            iam.PolicyStatement(actions=["s3:GetObject"], resources=[runs])
+            iam.PolicyStatement(actions=["s3:GetObject", "s3:PutObject"], resources=[runs])
         )
         # To find the Map Run's manifest under runs/<runId>/map/
         self.finalize_fn.add_to_role_policy(

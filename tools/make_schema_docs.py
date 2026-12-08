@@ -101,7 +101,7 @@ def rows(schema: dict, prefix: str = "") -> list:
     found = []
     for field, prop in schema.get("properties", {}).items():
         found.append(_row(prefix + field, field in schema.get("required", []), prop))
-        if prop.get("type") == "object" and "properties" in prop:
+        if "properties" in prop:
             found += rows(prop, f"{prefix}{field}.")
     other = schema.get("additionalProperties")
     if isinstance(other, dict) and "properties" in schema:
