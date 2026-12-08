@@ -11,8 +11,8 @@ point at the S3 objects (no data is copied).
 
 Providers upload with **read-write STS credentials** that Synapse issues from an empty `sts`
 "shim" folder in their project ([Synapse STS](https://docs.synapse.org/synapse-docs/compute-directly-on-data-in-synapse-or-s3)),
-so they need a Synapse account with edit and delete access to it (Synapse requires DELETE for
-read-write STS credentials), not AWS credentials.
+so they need a Synapse account that the project's `sts_acl` gives `edit_delete` on it (Synapse
+requires DELETE for read-write STS credentials), not AWS credentials ([Access](#access)).
 `tools/contribute.py` does the whole contribution in one command.
 
 ```
@@ -96,9 +96,11 @@ project's `team_ids` is a team (`POST /teamList`) and each `user_ids` a user
    the project's **only** upload destination (replacing any other, including Synapse's default
    storage). Synapse checks the bucket's `owner.txt` for the service account, which is why this
    runs after the deploy.
-3. Creates the empty STS "shim" folder (`sts_folder`, default `sts`), with an STS location on the
-   whole bucket: contributors with edit and delete access on it get read-write STS credentials to
-   upload.
+3. Creates the empty STS "shim" folder (`sts_folder`, default `sts`), makes the folder's own
+   sharing settings match the project's `sts_acl` (as in 5, and no longer inherited from the
+   project), then gives it an STS location on the whole bucket: those `sts_acl` gives
+   `edit_delete` get read-write STS credentials to upload. With no `sts_acl`, only the service
+   account can.
 4. Creates the `intake-reports` folder at the project root, where every batch's
    [report](#the-report) goes. It is apart from the data folders, so reports can get an access
    requirement of their own; the setup sets none. The pipeline finds it by
@@ -117,11 +119,22 @@ project's `team_ids` is a team (`POST /teamList`) and each `user_ids` a user
    setup also creates the FileView `files` in `intake-reports`, of the project's files. The task
    is never updated: an update would clear a due date a curator set.
 
-The job summary lists each project's ID, bucket, upload location, STS folder, `intake-reports`
-folder and upload task; the log also
-has each upload task's instructions for its provider. A project that fails (say,
+The job summary lists each project's ID, bucket, upload location, STS folder, the STS folder's
+sharing, `intake-reports` folder and upload task; the log also has each sharing change and
+each upload task's instructions for its provider. A project that fails (say,
 its bucket stack is missing from the outputs) does not stop the others; fix it and use "Re-run
 failed jobs".
+
+### Access
+
+- Projects are created only by the setup script, never by hand (above). A project of the
+  template's name that the service account did not create is neither set up nor indexed into.
+- `view` on the project (`acl`) shows its files' metadata. No one downloads data outside a
+  trusted environment.
+- Upload credentials come only from the `sts` folder, whose sharing settings are its own: the
+  project's `sts_acl` and the service account. `edit_delete` is granted there only once the
+  project's access requirement is set; the grant is then a config change. The pipeline sets no access
+  requirement.
 
 ### Alarms
 
@@ -614,9 +627,10 @@ For a dev → stage → prod flow, e.g. to try real provider data before prod:
    account, or a new one set up as above), and its project
    (`config/synapse/{env}.yaml`), with a name not used anywhere in Synapse, and merge; CI deploys
    the bucket stack, then sets up its Synapse project, including the empty `sts` shim folder.
-2. Share the project with the provider only (until `apply_project_template()` does it):
-   `edit_delete` access, or at least edit and delete access to its `sts` folder (Synapse refuses
-   read-write STS credentials without DELETE).
+2. Give the provider's uploaders `view` on the project (`acl`). Once the project's access
+   requirement is set, give each uploader `edit_delete` on the `sts` folder (`sts_acl`; Synapse
+   refuses read-write STS credentials without DELETE). Upload credentials work only for those
+   `sts_acl` lists.
 3. Send the provider the `contribute.py` command the setup job prints in its log, with the
    `sts` folder's ID (also in the job summary).
 

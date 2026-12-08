@@ -4,9 +4,12 @@ projects:
     bucket: $ref.BucketName.rapid-dev-provider-example  # the BucketName output of its stack
     sts_folder: sts                  # optional: the STS shim folder's name in the project
     acl:                             # optional: the project's sharing settings, exactly
-      edit:                          # view, download, edit, edit_delete or admin
+      view:                          # view, download, edit, edit_delete or admin
         team_ids: [3629180]          # Synapse team IDs
         user_ids: [7000001]          # Synapse user IDs
+    sts_acl:                         # optional: the sts folder's, exactly: who can upload
+      edit_delete:                   # (none: only the service account)
+        team_ids: [3629180]
     assignees:                       # optional: one team or user each
       upload:                        # assigned the project's upload task
         team_ids: [3629181]

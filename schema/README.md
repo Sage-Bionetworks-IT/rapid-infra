@@ -35,9 +35,12 @@ projects:
     bucket: $ref.BucketName.rapid-dev-provider-example  # the BucketName output of its stack
     sts_folder: sts                  # optional: the STS shim folder's name in the project
     acl:                             # optional: the project's sharing settings, exactly
-      edit:                          # view, download, edit, edit_delete or admin
+      view:                          # view, download, edit, edit_delete or admin
         team_ids: [3629180]          # Synapse team IDs
         user_ids: [7000001]          # Synapse user IDs
+    sts_acl:                         # optional: the sts folder's, exactly: who can upload
+      edit_delete:                   # (none: only the service account)
+        team_ids: [3629180]
     assignees:                       # optional: one team or user each
       upload:                        # assigned the project's upload task
         team_ids: [3629181]
@@ -135,8 +138,9 @@ user_ids: [7000001]
 |---|---|---|---|
 | `name` (required) | string<br>matches `^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$` |  | **Name.** The Synapse project's name, unique in the template. Project names are global in Synapse: renaming one here makes a new project, so rename it in Synapse first. Example: `"RAPID dev provider example"`. |
 | `bucket` (required) | string<br>matches `^\$ref\.BucketName\.[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$` |  | **Bucket.** The project's bucket, as the `BucketName` output of its stack: `$ref.BucketName.<bucket_name>`, with a `BUCKETS` `bucket_name` of the environment's AWS config. The setup script resolves it from the deploy's CDK outputs. A bucket has one project. Example: `"$ref.BucketName.rapid-dev-provider-example"`. |
-| `sts_folder` | string<br>matches `^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$` | `"sts"` | **STS folder.** The empty folder at the project's root with an STS storage location on the whole bucket, from which those with edit and delete access to it get read-write STS credentials to upload. Files are indexed at the project root, mirroring S3. |
-| `acl` | [Acl](#acl) |  | **Project sharing settings.** The project's sharing settings, made to match exactly. None: only the service account has access. |
+| `sts_folder` | string<br>matches `^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$` | `"sts"` | **STS folder.** The empty folder at the project's root with an STS storage location on the whole bucket, from which those that `sts_acl` gives `edit_delete` get read-write STS credentials to upload. Files are indexed at the project root, mirroring S3. |
+| `acl` | [Acl](#acl) |  | **Project sharing settings.** The project's sharing settings, made to match exactly. `view` shows the files' metadata. None: only the service account has access. |
+| `sts_acl` | [Acl](#acl) |  | **STS folder sharing settings.** The sts folder's own sharing settings, not the project's, made to match the same way before its STS location is set. Synapse issues read-write STS credentials only with `edit_delete`, so only those it gives `edit_delete` can upload: list them only once the project's access requirement is set. None: only the service account, so no one can upload. |
 | `assignees` | [Assignees](#assignees) |  | **Curation task assignees.** The principal each of the project's curation tasks is assigned to. None: the tasks are unassigned. |
 | `notify` | [Notify](#notify) |  | **Run notifications.** Who is messaged after each run. None: no one. |
 

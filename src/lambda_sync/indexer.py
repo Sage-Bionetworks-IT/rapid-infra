@@ -80,18 +80,27 @@ def resolve_storage_location(syn: Synapse, project_id: str, bucket: str) -> int:
     )
 
 
-def resolve_storage(syn: Synapse, project_name: str, bucket: str) -> tuple[str, int]:
+def resolve_storage(
+    syn: Synapse, project_name: str, bucket: str, service_account_id: str
+) -> tuple[str, int]:
     """
     The bucket's Synapse project, by name, and its storage location on the bucket:
     (project_id, storage_location_id). Never creates either: a project made here, before its
-    upload destination is set, would store uploads in Synapse's default storage. A missing one
-    raises IndexingError, which is not retried.
+    upload destination is set, would store uploads in Synapse's default storage. A missing one,
+    or a project that the service account (service_account_id) did not create, raises
+    IndexingError, which is not retried: tools/setup_synapse_projects.py creates each.
     """
     project_id = find_entity_id(project_name, None, synapse_client=syn)
     if project_id is None:
         raise IndexingError(
             f"The service account sees no Synapse project named '{project_name}'. "
             "tools/setup_synapse_projects.py creates it (CI runs it after every deploy)"
+        )
+    if str(Project(id=project_id).get(synapse_client=syn).created_by) != str(service_account_id):
+        raise IndexingError(
+            f"Synapse project {project_id} ('{project_name}') was not created by the service "
+            f"account {service_account_id}: only a project that tools/setup_synapse_projects.py "
+            "created is indexed into"
         )
     return project_id, resolve_storage_location(syn, project_id, bucket)
 

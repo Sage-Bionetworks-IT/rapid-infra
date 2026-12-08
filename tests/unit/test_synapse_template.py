@@ -71,38 +71,53 @@ def test_invalid_template_rejected(projects, message):
         validate_template({"projects": projects})
 
 
-def _acl(acl):
-    return [{"name": "RAPID A", "bucket": A, "acl": acl}]
+def _acl(acl, field="acl"):
+    return [{"name": "RAPID A", "bucket": A, field: acl}]
 
 
-def test_acl_accepted():
-    validate_template(
-        {"projects": _acl({"edit": {"team_ids": [3629180]}, "admin": {"user_ids": [1]}})}
-    )
+@pytest.mark.parametrize("field", ["acl", "sts_acl"])
+def test_acl_accepted(field):
+    acl = {"edit_delete": {"team_ids": [3629180]}, "admin": {"user_ids": [1]}}
+    validate_template({"projects": _acl(acl, field)})
 
 
+def test_a_principal_can_be_in_both_acls():
+    # view on the project, edit_delete on the sts folder
+    project = {
+        "name": "RAPID A",
+        "bucket": A,
+        "acl": {"view": {"team_ids": [3629180]}},
+        "sts_acl": {"edit_delete": {"team_ids": [3629180]}},
+    }
+    validate_template({"projects": [project]})
+
+
+@pytest.mark.parametrize("field", ["acl", "sts_acl"])
 @pytest.mark.parametrize(
     "acl, message",
     [
-        ([], r"acl: \[\] is not of type 'object'"),
-        ({"write": {"user_ids": [1]}}, r"acl: Additional properties .* \('write' was unexpected"),
-        ({"edit": {"principal_ids": [1]}}, r"acl.edit: Additional properties"),
-        ({"edit": {"team_ids": ["3629180"]}}, r"acl.edit.team_ids\[0\]: '3629180' is not of type"),
-        ({"edit": {"user_ids": [True]}}, r"acl.edit.user_ids\[0\]: True is not of type"),
-        ({"edit": {"user_ids": [1, 1]}}, r"acl.edit.user_ids: \[1, 1\] has non-unique elements"),
+        ([], r"{field}: \[\] is not of type 'object'"),
+        (
+            {"write": {"user_ids": [1]}},
+            r"{field}: Additional properties .* \('write' was unexpected",
+        ),
+        ({"edit": {"principal_ids": [1]}}, r"{field}.edit: Additional properties"),
+        ({"edit": {"team_ids": ["3629180"]}}, r"{field}.edit.team_ids\[0\]: '3629180' is not of"),
+        ({"edit": {"user_ids": [True]}}, r"{field}.edit.user_ids\[0\]: True is not of type"),
+        ({"edit": {"user_ids": [1, 1]}}, r"{field}.edit.user_ids: \[1, 1\] has non-unique"),
         (
             {"edit": {"user_ids": [1]}, "view": {"user_ids": [1]}},
-            r"acl.view: 1 is also under acl.edit: a principal gets one level",
+            r"{field}.view: 1 is also under {field}.edit: a principal gets one level",
         ),
         (
             {"edit": {"team_ids": [1]}, "view": {"user_ids": [1]}},
-            r"acl.view: 1 is a user here and a team in acl.edit",
+            r"{field}.view: 1 is a user here and a team in {field}.edit",
         ),
     ],
 )
-def test_invalid_acl_rejected(acl, message):
-    with pytest.raises(ValueError, match=r"projects\[0\]\." + message):
-        validate_template({"projects": _acl(acl)})
+def test_invalid_acl_rejected(field, acl, message):
+    with pytest.raises(ValueError, match=r"projects\[0\]\." + message.format(field=field)):
+        validate_template({"projects": _acl(acl, field)})
 
 
 @pytest.mark.parametrize(

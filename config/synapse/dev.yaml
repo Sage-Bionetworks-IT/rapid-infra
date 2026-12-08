@@ -6,18 +6,25 @@ projects:
   # global in Synapse; renaming one here makes a new project, so rename it in Synapse first
   - name: RAPID dev provider example
     bucket: $ref.BucketName.rapid-dev-provider-example
-    # Optional, default "sts". The empty folder in the project that gives contributors
-    # read-write STS credentials for the bucket (files are indexed at the project root)
+    # Optional, default "sts". The empty folder in the project that gives read-write STS
+    # credentials for the bucket (files are indexed at the project root)
     sts_folder: sts
     # The project's sharing settings: for each permission level (view, download, edit,
     # edit_delete or admin), the Synapse teams (team_ids) and users (user_ids) that get it. The
     # setup makes Synapse match them: anyone not in them (shared by hand, public access) is
-    # removed, except the service account. Optional; none means only the service account has
-    # access
+    # removed, except the service account. view here shows the files' metadata. Optional; none
+    # means only the service account has access
     acl:
       edit:
         team_ids: [3629180]  # ARPA-H RAPID FDNA mock data admins
       # Synapse only issues read-write STS credentials with DELETE access
+      edit_delete:
+        team_ids: [3453016]  # DPE (Sage Bionetworks Data Processing & Engineering)
+    # The sts folder's own sharing settings, made to match the same way: only those in them get
+    # upload (read-write STS) credentials, which Synapse issues only with edit_delete, which is
+    # listed here only once the project's access requirement is set. Optional; none means only
+    # the service account, so no one can upload
+    sts_acl:
       edit_delete:
         team_ids: [3453016]  # DPE (Sage Bionetworks Data Processing & Engineering)
     # Optional: the principal each curation task is assigned to, exactly one Synapse team

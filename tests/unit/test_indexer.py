@@ -93,6 +93,10 @@ class FakeProject:
     def __init__(self, id):
         self.id = id
 
+    def get(self, *, synapse_client):
+        self.created_by = client(synapse_client).by_id(self.id)["created_by"]
+        return self
+
     def get_project_setting(self, *, setting_type, synapse_client):
         w = client(synapse_client)
         return None if w.upload_locations is None else SimpleNamespace(locations=w.upload_locations)
@@ -604,24 +608,37 @@ def test_resolve_storage_location_missing(syn, locations):
         indexer.resolve_storage_location(syn, "syn1", "provider-a")
 
 
+SERVICE_ACCOUNT = "1234567"
+PROJECT = {"id": "syn1", "type": "project", "created_by": SERVICE_ACCOUNT}
+
+
 def test_resolve_storage_finds_project_by_name_and_its_location(syn):
-    syn.entities[(None, "RAPID A")] = {"id": "syn1", "type": "project"}
+    syn.entities[(None, "RAPID A")] = PROJECT
     syn.upload_locations = [9]
     _add_location(syn, 9, "provider-a")
-    assert indexer.resolve_storage(syn, "RAPID A", "provider-a") == ("syn1", 9)
+    assert indexer.resolve_storage(syn, "RAPID A", "provider-a", SERVICE_ACCOUNT) == ("syn1", 9)
+
+
+def test_resolve_storage_takes_only_a_project_the_service_account_created(syn):
+    # Made by hand, then shared with the service account: never set up by the setup script
+    syn.entities[(None, "RAPID A")] = {**PROJECT, "created_by": "7000003"}
+    syn.upload_locations = [9]
+    _add_location(syn, 9, "provider-a")
+    with pytest.raises(indexer.IndexingError, match="not created by the service account 1234567"):
+        indexer.resolve_storage(syn, "RAPID A", "provider-a", SERVICE_ACCOUNT)
 
 
 def test_resolve_storage_never_creates_the_project(syn):
     with pytest.raises(indexer.IndexingError, match="setup_synapse_projects.py"):
-        indexer.resolve_storage(syn, "RAPID A", "provider-a")
+        indexer.resolve_storage(syn, "RAPID A", "provider-a", SERVICE_ACCOUNT)
     assert syn.entities == {}
 
 
 @pytest.mark.parametrize("locations", [None, [1]])
 def test_resolve_storage_never_creates_the_location(syn, locations):
     # No setting yet, or Synapse default storage (1): the setup script has not run
-    syn.entities[(None, "RAPID A")] = {"id": "syn1", "type": "project"}
+    syn.entities[(None, "RAPID A")] = PROJECT
     syn.upload_locations = locations
     with pytest.raises(indexer.IndexingError, match="setup_synapse_projects.py"):
-        indexer.resolve_storage(syn, "RAPID A", "provider-a")
+        indexer.resolve_storage(syn, "RAPID A", "provider-a", SERVICE_ACCOUNT)
     assert syn.upload_locations == locations and syn.locations == {}

@@ -13,13 +13,16 @@ that each of its team IDs is a team and each user ID a user, and that the servic
 message each notify team, before any change:
 
 1. The project, found by name or created (the service account becomes its administrator).
-   Renaming it in the template makes a new project: rename it in Synapse first.
+   Renaming it in the template makes a new project: rename it in Synapse first. A project
+   found by name that the service account did not create is not set up.
 2. Its upload destination: a non-STS external S3 location on the bucket, where indexed files
    live, set as the project's ONLY upload location (replacing any other, including Synapse's
    default storage). Synapse checks the bucket's owner.txt lists the service account.
 3. The STS "shim" folder (the project's sts_folder, default "sts"): empty, with an STS location
-   on the whole bucket, from which contributors with edit and delete access get read-write STS
-   credentials.
+   on the whole bucket, from which those its sharing settings give edit and delete access get
+   read-write STS credentials. Its sharing settings are its own, not the project's, and made to
+   match the project's sts_acl as in 5, before its STS location is set: with none, only the
+   service account can get them.
    Logs the contribute.py command to send the provider.
 4. The intake-reports folder (REPORT_FOLDER) at the project root, where each batch's report
    goes: apart from the data, so reports can get an access requirement of their own. The
@@ -182,6 +185,7 @@ def resolve_refs(value, outputs: dict):
 def setup_project(syn, current_user: str, project: dict, bucket: dict) -> dict:
     name, bucket_name = project["name"], bucket["BucketName"]
     sts_folder = project.get("sts_folder", DEFAULT_STS_FOLDER)
+    sts_acl = project.get("sts_acl", {})
     if current_user != str(bucket["SynapseServiceAccountId"]):
         raise SetupError(
             f"Logged in as Synapse user {current_user}, not the service account "
@@ -190,11 +194,13 @@ def setup_project(syn, current_user: str, project: dict, bucket: dict) -> dict:
         )
     verify_principals(syn, project, current_user)
     try:
-        project_id = ensure_project(syn, name)
+        project_id = ensure_project(syn, name, current_user)
         # Straight after creation: nothing can be uploaded to the project before this
         location_id = ensure_only_location(syn, Project(id=project_id), bucket_name)
         sts_folder_id = find_entity_id(sts_folder, project_id, synapse_client=syn)
         sts_folder_id = sts_folder_id or _create_folder(syn, sts_folder, project_id)
+        # Its own sharing first: no one the project shares with gets STS credentials from it
+        sts_acl_changes = ensure_acl(syn, Folder(id=sts_folder_id), sts_acl, current_user)
         sts_location_id = ensure_only_location(syn, Folder(id=sts_folder_id), bucket_name, sts=True)
         report_folder_id = find_entity_id(REPORT_FOLDER, project_id, synapse_client=syn)
         report_folder_id = report_folder_id or _create_folder(syn, REPORT_FOLDER, project_id)
@@ -228,9 +234,11 @@ def setup_project(syn, current_user: str, project: dict, bucket: dict) -> dict:
     )
     for change in acl_changes:
         logger.info("  sharing %s", change)
+    for change in sts_acl_changes:
+        logger.info("  %s sharing %s", sts_folder, change)
     logger.info(
-        "  Upload task %s's instructions, for the provider (who needs edit and delete access to "
-        "%s):\n    %s",
+        "  Upload task %s's instructions, for the provider once the project's sts_acl gives them "
+        "edit_delete on %s:\n    %s",
         upload_task_id,
         sts_folder_id,
         _upload_instructions(sts_folder_id, bucket_name),
@@ -242,6 +250,11 @@ def setup_project(syn, current_user: str, project: dict, bucket: dict) -> dict:
         "storage_location_id": location_id,
         "sts_folder_id": sts_folder_id,
         "sts_location_id": sts_location_id,
+        "sts_sharing": [
+            f"{principal}: {level}"
+            for level, members in sts_acl.items()
+            for principal in members.get("team_ids", []) + members.get("user_ids", [])
+        ],
         "report_folder_id": report_folder_id,
         "upload_task_id": upload_task_id,
     }
@@ -330,9 +343,16 @@ def verify_principals(syn, project: dict, current_user: str) -> None:
         raise SetupError(f"'{project['name']}' was not changed: {'; '.join(problems)}")
 
 
-def ensure_project(syn, name: str) -> str:
+def ensure_project(syn, name: str, current_user: str) -> str:
     project_id = find_entity_id(name, None, synapse_client=syn)
     if project_id:
+        if str(Project(id=project_id).get(synapse_client=syn).created_by) != current_user:
+            # Made by hand: it may hold uploads in Synapse's default storage
+            raise SetupError(
+                f"The Synapse project '{name}' ({project_id}) was not created by the service "
+                f"account {current_user}, and only a project this script creates is set up: "
+                "rename the project in the template"
+            )
         return project_id
     try:
         return Project(name=name, create_or_update=False).store(synapse_client=syn).id
@@ -341,8 +361,7 @@ def ensure_project(syn, name: str) -> str:
             # Project names are global: someone else's project, invisible to the service account
             raise SetupError(
                 f"A Synapse project named '{name}' exists, but the service account cannot see "
-                "it: rename the project in the template, or make the service account an "
-                "administrator of that project"
+                "it: rename the project in the template"
             ) from e
         raise
 
@@ -367,11 +386,13 @@ def ensure_only_location(syn, container, bucket: str, sts: bool = False) -> int:
     return location_id
 
 
-def ensure_acl(syn, project, acl: dict, current_user: str) -> list:
+def ensure_acl(syn, entity, acl: dict, current_user: str) -> list:
     """
-    Make the project's sharing settings exactly the acl ({level: Principals}), plus the service
-    account (whose admin access is what lets this script manage the project, so it is never
-    changed). Returns the changes made, for the log.
+    Make the project's or folder's own sharing settings exactly the acl ({level: Principals}),
+    plus the service account (whose admin access is what lets this script manage the project, so
+    it is never changed). A folder that still inherits the project's sharing settings (a new
+    one) gets its own first, with the service account as administrator. Returns the changes
+    made, for the log.
     """
     wanted = {
         str(principal): PERMISSIONS[level]
@@ -380,34 +401,47 @@ def ensure_acl(syn, project, acl: dict, current_user: str) -> list:
     }
     if current_user in wanted:
         raise SetupError(
-            f"The acl lists the service account {current_user}: it administers the project "
-            "already, and changing its permissions would lock this setup out"
+            f"The acl of {entity.id} lists the service account {current_user}: it administers "
+            f"{entity.id} already, and changing its permissions would lock this setup out"
         )
+    log = []
+    # Only the entity's own ACL: none while it inherits
+    entries = entity.list_acl(synapse_client=syn).entity_acl
+    if not entries:
+        # synapseclient starts the folder's ACL as a copy of the project's; the changes below
+        # then remove everyone the acl does not list
+        entity.set_permissions(
+            principal_id=int(current_user),
+            access_type=PERMISSIONS["admin"],
+            overwrite=True,
+            synapse_client=syn,
+        )
+        log.append("its own, no longer the project's")
+        entries = entity.list_acl(synapse_client=syn).entity_acl
     current = {
-        str(e.principal_id): e.permissions
-        for e in project.list_acl(synapse_client=syn).entity_acl
-        if str(e.principal_id) != current_user
+        str(e.principal_id): e.permissions for e in entries if str(e.principal_id) != current_user
     }
-    changes = [
+    # Removals first, so that a failure part way leaves less access, never more
+    changes = [(principal, []) for principal in current if principal not in wanted] + [
         (principal, access)
         for principal, access in wanted.items()
         if sorted(current.get(principal, [])) != sorted(access)
-    ] + [(principal, []) for principal in current if principal not in wanted]
+    ]
 
     for principal, access in changes:
         try:
             # An empty access_type removes the principal from the ACL
-            project.set_permissions(
+            entity.set_permissions(
                 principal_id=int(principal), access_type=access, overwrite=True, synapse_client=syn
             )
         except SynapseHTTPError as e:
             if _status(e) in (400, 404):
                 raise SetupError(
-                    f"Could not share the project with {principal}: {e}. Is it a Synapse team "
+                    f"Could not share {entity.id} with {principal}: {e}. Is it a Synapse team "
                     "or user ID?"
                 ) from e
             raise
-    return [f"{p}: {','.join(a) if a else 'removed'}" for p, a in changes]
+    return log + [f"{p}: {','.join(a) if a else 'removed'}" for p, a in changes]
 
 
 def _create_folder(syn, name: str, parent_id: str) -> str:
@@ -420,7 +454,8 @@ def apply_project_template(syn, project_id: str, project: dict) -> None:
     Placeholder for the rest of a provider project's setup, along the lines of HTAN2's
     https://github.com/ncihtan/htan2_project_setup:
 
-    - teams, and folder permissions (project sharing is the template's acl, ensure_acl())
+    - teams, and folder permissions (the project's and the sts folder's sharing are the
+      template's acl and sts_acl, ensure_acl())
     - a versioned folder structure (e.g. ingest / staging / release) from a data model
     - JSON schema bindings, and other file views and curation tasks
     """
@@ -436,16 +471,18 @@ def _report(template: str, results: list, failures: list) -> None:
     lines = [
         f"### Synapse projects ({template})",
         "",
-        f"| Project | ID | Bucket | Upload location | STS folder | {REPORT_FOLDER} | Upload task |",
-        "|---|---|---|---|---|---|---|",
+        f"| Project | ID | Bucket | Upload location | STS folder | STS folder sharing "
+        f"| {REPORT_FOLDER} | Upload task |",
+        "|---|---|---|---|---|---|---|---|",
     ]
     lines += [
         f"| {r['name']} | {r['project_id']} | `{r['bucket']}` | {r['storage_location_id']} "
-        f"| {r['sts_folder_id']} (location {r['sts_location_id']}) | {r['report_folder_id']} "
+        f"| {r['sts_folder_id']} (location {r['sts_location_id']}) "
+        f"| {', '.join(r['sts_sharing']) or 'service account only'} | {r['report_folder_id']} "
         f"| {r['upload_task_id']} |"
         for r in results
     ]
-    lines += [f"| {p['name']} | ✗ {e} | | | | | |" for p, e in failures]
+    lines += [f"| {p['name']} | ✗ {e} | | | | | | |" for p, e in failures]
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a") as f:

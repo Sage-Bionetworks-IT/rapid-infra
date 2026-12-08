@@ -20,7 +20,7 @@
     },
     "sts_folder": {
       "title": "STS folder",
-      "description": "The empty folder at the project's root with an STS storage location on the whole bucket, from which those with edit and delete access to it get read-write STS credentials to upload. Files are indexed at the project root, mirroring S3.",
+      "description": "The empty folder at the project's root with an STS storage location on the whole bucket, from which those that `sts_acl` gives `edit_delete` get read-write STS credentials to upload. Files are indexed at the project root, mirroring S3.",
       "type": "string",
       "pattern": "^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$",
       "default": "sts"
@@ -28,7 +28,12 @@
     "acl": {
       "$ref": "#/definitions/Acl",
       "title": "Project sharing settings",
-      "description": "The project's sharing settings, made to match exactly. None: only the service account has access."
+      "description": "The project's sharing settings, made to match exactly. `view` shows the files' metadata. None: only the service account has access."
+    },
+    "sts_acl": {
+      "$ref": "#/definitions/Acl",
+      "title": "STS folder sharing settings",
+      "description": "The sts folder's own sharing settings, not the project's, made to match the same way before its STS location is set. Synapse issues read-write STS credentials only with `edit_delete`, so only those it gives `edit_delete` can upload: list them only once the project's access requirement is set. None: only the service account, so no one can upload."
     },
     "assignees": {
       "$ref": "#/definitions/Assignees",

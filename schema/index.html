@@ -364,9 +364,12 @@ projects:
     bucket: $ref.BucketName.rapid-dev-provider-example  # the BucketName output of its stack
     sts_folder: sts                  # optional: the STS shim folder&#x27;s name in the project
     acl:                             # optional: the project&#x27;s sharing settings, exactly
-      edit:                          # view, download, edit, edit_delete or admin
+      view:                          # view, download, edit, edit_delete or admin
         team_ids: [3629180]          # Synapse team IDs
         user_ids: [7000001]          # Synapse user IDs
+    sts_acl:                         # optional: the sts folder&#x27;s, exactly: who can upload
+      edit_delete:                   # (none: only the service account)
+        team_ids: [3629180]
     assignees:                       # optional: one team or user each
       upload:                        # assigned the project&#x27;s upload task
         team_ids: [3629181]
@@ -475,8 +478,9 @@ user_ids: [7000001]</code></pre>
 <tr><th>Field</th><th>Type</th><th>Default</th><th>Description</th></tr>
 <tr id="Project.name"><td><code>name</code><br>required</td><td>string<br>matches <code>^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$</code></td><td></td><td><b>Name.</b> The Synapse project's name, unique in the template. Project names are global in Synapse: renaming one here makes a new project, so rename it in Synapse first. Example: <code>&quot;RAPID dev provider example&quot;</code>.</td></tr>
 <tr id="Project.bucket"><td><code>bucket</code><br>required</td><td>string<br>matches <code>^\$ref\.BucketName\.[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$</code></td><td></td><td><b>Bucket.</b> The project's bucket, as the <code>BucketName</code> output of its stack: <code>$ref.BucketName.&lt;bucket_name&gt;</code>, with a <code>BUCKETS</code> <code>bucket_name</code> of the environment's AWS config. The setup script resolves it from the deploy's CDK outputs. A bucket has one project. Example: <code>&quot;$ref.BucketName.rapid-dev-provider-example&quot;</code>.</td></tr>
-<tr id="Project.sts_folder"><td><code>sts_folder</code></td><td>string<br>matches <code>^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$</code></td><td><code>&quot;sts&quot;</code></td><td><b>STS folder.</b> The empty folder at the project's root with an STS storage location on the whole bucket, from which those with edit and delete access to it get read-write STS credentials to upload. Files are indexed at the project root, mirroring S3.</td></tr>
-<tr id="Project.acl"><td><code>acl</code></td><td><a href="#Acl">Acl</a></td><td></td><td><b>Project sharing settings.</b> The project's sharing settings, made to match exactly. None: only the service account has access.</td></tr>
+<tr id="Project.sts_folder"><td><code>sts_folder</code></td><td>string<br>matches <code>^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$</code></td><td><code>&quot;sts&quot;</code></td><td><b>STS folder.</b> The empty folder at the project's root with an STS storage location on the whole bucket, from which those that <code>sts_acl</code> gives <code>edit_delete</code> get read-write STS credentials to upload. Files are indexed at the project root, mirroring S3.</td></tr>
+<tr id="Project.acl"><td><code>acl</code></td><td><a href="#Acl">Acl</a></td><td></td><td><b>Project sharing settings.</b> The project's sharing settings, made to match exactly. <code>view</code> shows the files' metadata. None: only the service account has access.</td></tr>
+<tr id="Project.sts_acl"><td><code>sts_acl</code></td><td><a href="#Acl">Acl</a></td><td></td><td><b>STS folder sharing settings.</b> The sts folder's own sharing settings, not the project's, made to match the same way before its STS location is set. Synapse issues read-write STS credentials only with <code>edit_delete</code>, so only those it gives <code>edit_delete</code> can upload: list them only once the project's access requirement is set. None: only the service account, so no one can upload.</td></tr>
 <tr id="Project.assignees"><td><code>assignees</code></td><td><a href="#Assignees">Assignees</a></td><td></td><td><b>Curation task assignees.</b> The principal each of the project's curation tasks is assigned to. None: the tasks are unassigned.</td></tr>
 <tr id="Project.notify"><td><code>notify</code></td><td><a href="#Notify">Notify</a></td><td></td><td><b>Run notifications.</b> Who is messaged after each run. None: no one.</td></tr>
 </table>
