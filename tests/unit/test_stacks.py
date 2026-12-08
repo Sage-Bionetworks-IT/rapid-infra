@@ -264,9 +264,9 @@ def test_state_machine_maps_over_the_sidecar_folder(pipeline_template):
     }
     assert sync_files["ItemSelector"] == {
         "bucket.$": "$.bucket",
-        "project_id.$": "$.storage.project_id",
-        "storage_location_id.$": "$.storage.storage_location_id",
-        "pat_secret_arn.$": "$.pat_secret_arn",
+        "project_id.$": "$.storage.projectId",
+        "storage_location_id.$": "$.storage.dataStorageLocationId",
+        "pat_secret_arn.$": "$.patSecretArn",
         "key.$": "$$.Map.Item.Value.Key",
     }
     assert sync_files["MaxConcurrency"] == 7

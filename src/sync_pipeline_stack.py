@@ -249,9 +249,9 @@ class SyncPipelineStack(cdk.Stack):
             ),
             item_selector={
                 "bucket": sfn.JsonPath.string_at("$.bucket"),
-                "project_id": sfn.JsonPath.string_at("$.storage.project_id"),
-                "storage_location_id": sfn.JsonPath.number_at("$.storage.storage_location_id"),
-                "pat_secret_arn": sfn.JsonPath.string_at("$.pat_secret_arn"),
+                "project_id": sfn.JsonPath.string_at("$.storage.projectId"),
+                "storage_location_id": sfn.JsonPath.number_at("$.storage.dataStorageLocationId"),
+                "pat_secret_arn": sfn.JsonPath.string_at("$.patSecretArn"),
                 "key": sfn.JsonPath.string_at("$$.Map.Item.Value.Key"),
             },
             max_concurrency=sync_config["max_concurrency"],

@@ -2,8 +2,8 @@
 The sync execution's Synapse steps. Two handlers in one bundle:
 
 resolve_storage  once per execution, before the Map:
-    Input:  {"bucket", "project_name", "pat_secret_arn", ...}
-    Output: {"project_id", "storage_location_id"}
+    Input:  Prepare's output (prepare.py): {"bucket", "projectName", "patSecretArn", ...}
+    Output: {"projectId", "dataStorageLocationId"}
     The bucket's project and its storage location on the bucket (indexer.resolve_storage),
     looked up once rather than per file. Never created here: tools/setup_synapse_projects.py
     sets them up after every deploy; missing, it raises IndexingError (not retried).
@@ -15,7 +15,8 @@ handler          one item of the Distributed Map:
     An exception fails the item; Step Functions retries it, then counts it against the map's
     tolerated failure percentage.
 
-Both log in as the bucket's service account, with the PAT in the secret pat_secret_arn.
+Both log in as the bucket's service account, with the PAT in the secret patSecretArn
+(pat_secret_arn in a Map item).
 """
 
 import json
@@ -43,8 +44,8 @@ _clients = {}
 
 
 def resolve_storage(event, _context):
-    bucket, project_name = event["bucket"], event["project_name"]
-    secret_arn = event["pat_secret_arn"]
+    bucket, project_name = event["bucket"], event["projectName"]
+    secret_arn = event["patSecretArn"]
     try:
         project_id, location_id = resolve_synapse_storage(
             _synapse(secret_arn), project_name, bucket
@@ -52,7 +53,7 @@ def resolve_storage(event, _context):
     except Exception:
         _clients.pop(secret_arn, None)
         raise
-    result = {"project_id": project_id, "storage_location_id": location_id}
+    result = {"projectId": project_id, "dataStorageLocationId": location_id}
     logger.info(
         json.dumps(
             {"event": "storage_location", "bucket": bucket, "project_name": project_name, **result}
