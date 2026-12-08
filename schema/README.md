@@ -289,6 +289,7 @@ failure:
 | `itemCount` (required) | integer<br>at least 0 |  | **Item count.** How many files are listed for registering. |
 | `rejected` (required) | boolean |  | **Rejected.** Whether the batch is rejected: then no file is registered. |
 | `busy` (required) | boolean |  | **Busy.** Whether another execution holds the batch folder's lock: then this one ends at once, as `BatchBusy`, and does nothing else. |
+| `traceparent` (required) | string |  | **Trace parent.** The W3C traceparent of Prepare's span, the root of the run's trace, so that each later state's span is its child; empty when tracing is off. |
 
 ## RunOutcome
 

@@ -51,9 +51,10 @@ def test_a_sidecar_with_only_a_validator_warning_has_no_validator_errors(validat
 
 
 def test_the_bundled_layout_runs_with_no_rddc_files_set(validator, tmp_path):
-    # As in the Lambda bundle: receipt.py and the three rddc-sidecar files in one
+    # As in the Lambda bundle: receipt.py, telemetry.py and the three rddc-sidecar files in one
     # directory, and no RDDC_FILES
-    shutil.copy(ROOT / "src" / "lambda_prepare" / "receipt.py", tmp_path)
+    for path in (ROOT / "src" / "lambda_prepare" / "receipt.py", ROOT / "src" / "telemetry.py"):
+        shutil.copy(path, tmp_path)
     for path in Path(os.environ["RDDC_FILES"]).iterdir():
         if not path.name.startswith("."):
             shutil.copy(path, tmp_path)

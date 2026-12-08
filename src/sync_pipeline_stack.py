@@ -451,6 +451,8 @@ class SyncPipelineStack(cdk.Stack):
                     "submittedBy.$": "$.submitter.submittedBy",
                     # The annotations the run owns, which it compares and replaces
                     "annotationKeys.$": "$.annotationKeys",
+                    # Prepare's span, the parent of each batch's (src/telemetry.py)
+                    "traceparent.$": "$.traceparent",
                 },
             ),
             max_concurrency=sync_config["max_concurrency"],
