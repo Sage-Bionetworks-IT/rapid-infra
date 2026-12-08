@@ -25,6 +25,12 @@ jobs:
         with:
           python-version: "3.13"
       - run: pip install -r requirements.txt -r requirements-dev.txt
+      # The pinned rddc-sidecar commit and its validator built for this runner
+      # (src/rddc_sidecar.py); a new SHA misses the cache and builds once with Docker
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/rapid-infra/rddc-sidecar
+          key: rddc-sidecar-${{ hashFiles('src/rddc_sidecar.py') }}
       - run: python -m pytest tests/ -v
 
   synth:

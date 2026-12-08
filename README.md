@@ -246,6 +246,45 @@ every file in the folder is uploaded.
   changed file becomes a new version of its Synapse entity.
 - Deleting from S3 does **not** delete from Synapse.
 
+### The validator
+
+Prepare runs the RDDC model's own validator,
+[rddc-sidecar](https://github.com/Sage-Bionetworks/rddc-sidecar), on every sidecar
+(`rddc-sidecar validate --no-data`), the same tool contributors draft and check their sidecars
+with. It runs at the one commit that `SHA` in `src/rddc_sidecar.py` pins, and that commit
+supplies everything else the pipeline takes from the RDDC model:
+
+- the sidecar JSON Schema it bundles, from which Prepare reads each file class's fields;
+- the class table (each file class's modality and sensitivity), built from the rddc-model
+  `data.yaml` it bundles;
+- its fixture batches, from which the tests generate real sidecars.
+
+Nothing of the model is copied into this repo. Prepare accepts only sidecars of the bundled
+schema's own version, and each run's `receipt.json` records the commit (`rddcSidecarSha`) and
+its rddc-model release (`rddcModelRef`).
+
+The commit is downloaded once, and the validator is built once for each target with Docker,
+into `~/.cache/rapid-infra/rddc-sidecar/<sha>/` (`RDDC_SIDECAR_CACHE` moves it). Deploying
+builds it for the Prepare Lambda (`aarch64-unknown-linux-musl`), and the tests build it for the
+host:
+
+```console
+python -m src.rddc_sidecar [--target aarch64-unknown-linux-musl]
+```
+
+To move to another commit, set `SHA` in `src/rddc_sidecar.py`.
+
+### Test batches
+
+```console
+python tools/make_fixtures.py --bucket <bucket> --source-id <source_id> \
+    --contributor-id <contributor_id> --out ./fixtures [--files 10000]
+```
+
+`tools/make_fixtures.py` writes synthetic batches: valid ones, changed ones, and one for each
+rejection and each file finding. It also writes `./fixtures/EXPECTED.md`, which says how to
+upload each batch and what its report should show. `--files N` adds a batch of N files.
+
 ## Indexing code
 
 `src/lambda_sync/indexer.py` is ported from
