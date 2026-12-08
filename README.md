@@ -59,7 +59,7 @@ before deployment; every account in the AWS Organization is bootstrapped when it
 
 | Stack | Purpose |
 |---|---|
-| `rapid-{env}-bucket-{bucket_name}` | One per `BUCKETS` entry: the provider's bucket, with Synapse's AWS account and the provider's ARNs in its bucket policy, `owner.txt`, CORS, EventBridge notifications and `DATA_STORE_TAGS`. Retained on stack deletion. Its Synapse project is set up after the deploy (below) |
+| `rapid-{env}-bucket-{bucket_name}` | One per `BUCKETS` entry: the provider's bucket, with Synapse's AWS account and the provider's ARNs in its bucket policy (which narrows Synapse STS sessions, [Access](#access)), `owner.txt`, CORS, EventBridge notifications and `DATA_STORE_TAGS`. Retained on stack deletion. Its Synapse project is set up after the deploy (below) |
 | `rapid-{env}-pipeline` | The sidecar rule, state machine, Prepare, Sync and Finalize Lambdas, a Synapse PAT secret per service account, results bucket, the sidecar trail (CloudTrail) with its log bucket and the uploader recorder, and alarms. Shared by all buckets |
 
 Adding a provider is a config change: a `BUCKETS` entry in `config/aws/{env}.yaml` and its
@@ -128,9 +128,22 @@ then use "Re-run failed jobs".
   or downloading a report takes `download`, from the project's `project_acl` or its `report_acl`,
   which shares the `intake-reports` folder and not the files.
 - Upload credentials come only from the `sts` folder, whose sharing settings are its own: the
-  project's `sts_acl` and the service account. `edit_delete` is granted there only once the
-  project's access requirement is set; the grant is then a config change. The pipeline sets no access
-  requirement.
+  project's `sts_acl` and the service account. Only the principals in `sts_acl` get upload
+  (read-write STS) credentials, which Synapse issues only with `edit_delete`; with no `sts_acl`,
+  only the service account does.
+- Synapse issues upload credentials for the whole bucket, with read, list, write and delete. So
+  the bucket policy gives Synapse STS sessions (Synapse's AWS account, `aws:userid` `*:sts-*`)
+  only what uploading needs: `DenyStsRead` denies them `s3:GetObject*` on every object. All of
+  Synapse's account is denied `s3:PutObject*` and `s3:DeleteObject*` on every key ending in
+  `owner.txt` (`DenySynapseOwnerFileWrite`: Synapse never needs to write or delete an
+  `owner.txt`; the deploy writes the root one).
+- STS sessions cannot delete or replace an object. `DenyStsDelete` denies them
+  `s3:DeleteObject*`. `DenyStsOverwrite` denies them any write that creates an object
+  (`PutObject`, `CompleteMultipartUpload`, `CopyObject`) without `If-None-Match: *`, with which
+  S3 refuses a key that exists (412). A sidecar is exempt, so that the same sidecar can be sent
+  again to resume its batch; Prepare rejects a sidecar whose bytes differ from its first
+  version's.
+- Provider buckets are versioned, so S3 keeps every version of every object.
 
 ### Alarms
 
@@ -254,13 +267,17 @@ To upload with other tools, get the credentials yourself
 note:
 
 - **Every write needs the `bucket-owner-full-control` ACL** (`aws s3 cp … --acl
-  bucket-owner-full-control`, boto3 `ExtraArgs={"ACL": "bucket-owner-full-control"}`, rclone
-  `acl = bucket-owner-full-control`). Synapse's STS policy requires it; it is a no-op on our
-  buckets, which own every object (`BucketOwnerEnforced`), but writes without it are denied.
-  No bucket setting can supply it.
-- Credentials last 12 hours and cover the **whole bucket**: anywhere can be written, and an
-  overwrite or delete of an already-indexed file leaves Synapse pointing at changed or missing
-  data.
+  bucket-owner-full-control`, boto3 `ACL="bucket-owner-full-control"`). Synapse's STS policy
+  requires it; it is a no-op on our buckets, which own every object (`BucketOwnerEnforced`),
+  but writes without it are denied. No bucket setting can supply it.
+- **Every write of a file needs `If-None-Match: *`** (boto3 `put_object(…, IfNoneMatch="*")`,
+  or `complete_multipart_upload(…, IfNoneMatch="*")` for a multipart upload), with which S3
+  refuses a key that exists (412); a write without it is denied. boto3's `upload_file` cannot
+  send it. AWS CLI v2's `aws s3 cp … --no-overwrite` sends it, and skips a key that exists
+  without saying so. The sidecar is the one key that may be written without it.
+- Credentials last 12 hours and cover the **whole bucket**: they create any key but an
+  `owner.txt`, only where no object is, and delete nothing. They cannot read any object
+  ([Access](#access)).
 - Write the sidecar last.
 - Do not upload through the Synapse website into the `sts` folder: those files would land at
   keys Synapse chooses and live in the shim, not the index.

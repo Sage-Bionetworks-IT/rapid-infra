@@ -374,7 +374,8 @@ def write(out, bucket, source_id, contributor_id, batch_id, files=None) -> str:
         'output_format="bash", synapse_client=synapseclient.login('
         'authToken=os.environ.get("SYNAPSE_AUTH_TOKEN"))))\')"'
     )
-    cp = "aws s3 cp --acl bucket-owner-full-control"
+    # Upload credentials create a file only where none is, which --no-overwrite asks for
+    cp = "aws s3 cp --acl bucket-owner-full-control --no-overwrite"
     text = "\n".join(
         [
             "# Expected results of the fixture batches",
