@@ -106,6 +106,7 @@ def index_file(
     content_type: str | None,
     annotations: dict,
     owned: set,
+    set_once: set,
     project_id: str,
     storage_location_id: int,
     activity_id: str,
@@ -116,16 +117,18 @@ def index_file(
     called. Compared with the file in live Synapse: a missing file is created; one whose file
     handle has another MD5 or size gets a new file handle, a new version; one with the same MD5
     and size but another content type gets a new file handle with no new version; one whose
-    annotations differ gets them, with no new version; any other is left unchanged, with
-    no write. Only the owned keys, and those that start with EXTENSION_PREFIX, are compared and
-    replaced: one of them that is not in annotations is removed. Any other annotation on the
-    file is someone else's, and is kept. A file that is written is linked to the run's
-    provenance activity, which makes no new version.
+    annotations differ gets them, with no new version; one whose current version has no
+    provenance activity is linked to this run's; any other is left unchanged, with no write.
+    Only the owned keys, and those that start with EXTENSION_PREFIX, are compared and replaced:
+    one of them that is not in annotations is removed. An owned key in set_once keeps the value
+    the file has, and is set only on a file without one. Any other annotation on the file is
+    someone else's, and is kept. A file that is
+    written is linked to the run's provenance activity, which makes no new version.
 
     Returns {"message": "created" | "new version" | "metadata updated" (another content type)
-    | "annotations updated" | "unchanged", "fileHandleId", "entityId"}, entityId versioned
-    ("syn123.4"), and for "metadata updated" and "annotations updated" the activity the version
-    was linked to before, "previousActivityId" (None if it had none).
+    | "annotations updated" | "provenance linked" | "unchanged", "fileHandleId", "entityId"},
+    entityId versioned ("syn123.4"), and for "metadata updated" and "annotations updated" the
+    activity the version was linked to before, "previousActivityId" (None if it had none).
     """
     filename = posixpath.basename(key)
     if not filename:
@@ -181,11 +184,14 @@ def index_file(
         and (None if handle.content_type == "NOT_SET" else handle.content_type) == content_type
     )
     current = entity.annotations or {}
+    annotations = {**annotations, **{k: current[k] for k in set_once if k in current}}
     ours = {k for k in current if k in owned or k.startswith(EXTENSION_PREFIX)}
     # Synapse returns every annotation as a list
     wanted = {k: v if isinstance(v, list) else [v] for k, v in annotations.items()}
     if same_type and {k: current[k] for k in ours} == wanted:
-        return _indexed("unchanged", entity)
+        if _activity_id(syn, entity):
+            return _indexed("unchanged", entity)
+        return _linked(syn, "provenance linked", entity, activity_id)
 
     entity.annotations = {k: v for k, v in current.items() if k not in ours} | annotations
     if same_data:
@@ -209,8 +215,6 @@ def index_file(
 def _linked(syn: Synapse, message: str, entity: File, activity_id: str) -> dict:
     # Sets the current version's generatedBy. The model's activity= would update the activity itself
     # for every file, which only its creator may do, and which conflicts across batches.
-    # ponytail: a link that fails after its store is not retried by the next run, which finds
-    # the file unchanged; compare generatedBy too if that happens
     wrap_async_to_sync(
         syn.rest_put_async(f"/entity/{entity.id}/generatedBy?generatedBy={activity_id}")
     )

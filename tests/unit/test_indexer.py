@@ -249,6 +249,7 @@ def _index(
         content_type=content_type,
         annotations=ANNOTATIONS if annotations is None else annotations,
         owned=OWNED,
+        set_once={"submittedBy"},
         project_id="syn1",
         storage_location_id=42,
         activity_id="act-1",
@@ -279,6 +280,7 @@ def test_takes_no_s3_client():
         "content_type",
         "annotations",
         "owned",
+        "set_once",
         "project_id",
         "storage_location_id",
         "activity_id",
@@ -393,6 +395,26 @@ def test_only_the_pipelines_annotations_are_compared_and_replaced(syn):
     assert entity["versions"] == 1
 
 
+def test_a_files_submitted_by_is_set_once_by_the_first_run_that_knows_it(syn):
+    # The batch's first run did not know its uploader: CloudTrail's record came late
+    first = _index(syn)
+    entity = syn.by_id(first["entityId"].split(".")[0])
+    assert "submittedBy" not in entity["annotations"]
+
+    # A later run that knows it sets it
+    assert _index(syn, annotations={**ANNOTATIONS, "submittedBy": "7000001"})["message"] == (
+        "annotations updated"
+    )
+    # and no run changes or removes it after: someone else who resumes the batch, or a run that
+    # does not know its uploader
+    assert _index(syn, annotations={**ANNOTATIONS, "submittedBy": "7000003"})["message"] == (
+        "unchanged"
+    )
+    assert _index(syn)["message"] == "unchanged"
+    assert entity["annotations"]["submittedBy"] == ["7000001"]
+    assert entity["versions"] == 1
+
+
 def test_each_file_written_is_linked_to_the_activity_and_no_other(syn):
     entity_id = _index(syn)["entityId"].split(".")[0]
     assert syn.links == [(entity_id, "act-1")]  # created
@@ -417,6 +439,16 @@ def test_an_update_in_place_names_the_activity_its_version_had(syn):
     updated = _index(syn, key="b/data.csv", annotations={**ANNOTATIONS, "recordCount": 4})
     assert (updated["message"], updated["previousActivityId"]) == ("annotations updated", "act-0")
     assert "previousActivityId" not in _index(syn, key="b/data.csv", size=6)
+
+
+def test_a_file_whose_link_failed_is_linked_by_the_next_run(syn):
+    entity_id = _index(syn)["entityId"].split(".")[0]
+    syn.generated_by.clear()  # the store succeeded, the PUT generatedBy did not
+
+    assert _index(syn)["message"] == "provenance linked"
+    assert syn.links[-1] == (entity_id, "act-1")
+    assert syn.by_id(entity_id)["versions"] == 1
+    assert _index(syn)["message"] == "unchanged"
 
 
 def test_create_activity_uses_the_url():

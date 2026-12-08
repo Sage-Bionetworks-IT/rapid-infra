@@ -137,7 +137,6 @@ def test_good_batch(s3):
         "bucket": BUCKET,
         "prefix": PREFIX,
         "sidecarKey": KEY,
-        "sidecarETag": hashlib.md5(json.dumps(sidecar).encode()).hexdigest(),
         "sidecarVersionId": s3.objects[(BUCKET, KEY)]["version"],
         "sourceId": SOURCE,
         "contributorId": CONTRIBUTOR,
@@ -175,7 +174,16 @@ def test_good_batch(s3):
     assert saved["rddcSidecarSha"] == rddc_sidecar.SHA
     assert saved["rddcModelRef"] == rddc_sidecar.model_ref()
     assert saved["issues"] == []
-    # Every file qualifies; the Map sets REGISTERED or ERROR. No sidecar row without issues.
+    # The sidecar's row is not in rows: the report has it only when the batch is rejected or its
+    # uploader is unknown
+    assert saved["sidecarRow"] == receipt.row(
+        batchId=BATCH,
+        relativePath="_sidecar.json",
+        observedSize=len(json.dumps(sidecar).encode()),
+        s3VersionId=s3.objects[(BUCKET, KEY)]["version"],
+    )
+    # Every file qualifies (status None) for the Map to set REGISTERED or ERROR. A sidecar
+    # without issues has no row.
     assert rows(s3) == {
         path: receipt.row(
             batchId=BATCH,
@@ -565,6 +573,7 @@ def assert_rejected(s3, context, *messages):
     sidecar_row = rows(s3)[context["sidecarKey"][len(context["prefix"]) :]]
     assert sidecar_row["status"] == "ERROR"
     assert sidecar_row["message"] == "; ".join(issues)
+    assert written(s3, "receipt.json")["sidecarRow"] == sidecar_row
 
 
 @pytest.mark.parametrize("body", [b"not json", b"\xff\xfe", b"[1, 2]"])

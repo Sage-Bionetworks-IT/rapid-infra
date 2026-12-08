@@ -16,7 +16,8 @@ handler          one batch of the Distributed Map (SYNC.files_per_batch files of
                         ...}],
              "BatchInput": {"bucket", "prefix", "projectId", "dataStorageLocationId",
                             "patSecretArn", "activityId", "sourceId", "batchId",
-                            "contributorId", "sidecarId", "sidecarVersion", "annotationKeys"}}
+                            "contributorId", "sidecarId", "sidecarVersion",
+                            "submittedBy", "annotationKeys"}}
     Output: {"results": [{"relativePath", "status": "REGISTERED" | "ERROR", "message",
                           "fileHandleId", "entityId"}]}, in the order of Items
     Each file is indexed on its own (indexer.index_file), with the MD5, size, content type and
@@ -46,7 +47,17 @@ logger.setLevel(logging.INFO)
 secrets = boto3.client("secretsmanager")
 
 # The run's own annotations on every file it indexes; one with no value is left out
-_ATTRIBUTION = ("sourceId", "batchId", "contributorId", "sidecarId", "sidecarVersion")
+# A file's submittedBy is the uploader of its batch's first sidecar: a run sets it only on a file
+# without one, so whoever later sends the same sidecar again does not replace it
+_SET_ONCE = {"submittedBy"}
+_ATTRIBUTION = (
+    "sourceId",
+    "batchId",
+    "contributorId",
+    "sidecarId",
+    "sidecarVersion",
+    "submittedBy",
+)
 
 # A Synapse call that keeps failing (5xx, 429, connection errors) is retried for about a minute,
 # not synapseclient's 20-30 minutes, so it fails that file rather than its batch's whole Lambda.
@@ -120,6 +131,7 @@ def _sync(batch: dict, item: dict) -> dict:
                     **{k: batch[k] for k in _ATTRIBUTION if batch.get(k)},
                 },
                 owned={*batch["annotationKeys"], *_ATTRIBUTION},
+                set_once=_SET_ONCE,
                 project_id=batch["projectId"],
                 storage_location_id=batch["dataStorageLocationId"],
                 activity_id=batch["activityId"],
