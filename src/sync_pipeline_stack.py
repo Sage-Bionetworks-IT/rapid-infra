@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import aws_cdk as cdk
 from aws_cdk import aws_cloudtrail as cloudtrail
 from aws_cdk import aws_cloudwatch as cw
@@ -14,6 +16,7 @@ from aws_cdk import aws_sns_subscriptions as subs
 from aws_cdk import aws_sqs as sqs
 from aws_cdk import aws_stepfunctions as sfn
 from aws_cdk import aws_stepfunctions_tasks as tasks
+from aws_cdk import aws_xray as xray
 from constructs import Construct
 
 from src import rddc_sidecar
@@ -30,6 +33,38 @@ _SIDECAR_SUFFIX = "_sidecar.json"
 _WRITES = ["PutObject", "CompleteMultipartUpload"]
 
 # Lambda service errors are retried by LambdaInvoke's default retrier (retry_on_service_exceptions)
+
+
+def _code(directory: str, rddc_files: Path | None = None) -> lambda_.Code:
+    """
+    A Lambda directory of src/ with its requirements.txt, and src/telemetry.py, which both
+    bundles use; for the Prepare bundle, also rddc_files (rddc_sidecar.prepare_files()). The
+    asset is all of src/, so its hash changes with telemetry.py and the pinned rddc-sidecar SHA
+    too.
+    """
+    return lambda_.Code.from_asset(
+        "src",
+        exclude=["__pycache__"],
+        bundling=cdk.BundlingOptions(
+            image=_RUNTIME.bundling_image,
+            platform="linux/arm64",
+            volumes=(
+                [cdk.DockerVolume(host_path=str(rddc_files), container_path="/rddc")]
+                if rddc_files
+                else []
+            ),
+            command=[
+                "bash",
+                "-c",
+                "shopt -s nullglob"
+                f" && pip install --no-cache-dir -r {directory}/requirements.txt -t /asset-output"
+                f" && cp {directory}/*.py {directory}/*.json telemetry.py /asset-output/"
+                + (" && cp /rddc/* /asset-output/" if rddc_files else "")
+                # synapseclient's wheel installs a sample home/runner/.synapseConfig data file
+                + " && rm -rf /asset-output/home",
+            ],
+        ),
+    )
 
 
 class SyncPipelineStack(cdk.Stack):
@@ -86,6 +121,9 @@ class SyncPipelineStack(cdk.Stack):
         sync_config: dict,
         synapse_aws_account_id: str,
         alarm_email: str = "",
+        telemetry: dict | None = None,
+        project_name: str = "",
+        env_name: str = "",
         **kwargs,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
@@ -133,21 +171,6 @@ class SyncPipelineStack(cdk.Stack):
         runs = self.results_bucket.arn_for_objects("runs/*")
         submitters = self.results_bucket.arn_for_objects("submitters/*")
 
-        # Each Lambda directory with its requirements.txt
-        bundling = cdk.BundlingOptions(
-            image=_RUNTIME.bundling_image,
-            platform="linux/arm64",
-            command=[
-                "bash",
-                "-c",
-                "shopt -s nullglob"
-                " && pip install --no-cache-dir -r requirements.txt -t /asset-output"
-                " && cp *.py *.json /asset-output/"
-                # synapseclient's wheel installs a sample home/runner/.synapseConfig data file
-                " && rm -rf /asset-output/home",
-            ],
-        )
-
         # -------------------
         # Prepare Lambda: sidecar event → the run context, after the receipt checks
         # -------------------
@@ -155,25 +178,14 @@ class SyncPipelineStack(cdk.Stack):
         rddc_files = rddc_sidecar.CACHE / rddc_sidecar.LAMBDA_TARGET
         if self.bundling_required:
             rddc_files = rddc_sidecar.prepare_files(rddc_sidecar.LAMBDA_TARGET)
-        prepare_bundling = cdk.BundlingOptions(
-            image=_RUNTIME.bundling_image,
-            platform="linux/arm64",
-            volumes=[cdk.DockerVolume(host_path=str(rddc_files), container_path="/rddc")],
-            command=[
-                "bash",
-                "-c",
-                "shopt -s nullglob"
-                " && pip install --no-cache-dir -r requirements.txt -t /asset-output"
-                " && cp *.py /asset-output/ && cp /rddc/* /asset-output/",
-            ],
-        )
+        prepare_code = _code("lambda_prepare", rddc_files)
         self.prepare_fn = lambda_.Function(
             self,
             "PrepareFunction",
             runtime=_RUNTIME,
             architecture=_ARCH,
             handler="prepare.handler",
-            code=lambda_.Code.from_asset("src/lambda_prepare", bundling=prepare_bundling),
+            code=prepare_code,
             environment=results_env,
             # Parses the whole sidecar in memory, and validates every file entry
             timeout=cdk.Duration.minutes(15),
@@ -226,7 +238,7 @@ class SyncPipelineStack(cdk.Stack):
             runtime=_RUNTIME,
             architecture=_ARCH,
             handler="sync.handler",
-            code=lambda_.Code.from_asset("src/lambda_sync", bundling=bundling),
+            code=_code("lambda_sync"),
             environment=synapse_env,
             # Each invocation indexes files_per_batch files, a few Synapse calls each
             timeout=cdk.Duration.minutes(15),
@@ -244,7 +256,7 @@ class SyncPipelineStack(cdk.Stack):
             runtime=_RUNTIME,
             architecture=_ARCH,
             handler="sync.resolve_storage",
-            code=lambda_.Code.from_asset("src/lambda_sync", bundling=bundling),
+            code=_code("lambda_sync"),
             environment=synapse_env,
             timeout=cdk.Duration.minutes(2),
             memory_size=512,
@@ -264,7 +276,7 @@ class SyncPipelineStack(cdk.Stack):
             runtime=_RUNTIME,
             architecture=_ARCH,
             handler="finalize.handler",
-            code=lambda_.Code.from_asset("src/lambda_sync", bundling=bundling),
+            code=_code("lambda_sync"),
             environment={**synapse_env, **results_env},
             # A large batch's report, built in memory, after a walk of the batch's Synapse folder
             # 50 files per call
@@ -299,7 +311,7 @@ class SyncPipelineStack(cdk.Stack):
             runtime=_RUNTIME,
             architecture=_ARCH,
             handler="submitter.wait",
-            code=lambda_.Code.from_asset("src/lambda_prepare", bundling=bundling),
+            code=prepare_code,
             environment={**results_env, "SUBMITTER_WAIT_SECONDS": str(wait_seconds)},
             # submitter.wait returns by itself once the wait is over
             timeout=cdk.Duration.seconds(wait_seconds + 60),
@@ -586,7 +598,7 @@ class SyncPipelineStack(cdk.Stack):
             runtime=_RUNTIME,
             architecture=_ARCH,
             handler="submitter.record",
-            code=lambda_.Code.from_asset("src/lambda_prepare", bundling=bundling),
+            code=prepare_code,
             environment={**results_env, "SYNAPSE_AWS_ACCOUNT_ID": synapse_aws_account_id},
             timeout=cdk.Duration.seconds(30),
             memory_size=256,
@@ -624,6 +636,78 @@ class SyncPipelineStack(cdk.Stack):
                 )
             ],
         )
+
+        # -------------------
+        # OpenTelemetry traces to CloudWatch (TELEMETRY, src/telemetry.py), when enabled: every
+        # Lambda signs its spans for the region's X-Ray OTLP endpoint, and X-Ray stores them in
+        # the aws/spans log group once Transaction Search is on. Transaction Search is a setting
+        # of the whole account and region: it applies to every X-Ray trace there, the
+        # pipeline's or not.
+        # -------------------
+        if telemetry and telemetry["enabled"]:
+            for stage, function in (
+                ("prepare", self.prepare_fn),
+                ("resolve-storage", self.storage_fn),
+                ("wait-for-submitter", self.waiter_fn),
+                ("sync", self.sync_fn),
+                ("finalize", self.finalize_fn),
+                ("recorder", self.recorder_fn),
+            ):
+                for name, value in {
+                    "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": (
+                        f"https://xray.{self.region}.amazonaws.com/v1/traces"
+                    ),
+                    "OTEL_SERVICE_NAME": f"{project_name}-{env_name}-{stage}",
+                    "OTEL_RESOURCE_ATTRIBUTES": f"deployment.environment={env_name}",
+                    "TELEMETRY_REDACT": ",".join(telemetry.get("redact_attributes", [])),
+                }.items():
+                    function.add_environment(name, value)
+                # The OTLP traces endpoint authorizes each request as PutTraceSegments, which
+                # has no resource type
+                function.add_to_role_policy(
+                    iam.PolicyStatement(actions=["xray:PutTraceSegments"], resources=["*"])
+                )
+            # Lets X-Ray write spans to aws/spans (and Application Signals' log group), as
+            # Transaction Search requires
+            spans_policy = logs.CfnResourcePolicy(
+                self,
+                "TransactionSearchLogsPolicy",
+                policy_name=f"{construct_id}-transaction-search",
+                policy_document=self.to_json_string(
+                    {
+                        "Version": "2012-10-17",
+                        "Statement": [
+                            {
+                                "Effect": "Allow",
+                                "Principal": {"Service": "xray.amazonaws.com"},
+                                "Action": "logs:PutLogEvents",
+                                "Resource": [
+                                    f"arn:{self.partition}:logs:{self.region}:{self.account}"
+                                    f":log-group:{group}:*"
+                                    for group in ("aws/spans", "/aws/application-signals/data")
+                                ],
+                                "Condition": {
+                                    "ArnLike": {
+                                        "aws:SourceArn": (
+                                            f"arn:{self.partition}:xray:{self.region}"
+                                            f":{self.account}:*"
+                                        )
+                                    },
+                                    "StringEquals": {"aws:SourceAccount": self.account},
+                                },
+                            }
+                        ],
+                    }
+                ),
+            )
+            # Every span goes to aws/spans; 1% (the free share) is also indexed as X-Ray trace
+            # summaries
+            # ponytail: context flag for an account whose Transaction Search another stack owns
+            if not self.node.try_get_context("transaction_search_owned_elsewhere"):
+                search = xray.CfnTransactionSearchConfig(
+                    self, "TransactionSearch", indexing_percentage=1
+                )
+                search.node.add_dependency(spans_policy)
 
         # -------------------
         # Alarms. All email this topic:

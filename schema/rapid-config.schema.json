@@ -177,6 +177,11 @@
           },
           "additionalProperties": false
         },
+        "TELEMETRY": {
+          "$ref": "#/definitions/Telemetry",
+          "title": "Telemetry",
+          "description": "The pipeline's traces. None: off."
+        },
         "BUCKETS": {
           "title": "Buckets",
           "description": "The Synapse-connected provider buckets, one stack each. With no buckets, no pipeline stack is deployed.",
@@ -1181,6 +1186,39 @@
         "submitter_wait_seconds",
         "trail_retention_days"
       ],
+      "additionalProperties": false
+    },
+    "Telemetry": {
+      "title": "Telemetry",
+      "description": "`TELEMETRY`: OpenTelemetry traces of every pipeline Lambda, exported to CloudWatch (README \"Telemetry\"). Enabled, the pipeline stack also turns on X-Ray Transaction Search, a setting of the whole account and region.",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "title": "Enabled",
+          "description": "Whether the pipeline's Lambdas export traces.",
+          "type": "boolean",
+          "default": false
+        },
+        "redact_attributes": {
+          "title": "Redacted attributes",
+          "description": "Span and event attributes whose values are replaced with `[REDACTED]` before export, e.g. the ones that can identify someone: `rapid.file.path`, `rapid.file.name`, `rapid.sidecar.key`, `exception.message`. Listing `span.name` cuts every span name at its first `: `.",
+          "type": "array",
+          "items": {
+            "title": "Attribute",
+            "description": "An attribute's name. The Lambdas get the names comma-separated, so a name has no comma.",
+            "type": "string",
+            "pattern": "^[^,]+$"
+          },
+          "default": [],
+          "examples": [
+            [
+              "rapid.file.path",
+              "rapid.file.name",
+              "rapid.sidecar.key"
+            ]
+          ]
+        }
+      },
       "additionalProperties": false
     }
   }
