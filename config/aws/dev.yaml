@@ -1,10 +1,3 @@
-SYNAPSE:
-  # The Synapse user the sync Lambda logs in as (its PAT is in the pipeline stack's secret). It
-  # is added to every bucket's owner.txt, since it must create the storage locations, and each
-  # bucket stack outputs it for tools/setup_synapse_projects.py, which must run as this user
-  # (its PAT is also the SYNAPSE_AUTH_TOKEN GitHub secret).
-  service_account_id: "3631461"  # rapid-dev-infra-service
-
 ALARM_EMAIL: "aws-rapid-dev@sagebase.org"
 
 SYNC:
@@ -17,8 +10,14 @@ BUCKETS:
   # Globally unique S3 bucket name (lowercase, digits, dashes). Also names the stack
   # (rapid-dev-bucket-rapid-dev-provider-example) and is how config/synapse/dev.yaml refers to it
   - bucket_name: rapid-dev-provider-example
-    # Synapse user or team IDs written to owner.txt (the service account is added for you)
-    synapse_owner_ids: [3627882] # "RAPID Test" team
+    # The Synapse user the pipeline logs in as for this bucket; one account can serve many
+    # buckets. It is added to owner.txt, must be certified, and must be the account that sets up
+    # this bucket's project (tools/setup_synapse_projects.py logs in as it), since only a storage
+    # location's creator can index into it. Its PAT is the GitHub secret SYNAPSE_AUTH_TOKEN_<id>.
+    service_account_id: "3631461"  # rapid-dev-infra-service
+    # Synapse teams and users written to owner.txt (the service account is added for you)
+    synapse_owners:
+      team_ids: [3627882]  # "RAPID Test" team
     # Optional. IAM principals (ARNs) with read/write on the objects; not needed with STS
     s3_user_arns: []
     # Optional. IAM principals (ARNs) with full access to the bucket

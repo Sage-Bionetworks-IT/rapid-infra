@@ -17,7 +17,7 @@ class SynapseBucketStack(cdk.Stack):
     - Bucket policy: Synapse's AWS account may list the bucket and read/write objects, as
       Synapse needs for uploads/downloads through Synapse clients
     - owner.txt at the root, listing the Synapse users/teams allowed to create a storage
-      location on the bucket (always including the sync service account)
+      location on the bucket (always including the bucket's service account)
     - CORS for browser uploads from synapse.org
     - The bucket is retained when the stack is deleted
     - `data_store_tags` (config DATA_STORE_TAGS) on the bucket, e.g. Vanta's data classification
@@ -33,7 +33,6 @@ class SynapseBucketStack(cdk.Stack):
         construct_id: str,
         bucket_config: dict,
         synapse_aws_account_id: str,
-        synapse_service_account_id: str,
         data_store_tags: dict | None = None,
         **kwargs,
     ) -> None:
@@ -124,10 +123,14 @@ class SynapseBucketStack(cdk.Stack):
 
         # owner.txt proves bucket ownership to Synapse when a storage location is created. The
         # creator must be listed, and only the storage location's creator may create file
-        # handles in it, so the sync service account is always included.
-        owners = [str(o) for o in bucket_config.get("synapse_owner_ids", [])]
-        if str(synapse_service_account_id) not in owners:
-            owners.append(str(synapse_service_account_id))
+        # handles in it, so the bucket's service account is always included.
+        service_account_id = str(bucket_config["service_account_id"])
+        synapse_owners = bucket_config.get("synapse_owners", {})
+        owners = [
+            str(o) for o in synapse_owners.get("team_ids", []) + synapse_owners.get("user_ids", [])
+        ]
+        if service_account_id not in owners:
+            owners.append(service_account_id)
         put_owner_file = cr.AwsSdkCall(
             service="S3",
             action="putObject",
@@ -156,4 +159,4 @@ class SynapseBucketStack(cdk.Stack):
         cdk.CfnOutput(self, "BucketName", value=self.bucket.bucket_name)
         cdk.CfnOutput(self, "BucketArn", value=self.bucket.bucket_arn)
         # Read by tools/setup_synapse_projects.py (from the CDK outputs), which must run as this user
-        cdk.CfnOutput(self, "SynapseServiceAccountId", value=str(synapse_service_account_id))
+        cdk.CfnOutput(self, "SynapseServiceAccountId", value=service_account_id)

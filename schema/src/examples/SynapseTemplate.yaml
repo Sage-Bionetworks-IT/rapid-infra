@@ -1,0 +1,9 @@
+# config/synapse/dev.yaml
+projects:
+  - name: RAPID dev provider example # Synapse project names are global
+    bucket: $ref.BucketName.rapid-dev-provider-example  # the BucketName output of its stack
+    sts_folder: sts                  # optional: the STS shim folder's name in the project
+    acl:                             # optional: the project's sharing settings, exactly
+      edit:                          # view, download, edit, edit_delete or admin
+        team_ids: [3629180]          # Synapse team IDs
+        user_ids: [7000001]          # Synapse user IDs

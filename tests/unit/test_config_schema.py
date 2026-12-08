@@ -1,0 +1,72 @@
+import json
+import sys
+from pathlib import Path
+
+import yaml
+from jsonschema import Draft7Validator
+
+from src.config_schema import bundle
+from src.synapse_template import PERMISSIONS, find_refs, load_template
+from src.utils import load_context_config
+
+sys.path.insert(0, str(Path(__file__).parents[2] / "tools"))
+import make_schema_docs  # noqa: E402
+
+DEFINITIONS = bundle()["definitions"]
+
+
+def test_generated_files_are_current():
+    for path, text in make_schema_docs.outputs().items():
+        assert path.read_text() == text, f"{path} is stale: run python tools/make_schema_docs.py"
+
+
+def test_the_examples_are_configs_synth_and_setup_accept(tmp_path):
+    (tmp_path / "base.yaml").write_text(Path("config/aws/base.yaml").read_text())
+    (tmp_path / "dev.yaml").write_text((make_schema_docs.EXAMPLES / "AwsConfig.yaml").read_text())
+    buckets = {b["bucket_name"] for b in load_context_config("dev", str(tmp_path))["BUCKETS"]}
+    template = load_template(make_schema_docs.EXAMPLES / "SynapseTemplate.yaml")
+    assert {ref.bucket for _, ref in find_refs(template, "")} == buckets
+
+
+def test_the_bundle_is_a_draft_07_schema():
+    Draft7Validator.check_schema(bundle())
+
+
+def _described(schema: dict, where: str) -> None:
+    assert schema.get("title") and schema.get("description"), f"{where} needs both"
+    for key, prop in schema.get("properties", {}).items():
+        _described(prop, f"{where}.{key}")
+    for key in ("items", "additionalProperties"):
+        if isinstance(schema.get(key), dict) and "$ref" not in schema[key]:
+            _described(schema[key], f"{where}.{key}")
+    for value in schema.get("oneOf", []):
+        _described(value, f"{where}.{value['const']}")
+
+
+def test_every_object_property_and_value_has_a_title_and_description():
+    for name, schema in DEFINITIONS.items():
+        _described(schema, name)
+    assert '"x-' not in json.dumps(DEFINITIONS)
+
+
+def _defaults(schema: dict) -> dict:
+    """{key: default} of an object's properties; an object without one, its own defaults."""
+    if "$ref" in schema:
+        schema = DEFINITIONS[schema["$ref"].rpartition("/")[2]]
+    return {
+        key: prop["default"] if "default" in prop else _defaults(prop)
+        for key, prop in schema["properties"].items()
+        if "default" in prop or "properties" in prop or "$ref" in prop
+    }
+
+
+def test_the_aws_configs_defaults_are_base_yaml():
+    base = yaml.safe_load(Path("config/aws/base.yaml").read_text())
+    assert _defaults(DEFINITIONS["AwsConfig"]) == base
+
+
+def test_the_acl_levels_are_the_permissions():
+    levels = DEFINITIONS["Acl"]["properties"]
+    assert list(levels) == list(PERMISSIONS)
+    for level, access in PERMISSIONS.items():
+        assert levels[level]["description"] == f"Access types: {', '.join(access)}."

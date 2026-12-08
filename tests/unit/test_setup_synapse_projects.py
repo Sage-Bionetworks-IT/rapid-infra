@@ -38,10 +38,31 @@ class FakeSynapse:
         self.acls = {}  # project id -> {principal id (str): access types}
         self.acl_writes = 0
         self.unknown_principals = set()
+        self.token_users = {}  # PAT -> the user it logs in as (absent: self.user)
+        self.logins = []  # the PATs logged in with
+        self.uncertified = set()
+        self.teams = {3629180}  # Synapse's teams; every other ID in a test is a user
         self._next = 100
 
-    def login(self, **kwargs):
-        pass
+    def login(self, *, authToken, silent):
+        self.logins.append(authToken)
+        self.user = self.token_users.get(authToken, self.user)
+
+    def restGET(self, uri):
+        path, _, ids = uri.partition("?ids=")
+        if path == "/userGroupHeaders/batch":
+            headers = [
+                {"ownerId": i, "isIndividual": int(i) not in self.teams} for i in ids.split(",")
+            ]
+            return {"children": headers}
+        # The logged-in user's bundle
+        assert uri == "/user/bundle?mask=8"
+        return {"userId": self.user, "isCertified": self.user not in self.uncertified}
+
+    def restPOST(self, uri, body):
+        assert uri == "/teamList"
+        # Synapse leaves out the IDs that are not teams
+        return {"list": [{"id": str(t)} for t in json.loads(body)["list"] if t in self.teams]}
 
     def create_project(self, name):
         if name in self.projects or name in self.invisible_projects:
@@ -160,8 +181,14 @@ def syn(monkeypatch):
     monkeypatch.setattr(setup, "Folder", FakeFolder)
     monkeypatch.setattr(setup, "StorageLocation", FakeStorageLocation)
     monkeypatch.setattr(setup, "UserProfile", FakeUserProfile)
-    monkeypatch.setattr(setup, "Synapse", lambda **kwargs: world)
-    monkeypatch.setenv("SYNAPSE_AUTH_TOKEN", "pat")
+
+    def fake_synapse(**kwargs):
+        # Never synapseclient's cached default client, which another account could replace
+        assert kwargs["cache_client"] is False
+        return world
+
+    monkeypatch.setattr(setup, "Synapse", fake_synapse)
+    monkeypatch.setenv(f"SYNAPSE_AUTH_TOKEN_{SERVICE_ACCOUNT}", f"pat-{SERVICE_ACCOUNT}")
     return world
 
 
@@ -239,7 +266,7 @@ def test_existing_project_loses_every_other_upload_location(syn):
 
 TEAM = 3629180
 EDIT = ["READ", "DOWNLOAD", "CREATE", "UPDATE"]
-SHARED = {**PROJECT, "acl": [{"principal_id": TEAM, "permission": "edit"}]}
+SHARED = {**PROJECT, "acl": {"edit": {"team_ids": [TEAM]}}}
 
 
 def test_shares_the_project(syn):
@@ -277,10 +304,21 @@ def test_service_account_access_is_never_changed(syn):
 
 
 def test_acl_must_not_list_the_service_account(syn):
-    project = {**PROJECT, "acl": [{"principal_id": SERVICE_ACCOUNT, "permission": "view"}]}
+    project = {**PROJECT, "acl": {"view": {"user_ids": [int(SERVICE_ACCOUNT)]}}}
     with pytest.raises(setup.SetupError, match="lists the service account"):
         setup.setup_project(syn, SERVICE_ACCOUNT, project, BUCKET)
     assert syn.acl_writes == 0
+
+
+def test_principals_of_the_wrong_kind_are_a_setup_error_before_any_change(syn):
+    # A user listed as a team, and a team as a user
+    project = {**PROJECT, "acl": {"view": {"team_ids": [7000001]}, "edit": {"user_ids": [TEAM]}}}
+    with pytest.raises(
+        setup.SetupError,
+        match=r"acl.view: 7000001 is not a Synapse team; acl.edit: 3629180 is not a Synapse user",
+    ):
+        setup.setup_project(syn, SERVICE_ACCOUNT, project, BUCKET)
+    assert syn.projects == {}
 
 
 def test_acl_unknown_principal(syn):
@@ -300,6 +338,25 @@ def test_must_run_as_the_bucket_stacks_service_account(syn):
     with pytest.raises(setup.SetupError, match="not the service account 1234567"):
         setup.setup_project(syn, "7654321", PROJECT, BUCKET)
     assert syn.projects == {}
+
+
+def test_login_uses_the_accounts_own_token(syn):
+    assert setup.login(SERVICE_ACCOUNT) == (syn, SERVICE_ACCOUNT)
+    assert syn.logins == [f"pat-{SERVICE_ACCOUNT}"]
+
+
+def test_login_without_the_accounts_token(syn):
+    with pytest.raises(setup.SetupError, match="Set SYNAPSE_AUTH_TOKEN_7654321 "):
+        setup.login("7654321")
+    assert syn.logins == []
+
+
+def test_service_account_must_be_certified(syn):
+    syn.uncertified.add(SERVICE_ACCOUNT)
+    with pytest.raises(
+        setup.SetupError, match=r"1234567 \(from SYNAPSE_AUTH_TOKEN_1234567\) is not"
+    ):
+        setup.login(SERVICE_ACCOUNT)
 
 
 @pytest.mark.parametrize(
@@ -330,13 +387,13 @@ OUTPUTS = {"rapid-dev-bucket-rapid-test-a": BUCKET, "rapid-dev-bucket-rapid-test
 def test_resolve_refs_anywhere():
     value = {
         **PROJECT,
-        "acl": [{"principal_id": 1, "permission": "view"}],
+        "acl": {"view": {"user_ids": [1]}},
         "notes": ["$ref.SynapseServiceAccountId.rapid-test-b", "plain"],
     }
     assert setup.resolve_refs(value, OUTPUTS) == {
         "name": "RAPID A",
         "bucket": "rapid-test-a",
-        "acl": [{"principal_id": 1, "permission": "view"}],
+        "acl": {"view": {"user_ids": [1]}},
         "notes": [SERVICE_ACCOUNT, "plain"],
     }
 
@@ -369,6 +426,43 @@ def test_main_sets_up_every_project_and_writes_the_job_summary(syn, monkeypatch,
     }
     assert "`rapid-test-a`" in summary.read_text()
     assert "`rapid-test-b`" in summary.read_text()
+    # Both buckets have the same service account: one login
+    assert syn.logins == [f"pat-{SERVICE_ACCOUNT}"]
+
+
+def test_main_sets_up_each_project_as_its_buckets_service_account(syn, monkeypatch, tmp_path):
+    monkeypatch.setenv("SYNAPSE_AUTH_TOKEN_7654321", "pat-7654321")
+    syn.token_users = {f"pat-{SERVICE_ACCOUNT}": SERVICE_ACCOUNT, "pat-7654321": "7654321"}
+    args = _files(
+        tmp_path,
+        [PROJECT, PROJECT_B],
+        {
+            "rapid-dev-bucket-rapid-test-a": BUCKET,
+            "rapid-dev-bucket-rapid-test-b": {**BUCKET_B, "SynapseServiceAccountId": "7654321"},
+        },
+    )
+
+    assert setup.main(args) == 0
+
+    assert syn.logins == [f"pat-{SERVICE_ACCOUNT}", "pat-7654321"]
+    # Each project's creator, and so its administrator
+    assert syn.acls[syn.projects["RAPID A"]] == {SERVICE_ACCOUNT: ADMIN}
+    assert syn.acls[syn.projects["RAPID B"]] == {"7654321": ADMIN}
+
+
+def test_main_missing_token_fails_only_that_accounts_projects(syn, tmp_path, caplog):
+    args = _files(
+        tmp_path,
+        [PROJECT, PROJECT_B],
+        {
+            "rapid-dev-bucket-rapid-test-a": BUCKET,
+            "rapid-dev-bucket-rapid-test-b": {**BUCKET_B, "SynapseServiceAccountId": "7654321"},
+        },
+    )
+
+    assert setup.main(args) == 1
+    assert set(syn.projects) == {"RAPID A"}
+    assert "SYNAPSE_AUTH_TOKEN_7654321" in caplog.text
 
 
 def test_main_continues_past_a_failing_project_and_fails(syn, tmp_path):

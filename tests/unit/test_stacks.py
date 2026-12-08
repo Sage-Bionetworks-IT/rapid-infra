@@ -13,7 +13,8 @@ from src.utils import load_context_config
 
 BUCKET = {
     "bucket_name": "rapid-test-a",
-    "synapse_owner_ids": ["3333333"],
+    "service_account_id": "1234567",
+    "synapse_owners": {"team_ids": [3333333]},
     "s3_user_arns": ["arn:aws:iam::111111111111:role/provider-a"],
     "deny_delete_arns": ["arn:aws:iam::111111111111:role/provider-a"],
 }
@@ -32,7 +33,6 @@ def bucket_template(app):
         "test-bucket-a",
         bucket_config=BUCKET,
         synapse_aws_account_id="325565585839",
-        synapse_service_account_id="1234567",
         data_store_tags={"DataClass": "internal"},
     )
     # Same as app.py: Lambda alarms are added app-wide and email a topic in another stack
@@ -46,16 +46,45 @@ def pipeline_template(app):
     stack = SyncPipelineStack(
         app,
         "test-pipeline",
+        # a and b share a service account; c has its own
         buckets=[
             BUCKET,
             {**BUCKET, "bucket_name": "rapid-test-b"},
+            {**BUCKET, "bucket_name": "rapid-test-c", "service_account_id": "7654321"},
         ],
-        project_names={"rapid-test-a": "RAPID A", "rapid-test-b": "RAPID B"},
+        project_names={
+            "rapid-test-a": "RAPID A",
+            "rapid-test-b": "RAPID B",
+            "rapid-test-c": "RAPID C",
+        },
         sync_config=SYNC,
         alarm_email="alerts@example.org",
     )
     cdk.Aspects.of(app).add(LambdaErrorAlarms(alarm_topic=stack.alarm_topic))
     return Template.from_stack(stack)
+
+
+def _definition(template):
+    """
+    The state machine's definition. A resource's Ref in it becomes that logical ID, and any
+    other token (the partition, an ARN attribute) "aws".
+    """
+    (sm,) = template.find_resources("AWS::StepFunctions::StateMachine").values()
+
+    def render(part):
+        if isinstance(part, str):
+            return part
+        return "aws" if part.get("Ref", "AWS::Partition") == "AWS::Partition" else part["Ref"]
+
+    return json.loads("".join(map(render, sm["Properties"]["DefinitionString"]["Fn::Join"][1])))
+
+
+def _pat_secrets(template):
+    """{service account ID: its PAT secret's logical ID}"""
+    return {
+        secret["Properties"]["Name"].rpartition("/")[2]: logical_id
+        for logical_id, secret in template.find_resources("AWS::SecretsManager::Secret").items()
+    }
 
 
 def _statements(template, resource_type):
@@ -118,7 +147,7 @@ def test_sidecar_rule_matches_configured_buckets(pipeline_template):
                 "source": ["aws.s3"],
                 "detail-type": ["Object Created"],
                 "detail": {
-                    "bucket": {"name": ["rapid-test-a", "rapid-test-b"]},
+                    "bucket": {"name": ["rapid-test-a", "rapid-test-b", "rapid-test-c"]},
                     "object": {"key": [{"suffix": "/sidecar.json"}]},
                 },
             },
@@ -129,45 +158,79 @@ def test_sidecar_rule_matches_configured_buckets(pipeline_template):
     )
 
 
-def test_only_the_synapse_lambdas_read_the_pat(pipeline_template):
-    functions = pipeline_template.find_resources("AWS::Lambda::Function")
-    handlers = {
-        f["Properties"]["Handler"]
-        for f in functions.values()
-        if "SYNAPSE_PAT_SECRET_ARN" in f["Properties"].get("Environment", {}).get("Variables", {})
+def test_one_pat_secret_per_service_account(pipeline_template):
+    secrets = pipeline_template.find_resources("AWS::SecretsManager::Secret")
+    assert sorted(s["Properties"]["Name"] for s in secrets.values()) == [
+        "test-pipeline/synapse-pat/1234567",
+        "test-pipeline/synapse-pat/7654321",
+    ]
+    # The deploy workflow sets each from SYNAPSE_AUTH_TOKEN_<id>
+    outputs = pipeline_template.find_outputs("*")
+    assert {k: v["Value"] for k, v in outputs.items() if k.startswith("SynapsePat")} == {
+        f"SynapsePatSecretArn{account}": {"Ref": logical_id}
+        for account, logical_id in _pat_secrets(pipeline_template).items()
     }
-    assert handlers == {"sync.handler", "sync.resolve_storage"}
+
+
+def test_only_the_synapse_lambdas_read_the_pats(pipeline_template):
+    functions = pipeline_template.find_resources("AWS::Lambda::Function")
+    role_handlers = {
+        f["Properties"]["Role"]["Fn::GetAtt"][0]: f["Properties"]["Handler"]
+        for f in functions.values()
+    }
+    readers = {}
+    for policy in pipeline_template.find_resources("AWS::IAM::Policy").values():
+        for statement in policy["Properties"]["PolicyDocument"]["Statement"]:
+            if "secretsmanager:GetSecretValue" not in statement["Action"]:
+                continue
+            resources = statement["Resource"]
+            for role in policy["Properties"]["Roles"]:
+                readers.setdefault(role_handlers[role["Ref"]], set()).update(
+                    r["Ref"] for r in (resources if isinstance(resources, list) else [resources])
+                )
+    secrets = set(_pat_secrets(pipeline_template).values())
+    assert readers == {"sync.handler": secrets, "sync.resolve_storage": secrets}
     for f in functions.values():
         if f["Properties"]["Handler"].startswith("sync."):
             env = f["Properties"]["Environment"]["Variables"]
             assert env["PYTHONWARNINGS"] == "default::DeprecationWarning"
 
 
-def test_prepare_gets_bucket_project_map(pipeline_template):
-    pipeline_template.has_resource_properties(
-        "AWS::Lambda::Function",
-        {
-            "Handler": "prepare.handler",
-            "Environment": {
-                "Variables": {
-                    "SIDECAR_FILENAME": "sidecar.json",
-                    "BUCKET_PROJECTS": json.dumps(
-                        {"rapid-test-a": "RAPID A", "rapid-test-b": "RAPID B"}
-                    ),
-                }
+def test_prepare_gets_each_buckets_settings_in_its_payload(pipeline_template):
+    # In the definition, not the environment (Lambda's is 4 KB)
+    (prepare_fn,) = pipeline_template.find_resources(
+        "AWS::Lambda::Function", {"Properties": {"Handler": "prepare.handler"}}
+    ).values()
+    assert prepare_fn["Properties"]["Environment"]["Variables"] == {
+        "SIDECAR_FILENAME": "sidecar.json"
+    }
+    secrets = _pat_secrets(pipeline_template)
+    assert _definition(pipeline_template)["States"]["Prepare"]["Parameters"] == {
+        "detail.$": "$",
+        "runId.$": "$$.Execution.Name",
+        "executionArn.$": "$$.Execution.Id",
+        "sources": {
+            "rapid-test-a": {
+                "project_name": "RAPID A",
+                "service_account_id": "1234567",
+                "pat_secret_arn": secrets["1234567"],
+            },
+            "rapid-test-b": {
+                "project_name": "RAPID B",
+                "service_account_id": "1234567",
+                "pat_secret_arn": secrets["1234567"],
+            },
+            "rapid-test-c": {
+                "project_name": "RAPID C",
+                "service_account_id": "7654321",
+                "pat_secret_arn": secrets["7654321"],
             },
         },
-    )
+    }
 
 
 def test_state_machine_maps_over_the_sidecar_folder(pipeline_template):
-    (sm,) = pipeline_template.find_resources("AWS::StepFunctions::StateMachine").values()
-    definition = json.loads(
-        "".join(
-            p if isinstance(p, str) else "aws"
-            for p in sm["Properties"]["DefinitionString"]["Fn::Join"][1]
-        )
-    )
+    definition = _definition(pipeline_template)
     states = definition["States"]
     assert definition["StartAt"] == "Prepare"
     assert states["Prepare"]["Next"] == "ResolveStorage"
@@ -189,6 +252,7 @@ def test_state_machine_maps_over_the_sidecar_folder(pipeline_template):
         "bucket.$": "$.bucket",
         "project_id.$": "$.storage.project_id",
         "storage_location_id.$": "$.storage.storage_location_id",
+        "pat_secret_arn.$": "$.pat_secret_arn",
         "key.$": "$$.Map.Item.Value.Key",
     }
     assert sync_files["MaxConcurrency"] == 7
@@ -297,7 +361,6 @@ def test_repo_configs_synthesize(app, env):
             f"bucket-{bucket['bucket_name']}",
             bucket_config=bucket,
             synapse_aws_account_id=config["SYNAPSE"]["aws_account_id"],
-            synapse_service_account_id=config["SYNAPSE"]["service_account_id"],
             data_store_tags=config.get("DATA_STORE_TAGS"),
         )
     if config["BUCKETS"]:

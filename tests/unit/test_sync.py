@@ -2,44 +2,57 @@ import pytest
 
 import sync
 
+SECRET_A, SECRET_B = "arn:secret:1234567", "arn:secret:7654321"
+
 
 @pytest.fixture(autouse=True)
 def env(monkeypatch):
     monkeypatch.setenv("SIDECAR_FILENAME", "sidecar.json")
-    monkeypatch.setenv("SYNAPSE_PAT_SECRET_ARN", "arn:secret")
-    sync._reset()
-    calls = {"login": 0, "resolve": [], "index": []}
-    syn = object()
+    sync._clients.clear()
+    calls = {"login": [], "resolve": [], "index": []}
 
-    def fake_synapse():
-        if sync._syn is None:
-            calls["login"] += 1
-            sync._syn = syn
-        return sync._syn
+    class FakeSecrets:
+        def get_secret_value(self, SecretId):
+            return {"SecretString": f"pat-{SecretId}"}
 
-    def fake_resolve(s, project_name, bucket):
-        assert s is syn
-        calls["resolve"].append((project_name, bucket))
+    class FakeSynapse:
+        def __init__(self, **kwargs):
+            # Never synapseclient's cached default client, which another account could replace
+            assert kwargs["cache_client"] is False
+            self.pat = None
+
+        def login(self, authToken, silent):
+            calls["login"].append(authToken)
+            self.pat = authToken
+
+    def fake_resolve(syn, project_name, bucket):
+        calls["resolve"].append((syn.pat, project_name, bucket))
         if bucket == "broken":
             raise RuntimeError("Synapse 503")
         return "syn1", 42
 
-    def fake_index(s, s3, **kwargs):
-        assert s is syn
-        calls["index"].append(kwargs)
+    def fake_index(syn, s3, **kwargs):
+        calls["index"].append((syn.pat, kwargs))
         if kwargs["key"].endswith("boom.csv"):
             raise RuntimeError("Synapse 503")
         return {"status": "created", "entity_id": "syn9"}
 
-    monkeypatch.setattr(sync, "_synapse", fake_synapse)
+    monkeypatch.setattr(sync, "secrets", FakeSecrets())
+    monkeypatch.setattr(sync.synapseclient, "Synapse", FakeSynapse)
     monkeypatch.setattr(sync, "resolve_synapse_storage", fake_resolve)
     monkeypatch.setattr(sync, "index_object", fake_index)
     yield calls
-    sync._reset()
+    sync._clients.clear()
 
 
-def _item(key):
-    return {"bucket": "provider-a", "key": key, "project_id": "syn1", "storage_location_id": 42}
+def _item(key, secret_arn=SECRET_A):
+    return {
+        "bucket": "provider-a",
+        "key": key,
+        "project_id": "syn1",
+        "storage_location_id": 42,
+        "pat_secret_arn": secret_arn,
+    }
 
 
 def test_resolve_storage(env):
@@ -48,16 +61,21 @@ def test_resolve_storage(env):
         "prefix": "b/",
         "sidecar_key": "b/sidecar.json",
         "project_name": "RAPID A",
+        "pat_secret_arn": SECRET_A,
     }
     assert sync.resolve_storage(prepared, None) == {"project_id": "syn1", "storage_location_id": 42}
-    assert env["resolve"] == [("RAPID A", "provider-a")]
+    assert env["resolve"] == [(f"pat-{SECRET_A}", "RAPID A", "provider-a")]
 
 
 def test_resolve_storage_error_resets_login(env):
     with pytest.raises(RuntimeError):
-        sync.resolve_storage({"bucket": "broken", "project_name": "RAPID A"}, None)
-    sync.resolve_storage({"bucket": "provider-a", "project_name": "RAPID A"}, None)
-    assert env["login"] == 2
+        sync.resolve_storage(
+            {"bucket": "broken", "project_name": "RAPID A", "pat_secret_arn": SECRET_A}, None
+        )
+    sync.resolve_storage(
+        {"bucket": "provider-a", "project_name": "RAPID A", "pat_secret_arn": SECRET_A}, None
+    )
+    assert len(env["login"]) == 2
 
 
 def test_indexes_a_file_with_the_given_location(env):
@@ -67,12 +85,15 @@ def test_indexes_a_file_with_the_given_location(env):
         "entity_id": "syn9",
     }
     assert env["index"] == [
-        {
-            "bucket": "provider-a",
-            "key": "b/data.csv",
-            "project_id": "syn1",
-            "storage_location_id": 42,
-        }
+        (
+            f"pat-{SECRET_A}",
+            {
+                "bucket": "provider-a",
+                "key": "b/data.csv",
+                "project_id": "syn1",
+                "storage_location_id": 42,
+            },
+        )
     ]
     assert env["resolve"] == []  # resolved once per execution, not per file
 
@@ -89,7 +110,14 @@ def test_skips(env, key, reason):
 def test_login_reused_while_warm(env):
     sync.handler(_item("b/1.csv"), None)
     sync.handler(_item("b/2.csv"), None)
-    assert env["login"] == 1
+    assert len(env["login"]) == 1
+
+
+def test_one_login_per_service_account(env):
+    for secret_arn in (SECRET_A, SECRET_B, SECRET_A, SECRET_B):
+        sync.handler(_item("b/1.csv", secret_arn), None)
+    assert env["login"] == [f"pat-{SECRET_A}", f"pat-{SECRET_B}"]
+    assert [pat for pat, _ in env["index"]] == [f"pat-{arn}" for arn in (SECRET_A, SECRET_B) * 2]
 
 
 def test_error_resets_login(env):
@@ -97,4 +125,14 @@ def test_error_resets_login(env):
     with pytest.raises(RuntimeError):
         sync.handler(_item("b/boom.csv"), None)
     sync.handler(_item("b/2.csv"), None)
-    assert env["login"] == 2
+    assert len(env["login"]) == 2
+
+
+def test_error_resets_only_that_accounts_login(env):
+    sync.handler(_item("b/1.csv", SECRET_A), None)
+    sync.handler(_item("b/1.csv", SECRET_B), None)
+    with pytest.raises(RuntimeError):
+        sync.handler(_item("b/boom.csv", SECRET_A), None)
+    sync.handler(_item("b/2.csv", SECRET_A), None)
+    sync.handler(_item("b/2.csv", SECRET_B), None)
+    assert env["login"] == [f"pat-{SECRET_A}", f"pat-{SECRET_B}", f"pat-{SECRET_A}"]

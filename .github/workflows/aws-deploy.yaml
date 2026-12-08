@@ -29,9 +29,10 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    # In the GitHub environment for its SYNAPSE_AUTH_TOKEN secret (the callers' secrets: inherit
-    # makes it visible here). The OIDC subject becomes repo:<org>/<repo>:environment:<env>, which
-    # the AWS role trusts (Sage IT's github-oidc-provider template trusts environment:*).
+    # In the GitHub environment for its SYNAPSE_AUTH_TOKEN_<id> secrets (the callers' secrets:
+    # inherit makes them visible here). The OIDC subject becomes
+    # repo:<org>/<repo>:environment:<env>, which the AWS role trusts (Sage IT's
+    # github-oidc-provider template trusts environment:*).
     environment: ${{ inputs.environment }}
     permissions:
       id-token: write
@@ -59,30 +60,40 @@ jobs:
       - run: >-
           cdk deploy --context env=${{ inputs.environment }} --all --concurrency 5
           --require-approval never --outputs-file cdk-outputs.json
-      # The sync Lambdas' PAT: the environment's SYNAPSE_AUTH_TOKEN, so rotating it is "update
-      # the GitHub secret, redeploy". Put only when it changed, so a deploy adds no version.
-      - name: Set the pipeline's Synapse PAT
+      # The sync Lambdas' PATs: each service account's pipeline secret (output
+      # SynapsePatSecretArn<id>) gets the environment's SYNAPSE_AUTH_TOKEN_<id>, so rotating one
+      # is "update the GitHub secret, redeploy". Put only when it changed, so a deploy adds no
+      # version.
+      - name: Set the pipeline's Synapse PATs
         env:
-          SYNAPSE_AUTH_TOKEN: ${{ secrets.SYNAPSE_AUTH_TOKEN }}
+          SECRETS: ${{ toJSON(secrets) }}
         run: |
-          arn=$(jq -r '[.[].SynapsePatSecretArn // empty][0] // empty' cdk-outputs.json)
-          if [ -z "$arn" ]; then
+          accounts=$(jq -r '.[] | keys[] | capture("^SynapsePatSecretArn(?<id>[0-9]+)$").id' \
+            cdk-outputs.json)
+          if [ -z "$accounts" ]; then
             echo "No pipeline stack (no buckets), so no PAT secret to set"
             exit 0
           fi
-          if [ -z "$SYNAPSE_AUTH_TOKEN" ]; then
-            echo "::error::Set the ${{ inputs.environment }} environment's SYNAPSE_AUTH_TOKEN"
-            exit 1
-          fi
-          current=$(aws secretsmanager get-secret-value --secret-id "$arn" \
-            --query SecretString --output text)
-          if [ "$current" != "$SYNAPSE_AUTH_TOKEN" ]; then
-            aws secretsmanager put-secret-value --secret-id "$arn" \
-              --secret-string "$SYNAPSE_AUTH_TOKEN" > /dev/null
-            echo "Updated $arn"
-          else
-            echo "$arn is up to date"
-          fi
+          for account in $accounts; do
+            arn=$(jq -r --arg key "SynapsePatSecretArn$account" '.[][$key] // empty' \
+              cdk-outputs.json)
+            name="SYNAPSE_AUTH_TOKEN_$account"
+            token=$(jq -r --arg name "$name" '.[$name] // empty' <<< "$SECRETS")
+            if [ -z "$token" ]; then
+              echo "::error::Set the ${{ inputs.environment }} environment's $name"
+              exit 1
+            fi
+            current=$(aws secretsmanager get-secret-value --secret-id "$arn" \
+              --query SecretString --output text)
+            if [ "$current" != "$token" ]; then
+              # On stdin: printf is a builtin, so the token is in no process's arguments
+              printf '%s' "$token" | aws secretsmanager put-secret-value --secret-id "$arn" \
+                --secret-string file:///dev/stdin > /dev/null
+              echo "Updated $arn"
+            else
+              echo "$arn is up to date"
+            fi
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: cdk-outputs
@@ -94,8 +105,8 @@ jobs:
   synapse-setup:
     needs: deploy
     runs-on: ubuntu-latest
-    # Runs in the GitHub environment for its SYNAPSE_AUTH_TOKEN secret (the PAT of
-    # SYNAPSE.service_account_id); the callers' secrets: inherit makes it visible here.
+    # Runs in the GitHub environment for its SYNAPSE_AUTH_TOKEN_<id> secrets (the PAT of each
+    # bucket's service_account_id); the callers' secrets: inherit makes them visible here.
     environment: ${{ inputs.environment }}
     permissions:
       contents: read
@@ -110,9 +121,13 @@ jobs:
         with:
           name: cdk-outputs
       - run: pip install -r tools/requirements.txt
-      - run: >-
-          python tools/setup_synapse_projects.py
-          --template config/synapse/${{ inputs.environment }}.yaml
-          --cdk-outputs cdk-outputs.json
+      # Every SYNAPSE_AUTH_TOKEN_<id> secret, exported for the script under the same name
+      - run: |
+          eval "$(jq -r 'to_entries[] | select(.key | test("^SYNAPSE_AUTH_TOKEN_[0-9]+$"))
+            | "export \(.key)=\(.value | @sh)"' <<< "$SECRETS")"
+          unset SECRETS
+          python tools/setup_synapse_projects.py \
+            --template config/synapse/${{ inputs.environment }}.yaml \
+            --cdk-outputs cdk-outputs.json
         env:
-          SYNAPSE_AUTH_TOKEN: ${{ secrets.SYNAPSE_AUTH_TOKEN }}
+          SECRETS: ${{ toJSON(secrets) }}

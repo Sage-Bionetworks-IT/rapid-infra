@@ -1,0 +1,71 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Bucket",
+  "description": "A `BUCKETS` entry: a provider's S3 bucket, deployed by its own stack, `{PROJECT_NAME}-{env}-bucket-{bucket_name}`. Its Synapse project is in `config/synapse/{env}.yaml`.",
+  "type": "object",
+  "properties": {
+    "bucket_name": {
+      "title": "Bucket name",
+      "description": "The globally unique S3 bucket name, unique in `BUCKETS`: S3's naming rules, without dots, since it also names the bucket's stack. `config/synapse/{env}.yaml` refers to the bucket by it.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$",
+      "examples": ["rapid-dev-provider-example"]
+    },
+    "service_account_id": {
+      "title": "Service account",
+      "description": "The Synapse user ID the pipeline logs in as for this bucket, with the PAT in the GitHub secret `SYNAPSE_AUTH_TOKEN_<id>`; one account can serve many buckets. It is added to `owner.txt`, must be certified, and sets up the bucket's project, since only a storage location's creator can index into it.",
+      "type": "string",
+      "pattern": "^[0-9]+$",
+      "examples": ["3631461"]
+    },
+    "synapse_owners": {
+      "$ref": "#/definitions/Principals",
+      "title": "owner.txt",
+      "description": "The principals written to the bucket's `owner.txt`, which lists who may create a Synapse storage location on the bucket; the service account is always added. Synapse matches a user, or any team the user is in."
+    },
+    "s3_user_arns": {
+      "title": "S3 users",
+      "description": "IAM principals with read and write access to the bucket's objects. Not needed for Synapse STS uploads.",
+      "type": "array",
+      "items": {
+        "title": "IAM principal ARN",
+        "description": "An IAM principal's ARN.",
+        "type": "string",
+        "pattern": "^arn:aws[a-z-]*:(iam|sts)::[0-9]{12}:.+$"
+      },
+      "default": []
+    },
+    "s3_admin_arns": {
+      "title": "S3 administrators",
+      "description": "IAM principals with every S3 action on the bucket and its objects.",
+      "type": "array",
+      "items": {
+        "title": "IAM principal ARN",
+        "description": "An IAM principal's ARN.",
+        "type": "string",
+        "pattern": "^arn:aws[a-z-]*:(iam|sts)::[0-9]{12}:.+$"
+      },
+      "default": []
+    },
+    "deny_delete_arns": {
+      "title": "Denied deletes",
+      "description": "IAM principals denied every `s3:*Delete*` action on the bucket's objects.",
+      "type": "array",
+      "items": {
+        "title": "IAM principal ARN",
+        "description": "An IAM principal's ARN.",
+        "type": "string",
+        "pattern": "^arn:aws[a-z-]*:(iam|sts)::[0-9]{12}:.+$"
+      },
+      "default": []
+    },
+    "versioned": {
+      "title": "Versioned",
+      "description": "Whether S3 versioning is on for the bucket.",
+      "type": "boolean",
+      "default": false
+    }
+  },
+  "required": ["bucket_name", "service_account_id"],
+  "additionalProperties": false
+}

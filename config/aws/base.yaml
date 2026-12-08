@@ -18,11 +18,6 @@ SYNAPSE:
   # Synapse's AWS account; it reads/writes the bucket for Synapse uploads and downloads.
   # https://help.synapse.org/docs/Custom-Storage-Locations.2048327803.html
   aws_account_id: "325565585839"
-  # The Synapse user the sync Lambda logs in as (its PAT is in the pipeline stack's secret). It
-  # is added to every bucket's owner.txt, since it must create the storage locations, and each
-  # bucket stack outputs it for tools/setup_synapse_projects.py, which must run as this user
-  # (its PAT is also the SYNAPSE_AUTH_TOKEN GitHub secret).
-  service_account_id: ""
 
 SYNC:
   # The completion sentinel: uploading {folder}/sidecar.json syncs everything under {folder}/

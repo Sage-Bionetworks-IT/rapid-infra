@@ -20,7 +20,8 @@ provider (contribute.py, STS credentials from <project>/sts)
   then writes    s3://<provider-bucket>/<folder>/sidecar.json   ← written LAST
   → S3 "Object Created" → EventBridge rule (*/sidecar.json, configured buckets only)
     → Step Functions  rapid-{env}-pipeline
-        Prepare         validate the sidecar, take the bucket's Synapse project (from config)
+        Prepare         validate the sidecar, take the bucket's Synapse project and service
+                        account (from config)
         ResolveStorage  look up the project and its (non-STS) storage location on the bucket
                         (set up after each deploy by tools/setup_synapse_projects.py, never here)
         SyncFiles       Distributed Map over every object under <folder>/
@@ -43,7 +44,7 @@ before deployment; Sage IT bootstraps every account in the AWS Organization when
 | Stack | Purpose |
 |---|---|
 | `rapid-{env}-bucket-{bucket_name}` | One per `BUCKETS` entry: the provider's bucket, with Synapse's AWS account and the provider's ARNs in its bucket policy, `owner.txt`, CORS, EventBridge notifications and `DATA_STORE_TAGS`. Retained on stack deletion. Its Synapse project is set up after the deploy (below) |
-| `rapid-{env}-pipeline` | The sidecar rule, state machine, Prepare and Sync Lambdas, Synapse PAT secret, results bucket and alarms. Shared by all buckets |
+| `rapid-{env}-pipeline` | The sidecar rule, state machine, Prepare and Sync Lambdas, a Synapse PAT secret per service account, results bucket and alarms. Shared by all buckets |
 
 Adding a provider is a config change: a `BUCKETS` entry in `config/aws/{env}.yaml` and its
 project in `config/synapse/{env}.yaml`.
@@ -68,7 +69,10 @@ config/synapse/dev.yaml       projects: [{name: RAPID dev provider example,
 
 After every deploy, CI's `synapse-setup` job (`aws-deploy.yaml`) runs the script with the deploy
 job's outputs (an artifact; the job needs no AWS credentials). For each project, idempotently,
-as the service account (the bucket stack's `SynapseServiceAccountId` output):
+as its bucket's service account (the bucket stack's `SynapseServiceAccountId` output), which
+must be certified, once it has checked in Synapse, before any change, that each of the
+project's `team_ids` is a team (`POST /teamList`) and each `user_ids` a user
+(`GET /userGroupHeaders/batch`):
 
 1. Finds the project by name, or creates it. Renaming it in the template makes a new project,
    so rename it in Synapse first.
@@ -131,38 +135,55 @@ Config is split by the system it configures:
 - `config/aws/` (the CDK app): `base.yaml` is always loaded, then deep-merged with the
   environment's `config/aws/{env}.yaml` (`.yml` or `.json` also work, one file per env): the env
   file wins, nested mappings merge key by key so an env file only lists the keys it changes, and
-  lists are replaced. Synth validates the result, and fails on bad IDs or duplicate bucket names.
+  lists are replaced. Synth validates the result against its schema, `AwsConfig`
+  ([Configuration reference](#configuration-reference)), and fails on a bad value, an unknown
+  key or a duplicate bucket name.
 - `config/synapse/{env}.yaml` (`tools/setup_synapse_projects.py`): one project per bucket,
   referring to its bucket's stack. `$ref.<Output>.<bucket_name>` is a CloudFormation output
   (`BucketName`, `BucketArn`, `SynapseServiceAccountId`) of the stack of that `BUCKETS`
   `bucket_name`, resolved from the deploy's outputs. A project's `bucket` must be
-  `$ref.BucketName.<bucket_name>`. A unit test checks every reference names a bucket in the AWS
-  config.
+  `$ref.BucketName.<bucket_name>`. Synth and the setup script validate it against its schema,
+  `SynapseTemplate`. A unit test checks every reference names a bucket in the AWS config.
 
-```yaml
-# config/aws/dev.yaml
-BUCKETS:
-  - bucket_name: rapid-dev-provider-example  # globally unique; also the stack name suffix
-    synapse_owner_ids: []            # owner.txt; the service account is always added
-    s3_user_arns: []                 # optional: IAM principals with read/write (not needed with STS)
-    s3_admin_arns: []
-    deny_delete_arns: []
-    versioned: false
+A provider's entry in each file, annotated, is in
+[Adding a provider](schema/README.md#adding-a-provider), from `schema/src/examples/`, which a unit
+test loads as synth and the setup script do.
 
-# config/synapse/dev.yaml
-projects:
-  - name: RAPID dev provider example # Synapse project names are global
-    bucket: $ref.BucketName.rapid-dev-provider-example  # the BucketName output of its stack
-    sts_folder: sts                  # optional: the STS shim folder's name in the project
-    acl:                             # optional: the project's sharing settings, exactly
-      - principal_id: 3629180        # a Synapse team or user ID
-        permission: edit             # view, download, edit, edit_delete or admin
+Every field that names Synapse principals takes `team_ids` and `user_ids` (either may be left
+out): a team ID and a user ID look alike, so the kind is stated, and the setup script checks it in
+Synapse before it changes anything. Synth rejects an ID that a project lists as both, and one
+under two levels of an `acl`.
+
+`owner.txt` (`synapse_owners`) lists who may register a storage location on the bucket, the
+bucket's service account always among them. Providers do not need to be in it: they only use the
+service account's locations (Synapse uploads, STS credentials), which takes permission on the
+project, not ownership of the bucket.
+
+Each bucket names its Synapse service account (`service_account_id`): the pipeline logs in as it
+for that bucket, and the setup creates the bucket's project and storage locations as it (only a
+storage location's creator can index into it). One account can serve any number of buckets, and
+there can be many accounts.
+
+### Configuration reference
+
+[`schema/README.md`](schema/README.md) describes every config key, and every object the pipeline
+writes, in a table per object. Its source is `schema/src/`, a JSON Schema (draft-07) per object,
+which synth validates the configs against (`src/config_schema.py`). From them,
+`tools/make_schema_docs.py` writes `schema/README.md`, `schema/index.html` (the same as a page),
+`schema/rapid-config.schema.json` (one draft-07 document) and `schema/openapi.json` (OpenAPI 3.1
+components). A unit test fails when they are stale, so after editing a schema:
+
+```console
+python tools/make_schema_docs.py
 ```
 
-`owner.txt` (`synapse_owner_ids`) lists who may register a storage location on the bucket, the
-service account always among them. Providers do not need to be in it: they only use the service
-account's locations (Synapse uploads, STS credentials), which takes permission on the project,
-not ownership of the bucket.
+The page has Synapse's colors, fonts, spacing and icons, from `src/web/`, which
+`python tools/copy_synapse_theme.py <synapse-web-monorepo checkout>` copies (Apache-2.0,
+`src/web/NOTICE`).
+
+To publish `schema/` on GitHub Pages: in the repository's settings, set Pages' source to GitHub
+Actions, then add the repository variable `PAGES_ENABLED` = `true` (Secrets and variables →
+Actions → Variables). `pages.yaml` then publishes it on every push to `dev`.
 
 ## Contributing data (providers)
 
@@ -263,8 +284,9 @@ feature branch ──PR──▶ dev ──PR──▶ prod
   of the dev environment. Merging deploys the dev account.
 - Promote with a `dev` → `prod` PR; merging deploys the prod account (`deploy-prod.yaml`
   runs the tests and a prod synth before deploying).
-- Each account's OIDC deploy role comes from organizations-infra and trusts only that account's
-  branch (`dev` or `prod`). Each account must be CDK-bootstrapped.
+- Each account's OIDC deploy role comes from organizations-infra. The deploy job runs in the
+  GitHub environment of the same name, so its OIDC token's subject is
+  `repo:<org>/<repo>:environment:<env>`. Each account must be CDK-bootstrapped.
 - Since every stack deploys at once, ordering constraints between stacks need separate PRs,
   each deployed before the next merges.
 
@@ -276,11 +298,14 @@ its `AWS_ACCOUNT` pins it so credentials for any other account fail the deploy:
 
 ```console
 cdk deploy --context env=sandbox --all --profile dnt-dev-admin --outputs-file cdk-outputs.json
-SYNAPSE_AUTH_TOKEN=<PAT> python tools/setup_synapse_projects.py \
+SYNAPSE_AUTH_TOKEN_3324230=<PAT> python tools/setup_synapse_projects.py \
   --template config/synapse/sandbox.yaml --cdk-outputs cdk-outputs.json
 aws --profile dnt-dev-admin secretsmanager put-secret-value \
-  --secret-id rapid-sandbox-pipeline/synapse-pat --secret-string '<PAT>'
+  --secret-id rapid-sandbox-pipeline/synapse-pat/3324230 --secret-string '<PAT>'
 ```
+
+Set one `SYNAPSE_AUTH_TOKEN_<id>` and put one `rapid-sandbox-pipeline/synapse-pat/<id>` secret
+for each service account in `BUCKETS`.
 
 ### Adding a staging environment
 
@@ -295,19 +320,22 @@ For a dev → stage → prod flow, e.g. to try real provider data before prod:
 
 ### One-time setup per environment
 
-1. **Synapse service account.** Set its user ID in `SYNAPSE.service_account_id`
-   (`config/aws/`). It is written to every bucket's `owner.txt`, so it can create the bucket's
-   Synapse storage location, and output by every bucket stack for the Synapse setup.
-2. **Its PAT** (view, download and modify scopes), as the `SYNAPSE_AUTH_TOKEN` secret of the
-   environment's GitHub environment (`dev`, `prod`). The `synapse-setup` job logs in with it,
-   and every deploy copies it into the pipeline's secret for the sync Lambdas
-   (`<stack prefix>-pipeline/synapse-pat`) when it differs. To rotate it, update the GitHub
-   secret and redeploy.
-3. **Alarm email.** Set `ALARM_EMAIL` and confirm the SNS subscription email.
+1. **Alarm email.** Set `ALARM_EMAIL` and confirm the SNS subscription email.
+
+### Per service account
+
+1. **Create the Synapse user and certify it.** An uncertified user can create the project, but
+   not the `sts` folder or any file.
+2. **Its PAT** (view, download and modify scopes), as the `SYNAPSE_AUTH_TOKEN_<id>` secret of
+   the environment's GitHub environment (`dev`, `prod`), `<id>` being its Synapse user ID. The
+   `synapse-setup` job logs in with it for its buckets' projects, and every deploy copies it into
+   the pipeline's secret for that account (`<stack prefix>-pipeline/synapse-pat/<id>`) when it
+   differs. To rotate it, update the GitHub secret and redeploy.
 
 ### Per provider bucket
 
-1. Add the `BUCKETS` entry (`config/aws/{env}.yaml`) and its project
+1. Add the `BUCKETS` entry (`config/aws/{env}.yaml`), with its `service_account_id` (an existing
+   account, or a new one set up as above), and its project
    (`config/synapse/{env}.yaml`), with a name not used anywhere in Synapse, and merge; CI deploys
    the bucket stack, then sets up its Synapse project, including the empty `sts` shim folder.
 2. Share the project with the provider only (until `apply_project_template()` does it):

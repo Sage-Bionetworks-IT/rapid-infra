@@ -1,0 +1,408 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "RAPID intake",
+    "version": "1.0.0",
+    "description": "The config files of rapid-infra (AwsConfig, SynapseTemplate) and the objects its pipeline writes. Each object is in definitions, by name. Written by tools/make_schema_docs.py from schema/src/: edit those, then run it."
+  },
+  "components": {
+    "schemas": {
+      "Acl": {
+        "title": "Sharing settings",
+        "description": "Synapse sharing settings, by permission level: the levels of Synapse's sharing dialog, each with the principals that get it. The setup script makes the entity's own sharing settings exactly these, as CloudFormation makes a stack match its template: each principal gets exactly its level's access types, and every other principal (anyone shared by hand, public access) is removed, except the service account, whose access is never changed. A principal is under one level only, and the service account under none.",
+        "type": "object",
+        "properties": {
+          "view": {
+            "$ref": "#/components/schemas/Principals",
+            "title": "Can view",
+            "description": "Access types: READ."
+          },
+          "download": {
+            "$ref": "#/components/schemas/Principals",
+            "title": "Can download",
+            "description": "Access types: READ, DOWNLOAD."
+          },
+          "edit": {
+            "$ref": "#/components/schemas/Principals",
+            "title": "Can edit",
+            "description": "Access types: READ, DOWNLOAD, CREATE, UPDATE."
+          },
+          "edit_delete": {
+            "$ref": "#/components/schemas/Principals",
+            "title": "Can edit and delete",
+            "description": "Access types: READ, DOWNLOAD, CREATE, UPDATE, DELETE."
+          },
+          "admin": {
+            "$ref": "#/components/schemas/Principals",
+            "title": "Administrator",
+            "description": "Access types: READ, DOWNLOAD, CREATE, UPDATE, DELETE, CHANGE_PERMISSIONS, CHANGE_SETTINGS, MODERATE."
+          }
+        },
+        "additionalProperties": false,
+        "examples": [
+          {
+            "edit": {
+              "team_ids": [
+                3629180
+              ]
+            },
+            "edit_delete": {
+              "team_ids": [
+                3453016
+              ]
+            }
+          }
+        ]
+      },
+      "AwsConfig": {
+        "title": "AWS config",
+        "description": "The CDK app's config: `config/aws/base.yaml` deep-merged with `config/aws/{env}.yaml`. The env file wins, nested mappings merge key by key, and lists are replaced. Synth validates the merged config. Each default is the value in `base.yaml`.",
+        "type": "object",
+        "properties": {
+          "PROJECT_NAME": {
+            "title": "Project name",
+            "description": "The first part of every stack's name: `{PROJECT_NAME}-{env}-pipeline` and `{PROJECT_NAME}-{env}-bucket-{bucket_name}`.",
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9-]*$",
+            "default": "rapid"
+          },
+          "AWS_ACCOUNT": {
+            "title": "AWS account",
+            "description": "The AWS account ID the environment deploys to: a deploy with credentials for any other account fails. Unset, the deploy's credentials choose the account.",
+            "type": "string",
+            "pattern": "^[0-9]{12}$",
+            "examples": [
+              "631692904429"
+            ]
+          },
+          "TAGS": {
+            "title": "Tags",
+            "description": "Tags added to every resource of every stack.",
+            "type": "object",
+            "additionalProperties": {
+              "title": "Tag value",
+              "description": "A tag's value, by its key.",
+              "type": "string",
+              "maxLength": 256
+            },
+            "default": {
+              "CostCenter": "RAPID - ARPA-H - BP01 / 126500"
+            }
+          },
+          "DATA_STORE_TAGS": {
+            "title": "Data store tags",
+            "description": "Tags added to the provider buckets only, where contributed data is stored. Vanta reads them to classify the data.",
+            "type": "object",
+            "additionalProperties": {
+              "title": "Tag value",
+              "description": "A tag's value, by its key. S3 tag values may only use letters, digits, spaces and `+ - = . _ : / @`.",
+              "type": "string",
+              "pattern": "^[A-Za-z0-9 +=._:/@-]*$",
+              "maxLength": 256
+            },
+            "default": {
+              "VantaContainsUserData": "true",
+              "VantaUserDataStored": "Data provider contributions that can contain controlled access data"
+            }
+          },
+          "SYNAPSE": {
+            "title": "Synapse",
+            "description": "Synapse's own AWS resources.",
+            "type": "object",
+            "properties": {
+              "aws_account_id": {
+                "title": "Synapse's AWS account",
+                "description": "Synapse's AWS account ID, which reads and writes the buckets for Synapse uploads and downloads: https://help.synapse.org/docs/Custom-Storage-Locations.2048327803.html",
+                "type": "string",
+                "pattern": "^[0-9]{12}$",
+                "default": "325565585839"
+              }
+            },
+            "required": [
+              "aws_account_id"
+            ],
+            "additionalProperties": false
+          },
+          "SYNC": {
+            "$ref": "#/components/schemas/Sync",
+            "title": "Sync",
+            "description": "How the pipeline syncs a folder."
+          },
+          "ALARM_EMAIL": {
+            "title": "Alarm email",
+            "description": "The address every alarm emails (failed syncs, the sidecar DLQ, Lambda errors). Confirm the SNS subscription email once. Empty: no email.",
+            "type": "string",
+            "pattern": "^([^@\\s]+@[^@\\s]+)?$",
+            "default": "",
+            "examples": [
+              "aws-rapid-dev@sagebase.org"
+            ]
+          },
+          "LAMBDA_ERROR_ALARMS": {
+            "title": "Lambda error alarms",
+            "description": "The `Errors` alarm every Lambda function gets, which emails `ALARM_EMAIL`.",
+            "type": "object",
+            "properties": {
+              "errors_per_5_minutes": {
+                "title": "Errors per 5 minutes",
+                "description": "The errors in 5 minutes at which a function's alarm fires.",
+                "type": "integer",
+                "minimum": 1,
+                "default": 1
+              }
+            },
+            "additionalProperties": false
+          },
+          "BUCKETS": {
+            "title": "Buckets",
+            "description": "The Synapse-connected provider buckets, one stack each. No buckets: no pipeline stack either.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Bucket"
+            },
+            "default": []
+          }
+        },
+        "required": [
+          "PROJECT_NAME",
+          "SYNAPSE",
+          "SYNC"
+        ],
+        "additionalProperties": false
+      },
+      "Bucket": {
+        "title": "Bucket",
+        "description": "A `BUCKETS` entry: a provider's S3 bucket, deployed by its own stack, `{PROJECT_NAME}-{env}-bucket-{bucket_name}`. Its Synapse project is in `config/synapse/{env}.yaml`.",
+        "type": "object",
+        "properties": {
+          "bucket_name": {
+            "title": "Bucket name",
+            "description": "The globally unique S3 bucket name, unique in `BUCKETS`: S3's naming rules, without dots, since it also names the bucket's stack. `config/synapse/{env}.yaml` refers to the bucket by it.",
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$",
+            "examples": [
+              "rapid-dev-provider-example"
+            ]
+          },
+          "service_account_id": {
+            "title": "Service account",
+            "description": "The Synapse user ID the pipeline logs in as for this bucket, with the PAT in the GitHub secret `SYNAPSE_AUTH_TOKEN_<id>`; one account can serve many buckets. It is added to `owner.txt`, must be certified, and sets up the bucket's project, since only a storage location's creator can index into it.",
+            "type": "string",
+            "pattern": "^[0-9]+$",
+            "examples": [
+              "3631461"
+            ]
+          },
+          "synapse_owners": {
+            "$ref": "#/components/schemas/Principals",
+            "title": "owner.txt",
+            "description": "The principals written to the bucket's `owner.txt`, which lists who may create a Synapse storage location on the bucket; the service account is always added. Synapse matches a user, or any team the user is in."
+          },
+          "s3_user_arns": {
+            "title": "S3 users",
+            "description": "IAM principals with read and write access to the bucket's objects. Not needed for Synapse STS uploads.",
+            "type": "array",
+            "items": {
+              "title": "IAM principal ARN",
+              "description": "An IAM principal's ARN.",
+              "type": "string",
+              "pattern": "^arn:aws[a-z-]*:(iam|sts)::[0-9]{12}:.+$"
+            },
+            "default": []
+          },
+          "s3_admin_arns": {
+            "title": "S3 administrators",
+            "description": "IAM principals with every S3 action on the bucket and its objects.",
+            "type": "array",
+            "items": {
+              "title": "IAM principal ARN",
+              "description": "An IAM principal's ARN.",
+              "type": "string",
+              "pattern": "^arn:aws[a-z-]*:(iam|sts)::[0-9]{12}:.+$"
+            },
+            "default": []
+          },
+          "deny_delete_arns": {
+            "title": "Denied deletes",
+            "description": "IAM principals denied every `s3:*Delete*` action on the bucket's objects.",
+            "type": "array",
+            "items": {
+              "title": "IAM principal ARN",
+              "description": "An IAM principal's ARN.",
+              "type": "string",
+              "pattern": "^arn:aws[a-z-]*:(iam|sts)::[0-9]{12}:.+$"
+            },
+            "default": []
+          },
+          "versioned": {
+            "title": "Versioned",
+            "description": "Whether S3 versioning is on for the bucket.",
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": [
+          "bucket_name",
+          "service_account_id"
+        ],
+        "additionalProperties": false
+      },
+      "Principals": {
+        "title": "Principals",
+        "description": "Synapse principals, by kind. Team IDs and user IDs share one ID space, so the kind is stated here: `tools/setup_synapse_projects.py` checks each ID against Synapse before it changes anything, and synth rejects an ID that a project lists as a team in one place and as a user in another. Either list may be left out.",
+        "type": "object",
+        "properties": {
+          "team_ids": {
+            "title": "Team IDs",
+            "description": "Synapse team IDs: every member of a team gets what the team is given. The setup script checks each is a team with `POST /teamList`.",
+            "type": "array",
+            "items": {
+              "title": "Team ID",
+              "description": "A Synapse team's ID.",
+              "type": "integer",
+              "minimum": 1
+            },
+            "uniqueItems": true,
+            "default": [],
+            "examples": [
+              [
+                3629180
+              ]
+            ]
+          },
+          "user_ids": {
+            "title": "User IDs",
+            "description": "Synapse user IDs. The setup script checks each is a user with `GET /userGroupHeaders/batch`.",
+            "type": "array",
+            "items": {
+              "title": "User ID",
+              "description": "A Synapse user's ID.",
+              "type": "integer",
+              "minimum": 1
+            },
+            "uniqueItems": true,
+            "default": [],
+            "examples": [
+              [
+                7000001
+              ]
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "examples": [
+          {
+            "team_ids": [
+              3629180
+            ],
+            "user_ids": [
+              7000001
+            ]
+          }
+        ]
+      },
+      "Project": {
+        "title": "Project",
+        "description": "A provider's Synapse project, whose only upload destination is its bucket. `tools/setup_synapse_projects.py` sets it up after every deploy, logged in as the bucket's service account; a project made by hand would store uploads in Synapse's default storage until then.",
+        "type": "object",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "description": "The Synapse project's name, unique in the template. Project names are global in Synapse: renaming one here makes a new project, so rename it in Synapse first.",
+            "type": "string",
+            "pattern": "^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$",
+            "examples": [
+              "RAPID dev provider example"
+            ]
+          },
+          "bucket": {
+            "title": "Bucket",
+            "description": "The project's bucket, as the `BucketName` output of its stack: `$ref.BucketName.<bucket_name>`, with a `BUCKETS` `bucket_name` of the environment's AWS config. The setup script resolves it from the deploy's CDK outputs. A bucket has one project.",
+            "type": "string",
+            "pattern": "^\\$ref\\.BucketName\\.[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$",
+            "examples": [
+              "$ref.BucketName.rapid-dev-provider-example"
+            ]
+          },
+          "sts_folder": {
+            "title": "STS folder",
+            "description": "The empty folder at the project's root with an STS storage location on the whole bucket, from which those with edit and delete access to it get read-write STS credentials to upload. Files are indexed at the project root, mirroring S3.",
+            "type": "string",
+            "pattern": "^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$",
+            "default": "sts"
+          },
+          "acl": {
+            "$ref": "#/components/schemas/Acl",
+            "title": "Project sharing settings",
+            "description": "The project's sharing settings, made to match exactly. None: only the service account has access."
+          }
+        },
+        "required": [
+          "name",
+          "bucket"
+        ],
+        "additionalProperties": false
+      },
+      "SynapseTemplate": {
+        "title": "Synapse template",
+        "description": "`config/synapse/{env}.yaml`: the Synapse resources of an environment, as `config/aws/{env}.yaml` declares its AWS resources. `tools/setup_synapse_projects.py` sets them up after every deploy, from the deploy's CDK outputs. An empty file has no projects.",
+        "type": "object",
+        "properties": {
+          "projects": {
+            "title": "Projects",
+            "description": "One project per `BUCKETS` entry of the AWS config: synth fails for a bucket with none.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Project"
+            },
+            "default": []
+          }
+        },
+        "required": [
+          "projects"
+        ],
+        "additionalProperties": false
+      },
+      "Sync": {
+        "title": "Sync",
+        "description": "`SYNC`: how the pipeline syncs a folder once its sidecar lands.",
+        "type": "object",
+        "properties": {
+          "sidecar_filename": {
+            "title": "Sidecar file name",
+            "description": "The completion sentinel: uploading `<folder>/<sidecar_filename>` syncs everything under `<folder>/`.",
+            "type": "string",
+            "pattern": "^[^/]+$",
+            "default": "sidecar.json"
+          },
+          "max_concurrency": {
+            "title": "Concurrent sync Lambdas",
+            "description": "Per-file sync Lambdas running at once for one sidecar: the Distributed Map's `MaxConcurrency`. The Synapse API's rate is the limit.",
+            "type": "integer",
+            "minimum": 1,
+            "default": 10
+          },
+          "tolerated_failure_percentage": {
+            "title": "Tolerated failure percentage",
+            "description": "The percentage of a folder's files allowed to fail before the execution fails. 0: any failure fails it.",
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100,
+            "default": 0
+          },
+          "results_retention_days": {
+            "title": "Results retention",
+            "description": "Days the per-run result files are kept in the results bucket.",
+            "type": "integer",
+            "minimum": 1,
+            "default": 90
+          }
+        },
+        "required": [
+          "sidecar_filename"
+        ],
+        "additionalProperties": false
+      }
+    }
+  }
+}

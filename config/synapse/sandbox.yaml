@@ -3,5 +3,5 @@ projects:
   - name: RAPID sandbox provider
     bucket: $ref.BucketName.rapid-dev-example-data
     acl:
-      - principal_id: 3629180
-        permission: edit
+      edit:
+        team_ids: [3629180]

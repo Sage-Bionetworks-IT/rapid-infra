@@ -1,13 +1,15 @@
 """
 First step of a sync execution: turn a sidecar's S3 "Object Created" event into the folder to
-sync and its Synapse project.
+sync, its Synapse project and the PAT secret of the bucket's service account.
 
-Input (the EventBridge event's detail):  {"bucket": {"name": ...}, "object": {"key": ...}, ...}
-Output: {"bucket", "prefix", "sidecar_key", "project_name"}
+Input (the state machine's payload):
+    {"detail": <the EventBridge event's detail: {"bucket": {"name"}, "object": {"key"}, ...}>,
+     "runId", "executionArn",
+     "sources": {<bucket>: {"project_name", "service_account_id", "pat_secret_arn"}}}
+Output: {"bucket", "prefix", "sidecar_key", "project_name", "pat_secret_arn"}
 
-The project comes from config (BUCKET_PROJECTS: bucket → project name), never from the
-sidecar: anyone who can write to the bucket could otherwise point the service account at any
-project it can edit.
+The project and account come from config (sources), never from the sidecar: anyone who can
+write to the bucket could otherwise point the service account at any project it can edit.
 """
 
 import json
@@ -28,12 +30,12 @@ class InvalidSidecarError(Exception):
 
 
 def handler(event, _context):
-    bucket = event["bucket"]["name"]
-    key = event["object"]["key"]
+    bucket = event["detail"]["bucket"]["name"]
+    key = event["detail"]["object"]["key"]
     sidecar_name = os.environ["SIDECAR_FILENAME"]
-    projects = json.loads(os.environ["BUCKET_PROJECTS"])
+    sources = event["sources"]
 
-    if bucket not in projects:
+    if bucket not in sources:
         raise InvalidSidecarError(f"Bucket '{bucket}' has no Synapse project configured")
 
     folder, _, name = key.rpartition("/")
@@ -54,7 +56,8 @@ def handler(event, _context):
         "bucket": bucket,
         "prefix": key.rpartition("/")[0] + "/",
         "sidecar_key": key,
-        "project_name": projects[bucket],
+        "project_name": sources[bucket]["project_name"],
+        "pat_secret_arn": sources[bucket]["pat_secret_arn"],
     }
     logger.info(json.dumps({"event": "sync_prepared", **result}))
     return result

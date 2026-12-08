@@ -1,0 +1,36 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Project",
+  "description": "A provider's Synapse project, whose only upload destination is its bucket. `tools/setup_synapse_projects.py` sets it up after every deploy, logged in as the bucket's service account; a project made by hand would store uploads in Synapse's default storage until then.",
+  "type": "object",
+  "properties": {
+    "name": {
+      "title": "Name",
+      "description": "The Synapse project's name, unique in the template. Project names are global in Synapse: renaming one here makes a new project, so rename it in Synapse first.",
+      "type": "string",
+      "pattern": "^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$",
+      "examples": ["RAPID dev provider example"]
+    },
+    "bucket": {
+      "title": "Bucket",
+      "description": "The project's bucket, as the `BucketName` output of its stack: `$ref.BucketName.<bucket_name>`, with a `BUCKETS` `bucket_name` of the environment's AWS config. The setup script resolves it from the deploy's CDK outputs. A bucket has one project.",
+      "type": "string",
+      "pattern": "^\\$ref\\.BucketName\\.[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$",
+      "examples": ["$ref.BucketName.rapid-dev-provider-example"]
+    },
+    "sts_folder": {
+      "title": "STS folder",
+      "description": "The empty folder at the project's root with an STS storage location on the whole bucket, from which those with edit and delete access to it get read-write STS credentials to upload. Files are indexed at the project root, mirroring S3.",
+      "type": "string",
+      "pattern": "^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$",
+      "default": "sts"
+    },
+    "acl": {
+      "$ref": "#/definitions/Acl",
+      "title": "Project sharing settings",
+      "description": "The project's sharing settings, made to match exactly. None: only the service account has access."
+    }
+  },
+  "required": ["name", "bucket"],
+  "additionalProperties": false
+}
