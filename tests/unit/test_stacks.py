@@ -407,6 +407,7 @@ def test_state_machine_maps_over_the_items_in_batches(pipeline_template):
             "projectId.$": "$.storage.projectId",
             "dataStorageLocationId.$": "$.storage.dataStorageLocationId",
             "patSecretArn.$": "$.patSecretArn",
+            "activityId.$": "$.storage.activityId",
             "sourceId.$": "$.sourceId",
             "contributorId.$": "$.contributorId",
             "sidecarId.$": "$.sidecarId",

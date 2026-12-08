@@ -70,12 +70,14 @@ class SyncPipelineStack(cdk.Stack):
                                 the results bucket, and build the run context (prepare.py)
                 ResolveStorage  the project's ID and its storage location on the bucket, looked
                                 up, never created: tools/setup_synapse_projects.py sets them up
-                                after every deploy. A rejected batch goes on to Finalize
+                                after every deploy; and the run's own new provenance
+                                activity. A rejected batch (no activity) goes on to Finalize
                 SyncFiles       Distributed Map over the files to register (items.json, with
                                 each file's content type and annotations), in batches of
                                 SYNC.files_per_batch → one sync Lambda per batch
-                                (indexer.index_file), which reads no S3 object and adds the
-                                run's attribution annotations
+                                (indexer.index_file), which reads no S3 object, adds the
+                                run's attribution annotations, and links each file it writes
+                                to the activity
                 Finalize        the outcome from the receipt and the Map's results; releases
                                 the lock. FAILED: Fail (also after a caught ResolveStorage or
                                 SyncFiles error)
@@ -238,7 +240,8 @@ class SyncPipelineStack(cdk.Stack):
             ),
         )
 
-        # Same bundle, once per execution: finds the project and its location on the bucket
+        # Same bundle, once per execution: finds the project and its location on the bucket,
+        # and the run's provenance activity
         self.storage_fn = lambda_.Function(
             self,
             "ResolveStorageFunction",
@@ -365,6 +368,7 @@ class SyncPipelineStack(cdk.Stack):
                     "projectId.$": "$.storage.projectId",
                     "dataStorageLocationId.$": "$.storage.dataStorageLocationId",
                     "patSecretArn.$": "$.patSecretArn",
+                    "activityId.$": "$.storage.activityId",
                     # Every file's attribution annotations
                     "sourceId.$": "$.sourceId",
                     "contributorId.$": "$.contributorId",

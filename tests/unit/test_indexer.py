@@ -17,10 +17,10 @@ def _http_error(status):
 
 class FakeSynapse:
     """
-    In-memory Synapse behind fake synapseclient.models classes. Their methods are keyword-only,
-    like the real ones (whose tracing wrapper rejects positional arguments). (patched into indexer below):
+    In-memory Synapse behind fake synapseclient.models classes (patched into indexer below):
     entities by (parent, name), file handles, the project's upload setting and storage locations.
-    It is also the `syn` passed to indexer, for the one REST call (creating S3 file handles).
+    The fakes' methods are keyword-only, like the real ones (whose tracing wrapper rejects
+    positional arguments). FakeSynapse is also the `syn` passed to indexer, for its REST calls.
     Projects and storage locations can only be read: the indexer must never create them.
     """
 
@@ -35,6 +35,9 @@ class FakeSynapse:
         self.folder_stores = []  # (name, create_or_update)
         self.file_stores = 0
         self.annotation_stores = 0
+        self.activities = {}
+        self.links = []  # (entity ID, activity ID): PUT generatedBy
+        self.generated_by = {}  # (entity ID, version) -> activity ID
         self._next = 100
 
     def new_id(self):
@@ -45,12 +48,31 @@ class FakeSynapse:
         return next(e for e in self.entities.values() if e["id"] == entity_id)
 
     async def rest_post_async(self, uri, body=None, endpoint=None):
+        if uri == "/activity":
+            activity = {**json.loads(body), "id": f"act-{len(self.activities) + 1}"}
+            self.activities[activity["id"]] = activity
+            return activity
         assert uri == "/externalFileHandle/s3" and endpoint == self.fileHandleEndpoint
         handle = {**json.loads(body), "id": str(len(self.handles) + 1)}
         # As Synapse does for a handle created without a content type
         handle["contentType"] = handle.get("contentType") or "NOT_SET"
         self.handles[handle["id"]] = handle
         return handle
+
+    async def rest_put_async(self, uri, body=None):
+        path, _, query = uri.partition("?generatedBy=")
+        entity_id = path.removeprefix("/entity/").removesuffix("/generatedBy")
+        assert path == f"/entity/{entity_id}/generatedBy" and query
+        self.links.append((entity_id, query))
+        self.generated_by[(entity_id, self.by_id(entity_id)["versions"])] = query
+
+    async def rest_get_async(self, uri):
+        entity_id = uri.removeprefix("/entity/").removesuffix("/generatedBy")
+        assert uri == f"/entity/{entity_id}/generatedBy"
+        activity_id = self.generated_by.get((entity_id, self.by_id(entity_id)["versions"]))
+        if activity_id is None:
+            raise _http_error(404)
+        return {"id": activity_id}
 
 
 class _World:
@@ -166,8 +188,14 @@ class FakeFile:
         if self.id:
             entity = w.by_id(self.id)
             if entity["handle_id"] != self.data_file_handle_id:
-                assert self.force_version, "a new file handle is a new version"
-                entity.update(handle_id=self.data_file_handle_id, versions=entity["versions"] + 1)
+                # As Synapse does: a new file handle is a new version unless it has the same MD5
+                # and no new version is asked for
+                old, new = (
+                    w.handles[h]["contentMd5"]
+                    for h in (entity["handle_id"], self.data_file_handle_id)
+                )
+                versions = entity["versions"] + (self.force_version or old != new)
+                entity.update(handle_id=self.data_file_handle_id, versions=versions)
             self._store_annotations(w, entity)
             self.version_number = entity["versions"]
             return self
@@ -223,6 +251,7 @@ def _index(
         owned=OWNED,
         project_id="syn1",
         storage_location_id=42,
+        activity_id="act-1",
     )
 
 
@@ -252,6 +281,7 @@ def test_takes_no_s3_client():
         "owned",
         "project_id",
         "storage_location_id",
+        "activity_id",
     ]
     assert not hasattr(indexer, "boto3")
 
@@ -290,11 +320,9 @@ def test_unchanged_file_gets_no_write(syn):
 
 
 @pytest.mark.parametrize(
-    "change",
-    [{"md5": hashlib.md5(b"v2").hexdigest()}, {"size": 6}, {"content_type": "text/plain"}],
-    ids=["md5", "size", "content_type"],
+    "change", [{"md5": hashlib.md5(b"v2").hexdigest()}, {"size": 6}], ids=["md5", "size"]
 )
-def test_new_md5_size_or_content_type_adds_a_version(syn, change):
+def test_new_md5_or_size_adds_a_version(syn, change):
     first = _index(syn)
     entity_id = first["entityId"].split(".")[0]
 
@@ -307,8 +335,29 @@ def test_new_md5_size_or_content_type_adds_a_version(syn, change):
     assert (handle["contentMd5"], handle["contentSize"], handle["contentType"]) == (
         change.get("md5", MD5),
         change.get("size", 5),
-        change.get("content_type", "text/csv"),
+        "text/csv",
     )
+
+
+@pytest.mark.parametrize("annotations", [None, {**ANNOTATIONS, "recordCount": 4}])
+def test_new_content_type_is_a_new_file_handle_without_a_new_version(syn, annotations):
+    first = _index(syn)
+    entity_id = first["entityId"].split(".")[0]
+
+    second = _index(syn, content_type="text/plain", annotations=annotations)
+
+    assert second == {
+        "message": "metadata updated",
+        "fileHandleId": "2",
+        "entityId": first["entityId"],
+        "previousActivityId": "act-1",
+    }
+    entity = syn.by_id(entity_id)
+    assert entity["versions"] == 1
+    assert syn.handles[entity["handle_id"]]["contentType"] == "text/plain"
+    assert entity["annotations"]["recordCount"] == [(annotations or ANNOTATIONS)["recordCount"]]
+    assert syn.links[-1] == (entity_id, "act-1")
+    assert _index(syn, content_type="text/plain", annotations=annotations)["message"] == "unchanged"
 
 
 def test_new_annotations_are_stored_without_a_new_version(syn):
@@ -317,7 +366,7 @@ def test_new_annotations_are_stored_without_a_new_version(syn):
 
     second = _index(syn, annotations={**ANNOTATIONS, "recordCount": 4})
 
-    assert second == {**first, "message": "annotations updated"}
+    assert second == {**first, "message": "annotations updated", "previousActivityId": "act-1"}
     entity = syn.by_id(entity_id)
     assert entity["versions"] == 1
     assert len(syn.handles) == 1
@@ -342,6 +391,56 @@ def test_only_the_pipelines_annotations_are_compared_and_replaced(syn):
         "sourceId": ["src-01"],
     }
     assert entity["versions"] == 1
+
+
+def test_each_file_written_is_linked_to_the_activity_and_no_other(syn):
+    entity_id = _index(syn)["entityId"].split(".")[0]
+    assert syn.links == [(entity_id, "act-1")]  # created
+
+    _index(syn)  # unchanged: no write
+    assert len(syn.links) == 1
+
+    _index(syn, annotations={**ANNOTATIONS, "recordCount": 4})
+    _index(syn, md5=hashlib.md5(b"v2").hexdigest())
+    assert syn.links[1:] == [(entity_id, "act-1"), (entity_id, "act-1")]
+    # Linking makes no version: only the new file handle did
+    assert syn.by_id(entity_id)["versions"] == 2
+
+
+def test_an_update_in_place_names_the_activity_its_version_had(syn):
+    # An in-place update relinks the file's version, so the activity it had may be left with no
+    # file; a new version leaves the old version's link as it is
+    _index(syn, key="b/data.csv")
+    entity_id = syn.entities[(syn.entities[("syn1", "b")]["id"], "data.csv")]["id"]
+    syn.generated_by[(entity_id, 1)] = "act-0"
+
+    updated = _index(syn, key="b/data.csv", annotations={**ANNOTATIONS, "recordCount": 4})
+    assert (updated["message"], updated["previousActivityId"]) == ("annotations updated", "act-0")
+    assert "previousActivityId" not in _index(syn, key="b/data.csv", size=6)
+
+
+def test_create_activity_uses_the_url():
+    world = FakeSynapse()
+    activity_id = indexer.create_activity(
+        world,
+        name="intake src-01 b-01",
+        description="RAPID intake run run-1",
+        url="https://provider-a.s3.amazonaws.com/src-01/b-01/_sidecar.json",
+        url_name="urn:uuid:5f0c6a1e-2b7d-4c39-9a51-0d2e8f4b7c10",
+    )
+    assert world.activities[activity_id] == {
+        "id": activity_id,
+        "name": "intake src-01 b-01",
+        "description": "RAPID intake run run-1",
+        "used": [
+            {
+                "concreteType": "org.sagebionetworks.repo.model.provenance.UsedURL",
+                "name": "urn:uuid:5f0c6a1e-2b7d-4c39-9a51-0d2e8f4b7c10",
+                "url": "https://provider-a.s3.amazonaws.com/src-01/b-01/_sidecar.json",
+                "wasExecuted": False,
+            }
+        ],
+    }
 
 
 def test_concurrent_create_of_the_same_file_conflicts(syn):
