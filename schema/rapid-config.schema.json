@@ -220,6 +220,119 @@
       ],
       "additionalProperties": false
     },
+    "FileAnnotations": {
+      "title": "File annotations",
+      "description": "The Synapse annotations the pipeline sets on each file it registers, the same as the file's row's `annotations` in the receipt. Besides these, each field of the file's class in the pinned sidecar schema that holds a string, number, boolean or list of strings is an annotation of the same name, except `description`, `subjectIds` and the fields the file's Synapse file handle holds (such as `contentSize` and `md5`). Each `additionalProperty` extension `ext:<namespace>:<key>` is the annotation `ext.<namespace>.<key>`, a list when the file gives it more than once. A key with no value is left out. Only the pipeline's keys are compared and replaced (the run context's `annotationKeys`, the run's attribution annotations `sourceId` to `submittedBy` below, and every key that starts with `ext.`): any other annotation on a file, added in Synapse, is kept. A file's Synapse file handle also gets `contentType`, the file's `encodingFormat`.",
+      "type": "object",
+      "properties": {
+        "modality": {
+          "title": "Modality",
+          "description": "The file's class's modality, from `rddc_classes.json` (not a sidecar field).",
+          "type": "string"
+        },
+        "resourceType": {
+          "title": "Resource type",
+          "description": "The sidecar's `resourceType`, for a `FhirNdjsonFile` or `FhirResourceFile`.",
+          "type": "string"
+        },
+        "recordCount": {
+          "title": "Record count",
+          "description": "The sidecar's `recordCount`, when given.",
+          "type": "integer"
+        },
+        "rddcFileId": {
+          "title": "RDDC file",
+          "description": "The file's `@id` in the sidecar.",
+          "type": "string"
+        },
+        "rddcClass": {
+          "title": "RDDC class",
+          "description": "The file's `additionalType`, without `rddc:`.",
+          "type": "string"
+        },
+        "fileSetId": {
+          "title": "File set",
+          "description": "The `@id` of each file set the file is a member of (its `hasPart` lists the file, or its `includes` globs match the file's `contentUrl` and no `excludes` glob does); a list when several.",
+          "type": [
+            "string",
+            "array"
+          ],
+          "items": {
+            "title": "File set",
+            "description": "A file set's `@id`.",
+            "type": "string"
+          }
+        },
+        "conformsTo": {
+          "title": "Conforms to",
+          "description": "The `conformsTo` of each file set the file is a member of (see `fileSetId`); a list when several.",
+          "type": [
+            "string",
+            "array"
+          ],
+          "items": {
+            "title": "Standard",
+            "description": "A file set's `conformsTo`.",
+            "type": "string"
+          }
+        },
+        "directIdentifiersRemoved": {
+          "title": "Direct identifiers removed",
+          "description": "Sensitivity flag: the value the file's class fixes, else the file's own, else the batch's, else the class's default, else `false`.",
+          "type": "boolean"
+        },
+        "synthetic": {
+          "title": "Synthetic",
+          "description": "Sensitivity flag: the value the file's class fixes, else the file's own, else the batch's, else the class's default, else `false`.",
+          "type": "boolean"
+        },
+        "containsDates": {
+          "title": "Contains dates",
+          "description": "Sensitivity flag: the value the file's class fixes, else the file's own, else the batch's, else the class's default, else `true`.",
+          "type": "boolean"
+        },
+        "containsSubStateGeography": {
+          "title": "Contains sub-state geography",
+          "description": "Sensitivity flag: the value the file's class fixes, else the file's own, else the batch's, else the class's default, else `true`.",
+          "type": "boolean"
+        },
+        "containsFreeText": {
+          "title": "Contains free text",
+          "description": "Sensitivity flag: the value the file's class fixes, else the file's own, else the batch's, else the class's default, else `true`.",
+          "type": "boolean"
+        },
+        "containsBiometricIdentifiers": {
+          "title": "Contains biometric identifiers",
+          "description": "Sensitivity flag: the value the file's class fixes, else the file's own, else the batch's, else the class's default, else `true`.",
+          "type": "boolean"
+        },
+        "sourceId": {
+          "title": "Source",
+          "description": "The batch's `sourceId`.",
+          "type": "string"
+        },
+        "batchId": {
+          "title": "Batch",
+          "description": "The batch's `batchId`.",
+          "type": "string"
+        },
+        "contributorId": {
+          "title": "Contributor",
+          "description": "The batch's `contributorId`.",
+          "type": "string"
+        },
+        "sidecarId": {
+          "title": "Sidecar",
+          "description": "The sidecar's `@id`.",
+          "type": "string"
+        },
+        "sidecarVersion": {
+          "title": "Sidecar version",
+          "description": "The sidecar's RDDC version, `0.1.0`.",
+          "type": "string"
+        }
+      }
+    },
     "FileStatus": {
       "title": "File status",
       "description": "A report row's `status`: what its file is after the run.",
@@ -232,7 +345,7 @@
         {
           "const": "REGISTERED",
           "title": "Registered",
-          "description": "The file is in Synapse: `message` is `created`, `new version` or `unchanged`."
+          "description": "The file is in Synapse: `message` is `created`, `new version`, `annotations updated` or `unchanged`."
         },
         {
           "const": "MISSING",
@@ -380,7 +493,7 @@
     },
     "ReportRow": {
       "title": "Report row",
-      "description": "One row of a run's report, in its receipt's `rows`: one per file in the sidecar or in S3, plus the sidecar's own row when the batch is rejected. Its columns are in this order. Open: a row may have more keys.",
+      "description": "One row of a run's report, in its receipt's `rows`: one per file in the sidecar or in S3, plus the sidecar's own row when the batch is rejected. Its columns are in this order, then its file's `annotations` (FileAnnotations). Open: a row may have more keys.",
       "type": "object",
       "properties": {
         "batchId": {
@@ -540,6 +653,22 @@
           "description": "The name of the batch's report and tasks: the sidecar's `batchId`, or, for a rejected sidecar, a name made from its folder (`_root` for the bucket's root).",
           "type": "string"
         },
+        "sidecarId": {
+          "title": "Sidecar",
+          "description": "The sidecar's `@id`, which every file the run indexes is annotated with; null for a rejected batch.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sidecarVersion": {
+          "title": "Sidecar version",
+          "description": "The sidecar's RDDC version, which every file the run indexes is annotated with; null for a rejected batch.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "projectName": {
           "title": "Project",
           "description": "The name of the bucket's Synapse project.",
@@ -576,6 +705,16 @@
               "description": "A Synapse team or user ID.",
               "type": "string"
             }
+          }
+        },
+        "annotationKeys": {
+          "title": "Annotation keys",
+          "description": "The file annotations (FileAnnotations) the run owns, sorted: every one that `receipt.file_metadata` can set from a file's sidecar entry and class. Sync compares and replaces only these, those under `ext.` and the run's own attribution annotations.",
+          "type": "array",
+          "items": {
+            "title": "Annotation key",
+            "description": "An annotation's name.",
+            "type": "string"
           }
         },
         "receiptKey": {
@@ -621,11 +760,14 @@
         "sourceId",
         "contributorId",
         "batchId",
+        "sidecarId",
+        "sidecarVersion",
         "projectName",
         "runAsPrincipalId",
         "patSecretArn",
         "filesAssigneeId",
         "notify",
+        "annotationKeys",
         "receiptKey",
         "itemsKey",
         "mapResultsPrefix",

@@ -9,9 +9,10 @@ Input (the state machine's payload):
                             "service_account_id", "pat_secret_arn"}}}
 Output, the run context:
     {"runId", "executionArn", "bucket", "prefix", "sidecarKey", "sidecarETag",
-     "sidecarVersionId", "sourceId", "contributorId", "batchId", "validationMode",
+     "sidecarVersionId", "sourceId", "contributorId", "batchId", "sidecarId", "sidecarVersion",
      "projectName", "runAsPrincipalId", "patSecretArn", "filesAssigneeId", "notify",
-     "receiptKey", "itemsKey", "mapResultsPrefix", "itemCount", "rejected", "busy"}
+     "annotationKeys", "receiptKey", "itemsKey", "mapResultsPrefix", "itemCount", "rejected",
+     "busy"}
 
 1. Open the sidecar (its key, ETag and version; not yet its content) and take its folder's lock.
    If a running execution holds it, return busy: true and do nothing else.
@@ -19,9 +20,14 @@ Output, the run context:
    receipt.folder_issues), the one-sidecar-per-folder check included. Every issue is
    collected, and any issue rejects the batch: no file is registered.
 3. List the folder's latest object versions and compare them with the sidecar's files: one
-   report row per file.
+   report row per file, with the file's annotations.
 4. Write runs/<runId>/receipt.json (the run context, issues, warnings and rows) and
-   runs/<runId>/items.json (the files to register, empty when rejected) to the results bucket.
+   runs/<runId>/items.json (the files to register, with their contentType and annotations;
+   empty when rejected) to the results bucket.
+
+sidecarId (the sidecar's @id) and sidecarVersion, with sourceId, batchId and contributorId,
+are annotations on every file the run indexes; sidecarId and sidecarVersion are None for a
+rejected batch.
 
 A rejected batch is an outcome, not an error: only an infrastructure error raises, and it leaves
 the lock in place until take_lock() finds that its holder is not running. prefix is the
@@ -90,11 +96,16 @@ def handler(event, _context):
         "sourceId": source["source_id"],
         "contributorId": source["contributor_id"],
         "batchId": None,
+        "sidecarId": None,
+        "sidecarVersion": None,
         "projectName": source["project_name"],
         "runAsPrincipalId": source["service_account_id"],
         "patSecretArn": source["pat_secret_arn"],
         "filesAssigneeId": source.get("files_assignee_id"),
         "notify": source.get("notify", {}),
+        # The annotation keys Sync owns on each file; it also owns every key under
+        # receipt.EXTENSION_PREFIX
+        "annotationKeys": receipt.ANNOTATION_KEYS,
         "receiptKey": f"runs/{run_id}/receipt.json",
         "itemsKey": f"runs/{run_id}/items.json",
         # Where the Distributed Map writes its results, for Finalize
@@ -136,7 +147,7 @@ def handler(event, _context):
     # A rejected sidecar's report is named after its folder, so that it never replaces the
     # report of the batch its batchId names
     batch_id = receipt.batch_name(None if rejected else doc, prefix, bucket)
-    rows, items = receipt.file_rows(files, listing, prefix=prefix, batch_id=batch_id)
+    rows, items = receipt.file_rows(files, listing, prefix=prefix, batch_id=batch_id, doc=doc)
     if rejected:
         items = []
         for row in rows:
@@ -156,6 +167,12 @@ def handler(event, _context):
         )
 
     context.update(batchId=batch_id, itemCount=len(items), rejected=rejected)
+    if not rejected:
+        sidecar_id = doc.get("@id")
+        context.update(
+            sidecarId=sidecar_id if isinstance(sidecar_id, str) else None,
+            sidecarVersion=receipt.SUPPORTED_VERSION,
+        )
     _put_json(context["itemsKey"], items)
     _put_json(
         context["receiptKey"],

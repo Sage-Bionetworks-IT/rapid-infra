@@ -13,6 +13,7 @@ import sync
 SECRET_A, SECRET_B = "arn:secret:1234567", "arn:secret:7654321"
 BROKEN = "arn:secret:broken"
 MD5 = "5d41402abc4b2a76b9719d911017c592"
+ANNOTATIONS = {"modality": "clinical_tabular", "recordCount": 3}
 REGISTERED = {
     "status": "REGISTERED",
     "message": "created",
@@ -72,6 +73,8 @@ def _batch(*paths, secret_arn=SECRET_A):
                 "size": 5,
                 "md5": MD5,
                 "versionId": "v1",
+                "contentType": "text/csv",
+                "annotations": ANNOTATIONS,
             }
             for path in paths
         ],
@@ -82,6 +85,11 @@ def _batch(*paths, secret_arn=SECRET_A):
             "projectId": "syn1",
             "dataStorageLocationId": 42,
             "patSecretArn": secret_arn,
+            "sourceId": "src-01",
+            "contributorId": "org-01",
+            "sidecarId": "urn:uuid:5f0c6a1e-2b7d-4c39-9a51-0d2e8f4b7c10",
+            "sidecarVersion": "0.1.0",
+            "annotationKeys": ["modality", "recordCount"],
         },
     }
 
@@ -128,6 +136,18 @@ def test_indexes_each_file_with_the_batch_input(env):
                 "key": f"src-01/b-01/{path}",
                 "size": 5,
                 "md5": MD5,
+                "content_type": "text/csv",
+                # The file's annotations, then the run's attribution annotations
+                "annotations": {
+                    **ANNOTATIONS,
+                    "sourceId": "src-01",
+                    "batchId": "b-01",
+                    "contributorId": "org-01",
+                    "sidecarId": "urn:uuid:5f0c6a1e-2b7d-4c39-9a51-0d2e8f4b7c10",
+                    "sidecarVersion": "0.1.0",
+                },
+                # The run context's annotationKeys and the attribution
+                "owned": {"modality", "recordCount", *sync._ATTRIBUTION},
                 "project_id": "syn1",
                 "storage_location_id": 42,
             },
@@ -135,6 +155,16 @@ def test_indexes_each_file_with_the_batch_input(env):
         for path in ("data.csv", "sub/more.csv")
     ]
     assert env["resolve"] == []  # resolved once per execution, not per batch
+
+
+def test_attribution_without_a_value_is_left_out(env):
+    batch = _batch("data.csv")
+    batch["BatchInput"]["sidecarId"] = None
+    del batch["Items"][0]["contentType"]
+    sync.handler(batch, None)
+    ((_, kwargs),) = env["index"]
+    assert "sidecarId" not in kwargs["annotations"]
+    assert kwargs["content_type"] is None
 
 
 def test_a_files_error_does_not_lose_the_others(env, caplog):

@@ -31,7 +31,8 @@ provider (contribute.py, STS credentials from <project>/sts)
                           → sync Lambda per batch, for each file: Synapse folders for the key's
                             path, then an external S3 file handle + File entity, at
                             <project>/<folder>/... (the same path as in S3), with the
-                            sidecar's MD5 and the listed size (no object is read)
+                            sidecar's MD5, the listed size, the sidecar's content type and
+                            the file's annotations (no object is read)
         Finalize        each file's result and the run's outcome; releases the lock
     → receipts and per-file results in the results bucket; a failed execution emails ALARM_EMAIL
 ```
@@ -259,10 +260,11 @@ write it after every file in the folder is uploaded.
   the sidecar's `md5` and the size S3 lists. No data file is read: the sync Lambda has no
   permission on the provider buckets, and the MD5 is never verified.
 - Re-uploading the sidecar re-runs the batch against live Synapse: a file whose Synapse file has
-  the same MD5 and size is left alone (`unchanged`, no write), a file with another MD5 or size
-  becomes a new version of its Synapse entity (`new version`), and a new one is `created`. So a
-  run that failed partway keeps what it registered, and the same sidecar uploaded again
-  finishes it.
+  the same MD5, size, content type and annotations is left alone (`unchanged`, no write), a file
+  with another MD5, size or content type becomes a new version of its Synapse entity
+  (`new version`), one with other annotations gets them without a new version
+  (`annotations updated`), and a new one is `created`. So a run that failed partway keeps what
+  it registered, and the same sidecar uploaded again finishes it.
 - Deleting from S3 does **not** delete from Synapse.
 
 ### Checks
@@ -297,11 +299,39 @@ under the folder) gets a row. Only a file without a finding is listed for regist
 | `CHECKSUM_MISSING` | The file has no `md5`, or one that is not 32 lowercase hex digits (MD5s are never verified) |
 | `UNEXPECTED` | The file is in S3, not in the sidecar (or is another sidecar) |
 
-Each listed file's row gets its result from the Map: `REGISTERED` (`created`, `new version` or
-`unchanged`), or `ERROR` with the reason; a file the Map did not process is `ERROR`
+Each listed file's row gets its result from the Map: `REGISTERED` (`created`, `new version`,
+`annotations updated` or `unchanged`), or `ERROR` with the reason; a file the Map did not process is `ERROR`
 `not processed`. Finalize then gives each run an outcome: `SUCCEEDED`,
 `SUCCEEDED_WITH_FINDINGS` (a rejection or any finding; the execution succeeds) or `FAILED` (a
 step or a file failed; the execution fails).
+
+### Synapse metadata
+
+Each registered file's Synapse file handle gets `contentType` = the file's `encodingFormat`,
+`contentMd5` = `md5` and `contentSize` = the size S3 lists. The file gets the following
+annotations, the same as its row's annotations in the receipt; a key with no value is left out.
+
+| Annotation | From | Files |
+|---|---|---|
+| `modality` | the file's class (`rddc_classes.json`; not a sidecar field) | all |
+| `rddcFileId` | the file's `@id` | all |
+| `rddcClass` | `additionalType` without `rddc:` | all |
+| `fileSetId` | the `@id` of each file set the file is a member of: its `hasPart` lists the file, or its `includes` globs match the file's `contentUrl` and no `excludes` glob does; a list when several | file set members |
+| `conformsTo` | the `conformsTo` of each file set the file is a member of (see `fileSetId`) | file set members |
+| each field of the file's class that holds a string, number, boolean or list of strings, under its own name: `recordCount`, `resourceType`, `measurementTechnique`, `referenceGenome`, ... | the file's field, as the pinned schema defines it, including any field that a newly copied schema version adds | when given |
+| `ext.<namespace>.<key>` | each `additionalProperty` extension `ext:<namespace>:<key>`; a list when the file gives it more than once | when given |
+| `directIdentifiersRemoved`, `synthetic`, `containsDates`, `containsSubStateGeography`, `containsFreeText`, `containsBiometricIdentifiers` | sensitivity: what the class fixes, else the file's, else the batch's, else the class default, else `true` for `contains*` and `false` for the other two (the values that claim less) | all |
+| `sourceId`, `batchId`, `contributorId` | the batch's | all |
+| `sidecarId` | the sidecar's `@id` | all |
+| `sidecarVersion` | the sidecar version (`0.1.0`) | all |
+
+The pipeline does not copy a file's `subjectIds`, `description`, objects (`wasDerivedFrom`,
+`identifier`, ...) or file handle fields (`contentUrl`, `md5`, `sha256`, ...), or the sidecar's
+own fields (`contributorContact`, `subjects`, ...). Only the pipeline's keys are compared and
+replaced: the run context's `annotationKeys`, the run-level keys (`sourceId` to `submittedBy`)
+and every key under `ext.`. An annotation added to a file in Synapse is kept. A new sensitivity
+flag needs its default, the value that claims less, in `receipt._UNKNOWN_SENSITIVITY`; a unit
+test fails until the flag has one.
 
 ### One sync per batch
 
