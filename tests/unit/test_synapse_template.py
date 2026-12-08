@@ -28,30 +28,27 @@ def test_empty_template_has_no_projects(tmp_path):
 @pytest.mark.parametrize(
     "projects, message",
     [
-        ("RAPID A", "projects must be a list"),
-        (["RAPID A"], r"projects\[0\] must be a mapping"),
-        ([{"bucket": A}], r"projects\[0\].name"),
-        ([{"name": "  ", "bucket": A}], r"projects\[0\].name"),
-        ([{"name": "a/b", "bucket": A}], r"projects\[0\].name"),
-        ([{"name": "RAPID A"}], r"projects\[0\].bucket"),
-        ([{"name": "RAPID A", "bucket": "Not A Bucket"}], r"projects\[0\].bucket"),
+        ("RAPID A", r"projects: 'RAPID A' is not of type 'array'"),
+        (["RAPID A"], r"projects\[0\]: 'RAPID A' is not of type 'object'"),
+        ([{"bucket": A}], r"projects\[0\]: 'name' is a required property"),
+        ([{"name": "  ", "bucket": A}], r"projects\[0\].name: "),
+        ([{"name": "a/b", "bucket": A}], r"projects\[0\].name: "),
+        ([{"name": "RAPID A"}], r"projects\[0\]: 'bucket' is a required property"),
+        ([{"name": "RAPID A", "bucket": "Not A Bucket"}], r"projects\[0\].bucket: "),
         # A bucket_name, not a reference to its stack
-        ([{"name": "RAPID A", "bucket": "rapid-test-a"}], r"projects\[0\].bucket"),
-        ([{"name": "RAPID A", "bucket": A, "sts_folder": "a/b"}], r"projects\[0\].sts_folder"),
-        ([{"name": "RAPID A", "bucket": A, "sts_folder": "  "}], r"projects\[0\].sts_folder"),
+        ([{"name": "RAPID A", "bucket": "rapid-test-a"}], r"projects\[0\].bucket: "),
+        ([{"name": "RAPID A", "bucket": A, "sts_folder": "a/b"}], r"projects\[0\].sts_folder: "),
+        ([{"name": "RAPID A", "bucket": A, "sts_folder": "  "}], r"projects\[0\].sts_folder: "),
         # A reference, but to another output
-        (
-            [{"name": "RAPID A", "bucket": "$ref.BucketArn.rapid-test-a"}],
-            r"projects\[0\].bucket .* must be \$ref.BucketName",
-        ),
+        ([{"name": "RAPID A", "bucket": "$ref.BucketArn.rapid-test-a"}], r"projects\[0\].bucket: "),
         (
             [{"name": "RAPID A", "bucket": "$ref.BucketName.Not_A_Bucket"}],
-            r"projects\[0\].bucket: .* must be \$ref.<Output>.<BUCKETS bucket_name>",
+            r"projects\[0\].bucket: ",
         ),
-        # Malformed references are rejected wherever they are
+        # A misspelled or unknown key
         (
             [{"name": "RAPID A", "bucket": A, "notes": ["$ref.BucketArn"]}],
-            r"projects\[0\].notes\[0\]: '\$ref.BucketArn' must be",
+            r"projects\[0\]: Additional properties are not allowed \('notes' was unexpected\)",
         ),
         (
             [
@@ -74,43 +71,47 @@ def test_invalid_template_rejected(projects, message):
         validate_template({"projects": projects})
 
 
-def _acl(*entries):
-    return [{"name": "RAPID A", "bucket": A, "acl": list(entries)}]
+def _acl(acl):
+    return [{"name": "RAPID A", "bucket": A, "project_acl": acl}]
 
 
 def test_acl_accepted():
     validate_template(
-        {
-            "projects": _acl(
-                {"principal_id": 3629180, "permission": "edit"},
-                {"principal_id": "1", "permission": "admin"},
-            )
-        }
+        {"projects": _acl({"edit": {"team_ids": [3629180]}, "admin": {"user_ids": [1]}})}
     )
 
 
 @pytest.mark.parametrize(
-    "projects, message",
+    "acl, message",
     [
-        ([{"name": "RAPID A", "bucket": A, "acl": {}}], r"acl must be a list"),
-        (_acl(3629180), r"acl\[0\] must be a mapping"),
-        (_acl({"principal_id": "team-a", "permission": "edit"}), r"acl\[0\].principal_id"),
-        (_acl({"permission": "edit"}), r"acl\[0\].principal_id"),
-        (_acl({"principal_id": True, "permission": "edit"}), r"acl\[0\].principal_id"),
-        (_acl({"principal_id": 1, "permission": "write"}), r"acl\[0\].permission 'write'"),
-        (_acl({"principal_id": 1}), r"acl\[0\].permission"),
+        ([], r"project_acl: \[\] is not of type 'object'"),
         (
-            _acl(
-                {"principal_id": 1, "permission": "edit"},
-                {"principal_id": "1", "permission": "view"},
-            ),
-            r"acl\[1\].principal_id '1' is listed twice",
+            {"write": {"user_ids": [1]}},
+            r"project_acl: Additional properties .* \('write' was unexpected",
+        ),
+        ({"edit": {"principal_ids": [1]}}, r"project_acl.edit: Additional properties"),
+        (
+            {"edit": {"team_ids": ["3629180"]}},
+            r"project_acl.edit.team_ids\[0\]: '3629180' is not of type",
+        ),
+        ({"edit": {"user_ids": [True]}}, r"project_acl.edit.user_ids\[0\]: True is not of type"),
+        (
+            {"edit": {"user_ids": [1, 1]}},
+            r"project_acl.edit.user_ids: \[1, 1\] has non-unique elements",
+        ),
+        (
+            {"edit": {"user_ids": [1]}, "view": {"user_ids": [1]}},
+            r"project_acl.view: 1 is also under project_acl.edit: a principal gets one level",
+        ),
+        (
+            {"edit": {"team_ids": [1]}, "view": {"user_ids": [1]}},
+            r"project_acl.view: 1 is a user here and a team in project_acl.edit",
         ),
     ],
 )
-def test_invalid_acl_rejected(projects, message):
-    with pytest.raises(ValueError, match=message):
-        validate_template({"projects": projects})
+def test_invalid_acl_rejected(acl, message):
+    with pytest.raises(ValueError, match=r"projects\[0\]\." + message):
+        validate_template({"projects": _acl(acl)})
 
 
 @pytest.mark.parametrize(
@@ -139,7 +140,7 @@ def test_malformed_ref_rejected(value):
 
 
 def test_find_refs():
-    value = {"bucket": A, "acl": [{"principal_id": 1}], "notes": ["x", B]}
+    value = {"bucket": A, "project_acl": {"view": {"user_ids": [1]}}, "notes": ["x", B]}
     assert dict(find_refs(value, "p")) == {
         "p.bucket": Ref("BucketName", "rapid-test-a"),
         "p.notes[1]": Ref("BucketName", "rapid-test-b"),

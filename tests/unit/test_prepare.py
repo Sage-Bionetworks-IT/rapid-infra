@@ -20,14 +20,34 @@ class FakeS3:
         return {"Body": io.BytesIO(self.objects[(Bucket, Key)])}
 
 
+SECRET_A = "arn:aws:secretsmanager:us-east-1:111111111111:secret:pipeline/synapse-pat/1234567"
+SOURCES = {
+    "provider-a": {
+        "project_name": "RAPID A",
+        "service_account_id": "1234567",
+        "pat_secret_arn": SECRET_A,
+    },
+    "provider-b": {
+        "project_name": "RAPID B",
+        "service_account_id": "7654321",
+        "pat_secret_arn": SECRET_A.replace("1234567", "7654321"),
+    },
+}
+
+
 @pytest.fixture(autouse=True)
 def env(monkeypatch):
     monkeypatch.setenv("SIDECAR_FILENAME", "sidecar.json")
-    monkeypatch.setenv("BUCKET_PROJECTS", json.dumps({"provider-a": "RAPID A"}))
 
 
 def _event(key, bucket="provider-a"):
-    return {"bucket": {"name": bucket}, "object": {"key": key}}
+    # The state machine's payload
+    return {
+        "detail": {"bucket": {"name": bucket}, "object": {"key": key}},
+        "runId": "run-1",
+        "executionArn": "arn:aws:states:us-east-1:111111111111:execution:sync:run-1",
+        "sources": SOURCES,
+    }
 
 
 def test_valid_sidecar(monkeypatch):
@@ -37,7 +57,15 @@ def test_valid_sidecar(monkeypatch):
         "prefix": "batch1/",
         "sidecar_key": "batch1/sidecar.json",
         "project_name": "RAPID A",
+        "pat_secret_arn": SECRET_A,
     }
+
+
+def test_settings_are_the_events_buckets(monkeypatch):
+    monkeypatch.setattr(prepare, "s3", FakeS3({("provider-b", "b/sidecar.json"): b"{}"}))
+    result = prepare.handler(_event("b/sidecar.json", bucket="provider-b"), None)
+    assert result["project_name"] == "RAPID B"
+    assert result["pat_secret_arn"] == SOURCES["provider-b"]["pat_secret_arn"]
 
 
 def test_project_comes_from_config_not_sidecar(monkeypatch):

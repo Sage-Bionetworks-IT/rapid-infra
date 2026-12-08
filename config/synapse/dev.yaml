@@ -1,21 +1,11 @@
 # Synapse resources of the dev environment, set up after every deploy by
-# tools/setup_synapse_projects.py. $ref.<Output>.<bucket_name> is a CloudFormation output of the
-# stack of that BUCKETS bucket_name in config/aws/dev.yaml, read from the deploy's CDK outputs.
+# tools/setup_synapse_projects.py. config/synapse/example.yaml explains every key
 projects:
-  # The provider's project, with the bucket as its only upload destination. Project names are
-  # global in Synapse; renaming one here makes a new project, so rename it in Synapse first
   - name: RAPID dev provider example
     bucket: $ref.BucketName.rapid-dev-provider-example
-    # Optional, default "sts". The empty folder in the project that gives contributors
-    # read-write STS credentials for the bucket (files are indexed at the project root)
     sts_folder: sts
-    # The project's sharing settings: Synapse teams or users, each with a permission level of
-    # view, download, edit, edit_delete or admin. The setup makes Synapse match this list:
-    # anyone not in it (shared by hand, public access) is removed, except the service account.
-    # Optional; none means only the service account has access
-    acl:
-      - principal_id: 3629180  # ARPA-H RAPID FDNA mock data admins
-        permission: edit
-      - principal_id: 3453016  # DPE (Sage Bionetworks Data Processing & Engineering)
-        # edit_delete: Synapse only issues read-write STS credentials with DELETE access
-        permission: edit_delete
+    project_acl:
+      edit:
+        team_ids: [3629180]  # ARPA-H RAPID FDNA mock data admins
+      edit_delete:
+        team_ids: [3453016]  # DPE (Sage Bionetworks Data Processing & Engineering)

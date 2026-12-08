@@ -5,16 +5,10 @@ CloudFormation outputs of a bucket's stack as $ref.<Output>.<bucket_name>, with 
 BUCKETS bucket_name; tools/setup_synapse_projects.py resolves them from the CDK outputs, the way
 a Terraform resource takes another's output.
 
-    projects:
-      - name: RAPID dev provider a   # the Synapse project (names are global in Synapse)
-        bucket: $ref.BucketName.rapid-dev-provider-a  # a BUCKETS[].bucket_name's stack
-        sts_folder: sts              # optional: the project's STS shim folder (default "sts")
-        acl:                         # optional: the project's sharing settings, exactly
-          - principal_id: 3629180    # a Synapse team or user ID
-            permission: edit         # a PERMISSIONS level
-
-No CDK imports: the setup script loads this without the CDK app. The CDK app reads only the
-project names (project_names), for the pipeline.
+The template follows the SynapseTemplate schema (schema/src/, schema/README.md);
+config/synapse/example.yaml is an annotated example. No CDK imports: the setup
+script loads this without the CDK app. The CDK app reads only the project names
+(project_names), for the pipeline.
 """
 
 import re
@@ -23,12 +17,8 @@ from typing import Any, Dict, Iterator, NamedTuple, Optional, Tuple
 
 import yaml
 
+from src import config_schema
 from src.utils import _BUCKET_NAME
-
-# Synapse entity names: letters, numbers, spaces, underscores, hyphens, periods, plus signs,
-# apostrophes and parentheses
-_SYNAPSE_NAME = re.compile(r"^[A-Za-z0-9 _.+'()-]{1,256}$")
-_SYNAPSE_PRINCIPAL = re.compile(r"^\d+$")
 
 # $ref.<Output>.<bucket_name>: the output (a CloudFormation output's logical ID) of the stack of
 # the BUCKETS entry with that bucket_name (which has no dots)
@@ -59,7 +49,7 @@ class Ref(NamedTuple):
 
 
 def parse_ref(value: Any) -> Optional[Ref]:
-    """The reference a value is, or None if it is not one ($ref...)."""
+    """The Ref a value names, or None if the value is not a $ref... string."""
     if not isinstance(value, str) or not value.startswith("$ref"):
         return None
     match = _REF.match(value)
@@ -100,52 +90,59 @@ def load_template(path) -> Dict[str, Any]:
 
 
 def validate_template(template: Dict[str, Any]) -> None:
-    projects = template.get("projects")
-    if not isinstance(projects, list):
-        raise ValueError("projects must be a list")
+    """
+    The template must follow the SynapseTemplate schema (schema/src/). Then what the schema
+    cannot check: no two projects have the same name or bucket, and each project's principals
+    (principals()) are each under one level of an acl, and a team everywhere or a user everywhere.
+    """
+    config_schema.check("SynapseTemplate", template)
     seen = {"name": set(), "bucket": set()}
-    for i, project in enumerate(projects):
+    for i, project in enumerate(template["projects"]):
         where = f"projects[{i}]"
-        if not isinstance(project, dict):
-            raise ValueError(f"{where} must be a mapping")
-        refs = dict(find_refs(project, where))
-        name, bucket = project.get("name"), project.get("bucket")
-        if not isinstance(name, str) or not name.strip() or not _SYNAPSE_NAME.match(name):
-            raise ValueError(f"{where}.name '{name}' must match {_SYNAPSE_NAME.pattern}")
-        bucket_ref = refs.get(f"{where}.bucket")
-        if not bucket_ref or bucket_ref.output != "BucketName":
-            raise ValueError(
-                f"{where}.bucket '{bucket}' must be $ref.BucketName.<BUCKETS bucket_name>"
-            )
-        folder = project.get("sts_folder", DEFAULT_STS_FOLDER)
-        if not isinstance(folder, str) or not folder.strip() or not _SYNAPSE_NAME.match(folder):
-            raise ValueError(f"{where}.sts_folder must be a folder name, got '{folder}'")
-        for field, value in (("name", name), ("bucket", bucket_ref.bucket)):
+        for field, value in (
+            ("name", project["name"]),
+            ("bucket", parse_ref(project["bucket"]).bucket),
+        ):
             if value in seen[field]:
                 # One project per bucket: each provider's data indexes into its own project
                 raise ValueError(f"{where}.{field} '{value}' is used by another project")
             seen[field].add(value)
-        _validate_acl(where, project.get("acl", []))
+        _validate_principals(where, project)
 
 
-def _validate_acl(where: str, acl: Any) -> None:
-    if not isinstance(acl, list):
-        raise ValueError(f"{where}.acl must be a list")
-    principals = set()
-    for j, entry in enumerate(acl):
-        at = f"{where}.acl[{j}]"
-        if not isinstance(entry, dict):
-            raise ValueError(f"{at} must be a mapping")
-        principal, permission = entry.get("principal_id"), entry.get("permission")
-        if isinstance(principal, bool) or not _SYNAPSE_PRINCIPAL.match(str(principal)):
-            raise ValueError(f"{at}.principal_id '{principal}' must be a Synapse team or user ID")
-        if permission not in PERMISSIONS:
+# A project's sharing settings: each maps PERMISSIONS levels to Principals
+ACL_FIELDS = ("project_acl",)
+
+
+def principals(project: Dict[str, Any]) -> Iterator[Tuple[str, str, int]]:
+    """
+    (where, kind, ID) of each principal in a project: where as project_acl.edit, kind team or
+    user.
+    """
+    for field in ACL_FIELDS:
+        for name, value in (project.get(field) or {}).items():
+            for kind in ("team", "user"):
+                for principal in value.get(f"{kind}_ids", []):
+                    yield f"{field}.{name}", kind, principal
+
+
+def _validate_principals(where: str, project: Dict[str, Any]) -> None:
+    kinds, levels = {}, {}
+    for at, kind, principal in principals(project):
+        if principal in kinds and kinds[principal][0] != kind:
             raise ValueError(
-                f"{at}.permission '{permission}' must be one of {', '.join(PERMISSIONS)}"
+                f"{where}.{at}: {principal} is a {kind} here and a {kinds[principal][0]} in "
+                f"{kinds[principal][1]}: a Synapse ID is a team or a user, never both"
             )
-        if str(principal) in principals:
-            raise ValueError(f"{at}.principal_id '{principal}' is listed twice")
-        principals.add(str(principal))
+        kinds[principal] = (kind, at)
+        field, _, level = at.partition(".")
+        if field in ACL_FIELDS:
+            if (field, principal) in levels:
+                raise ValueError(
+                    f"{where}.{at}: {principal} is also under {field}.{levels[field, principal]}: "
+                    "a principal gets one level"
+                )
+            levels[field, principal] = level
 
 
 def project_names(template: Dict[str, Any], buckets: list) -> Dict[str, str]:

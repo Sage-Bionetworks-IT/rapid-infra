@@ -1,0 +1,39 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Sync",
+  "description": "`SYNC`: how the pipeline syncs a folder once its sidecar lands.",
+  "type": "object",
+  "properties": {
+    "sidecar_filename": {
+      "title": "Sidecar file name",
+      "description": "The completion sentinel: uploading `<folder>/<sidecar_filename>` syncs everything under `<folder>/`.",
+      "type": "string",
+      "pattern": "^[^/]+$",
+      "default": "sidecar.json"
+    },
+    "max_concurrency": {
+      "title": "Concurrent sync Lambdas",
+      "description": "Per-file sync Lambdas running at once for one sidecar: the Distributed Map's `MaxConcurrency`. The Synapse API's rate is the limit.",
+      "type": "integer",
+      "minimum": 1,
+      "default": 10
+    },
+    "tolerated_failure_percentage": {
+      "title": "Tolerated failure percentage",
+      "description": "The percentage of a folder's files allowed to fail before the execution fails. 0: any failure fails it.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100,
+      "default": 0
+    },
+    "results_retention_days": {
+      "title": "Results retention",
+      "description": "Days the per-run result files are kept in the results bucket.",
+      "type": "integer",
+      "minimum": 1,
+      "default": 90
+    }
+  },
+  "required": ["sidecar_filename"],
+  "additionalProperties": false
+}
