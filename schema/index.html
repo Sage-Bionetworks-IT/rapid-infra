@@ -516,7 +516,7 @@ edit_delete:
 <table>
 <tr><th>Value</th><th>Description</th></tr>
 <tr id="FileStatus.null"><td><code>null</code></td><td><b>Qualifies.</b> In the receipt only: the file has no finding, so it is listed for registering.</td></tr>
-<tr id="FileStatus.REGISTERED"><td><code>REGISTERED</code></td><td><b>Registered.</b> The file is in Synapse: <code>message</code> is <code>created</code>, <code>new version</code>, <code>annotations updated</code> or <code>unchanged</code>.</td></tr>
+<tr id="FileStatus.REGISTERED"><td><code>REGISTERED</code></td><td><b>Registered.</b> The file is in Synapse: <code>message</code> is <code>created</code>, <code>new version</code>, <code>metadata updated</code>, <code>annotations updated</code> or <code>unchanged</code>.</td></tr>
 <tr id="FileStatus.MISSING"><td><code>MISSING</code></td><td><b>Missing.</b> The file is in the sidecar, not in S3. Not registered.</td></tr>
 <tr id="FileStatus.SIZE_MISMATCH"><td><code>SIZE_MISMATCH</code></td><td><b>Size mismatch.</b> The file has an S3 size other than its <code>contentSize</code>, or a <code>contentSize</code> that is not <code>&lt;n&gt; B</code>. Not registered.</td></tr>
 <tr id="FileStatus.CHECKSUM_MISSING"><td><code>CHECKSUM_MISSING</code></td><td><b>Checksum missing.</b> The file has no <code>md5</code>, or one that is not 32 lowercase hex digits. Not registered.</td></tr>

@@ -2,38 +2,42 @@
 The sync execution's Synapse steps: two handlers in the sync bundle, which also holds finalize.py.
 
 resolve_storage  once per execution, before the Map:
-    Input:  the run context (prepare.py): {"bucket", "projectName", "patSecretArn", ...}
-    Output: {"projectId", "dataStorageLocationId"}
+    Input:  the run context (prepare.py): {"bucket", "prefix", "sidecarKey",
+            "projectName", "patSecretArn", "rejected", ...}
+    Output: {"projectId", "dataStorageLocationId", "activityId"}
     The bucket's project and its storage location on the bucket (indexer.resolve_storage),
     looked up once rather than per file. Never created here: tools/setup_synapse_projects.py
     sets them up after every deploy; missing, it raises IndexingError (not retried).
+    activityId is the run's own new provenance activity, which used the sidecar's https
+    URL; None for a rejected batch.
 
 handler          one batch of the Distributed Map (SYNC.files_per_batch files of items.json):
     Input:  {"Items": [{"relativePath", "key", "size", "md5", "contentType"?, "annotations",
                         ...}],
              "BatchInput": {"bucket", "prefix", "projectId", "dataStorageLocationId",
-                            "patSecretArn", "sourceId", "batchId", "contributorId",
-                            "sidecarId", "sidecarVersion", "annotationKeys"}}
+                            "patSecretArn", "activityId", "sourceId", "batchId",
+                            "contributorId", "sidecarId", "sidecarVersion", "annotationKeys"}}
     Output: {"results": [{"relativePath", "status": "REGISTERED" | "ERROR", "message",
                           "fileHandleId", "entityId"}]}, in the order of Items
     Each file is indexed on its own (indexer.index_file), with the MD5, size, content type and
     annotations in its item, and the batch's attribution annotations: no S3 object is
     read. Only the annotations the run owns are compared and replaced: annotationKeys, the
-    attribution annotations and the extensions' (indexer.py). A file's error is its ERROR
-    result, and the other files go on. A failed login, or a Lambda timeout, fails the batch:
-    Step Functions retries it (indexing is idempotent), then counts it against the map's
-    tolerated failure percentage.
+    attribution annotations and the extensions' (indexer.py). Each file it writes is linked to
+    the activity. A file's error is its ERROR result, and the other files go on. A failed
+    login, or a Lambda timeout, fails the batch: Step Functions retries it (indexing is
+    idempotent), then counts it against the map's tolerated failure percentage.
 
 Both log in as the bucket's service account, with the PAT in the secret patSecretArn.
 """
 
 import json
 import logging
+from urllib.parse import quote
 
 import boto3
 import synapseclient
 
-from indexer import folder_ids, index_file
+from indexer import create_activity, folder_ids, index_file
 from indexer import resolve_storage as resolve_synapse_storage
 
 logger = logging.getLogger()
@@ -59,19 +63,34 @@ def resolve_storage(event, _context):
     bucket, project_name = event["bucket"], event["projectName"]
     secret_arn = event["patSecretArn"]
     try:
-        project_id, location_id = resolve_synapse_storage(
-            _synapse(secret_arn), project_name, bucket
-        )
+        syn = _synapse(secret_arn)
+        project_id, location_id = resolve_synapse_storage(syn, project_name, bucket)
+        activity_id = None if event["rejected"] else _activity(syn, event)
     except Exception:
         _clients.pop(secret_arn, None)
         raise
-    result = {"projectId": project_id, "dataStorageLocationId": location_id}
+    result = {
+        "projectId": project_id,
+        "dataStorageLocationId": location_id,
+        "activityId": activity_id,
+    }
     logger.info(
         json.dumps(
             {"event": "storage_location", "bucket": bucket, "project_name": project_name, **result}
         )
     )
     return result
+
+
+def _activity(syn, run: dict) -> str:
+    return create_activity(
+        syn,
+        name=f"intake {run['sourceId']} {run['batchId']}",
+        description=f"RAPID intake run {run['runId']}",
+        # Synapse rejects an s3:// URL as malformed
+        url=f"https://{run['bucket']}.s3.amazonaws.com/{quote(run['sidecarKey'], safe='/')}",
+        url_name=run["sidecarId"],
+    )
 
 
 def handler(event, _context):
@@ -100,6 +119,7 @@ def _sync(batch: dict, item: dict) -> dict:
                 owned={*batch["annotationKeys"], *_ATTRIBUTION},
                 project_id=batch["projectId"],
                 storage_location_id=batch["dataStorageLocationId"],
+                activity_id=batch["activityId"],
             ),
         }
     except Exception as e:

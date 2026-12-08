@@ -387,7 +387,7 @@
         {
           "const": "REGISTERED",
           "title": "Registered",
-          "description": "The file is in Synapse: `message` is `created`, `new version`, `annotations updated` or `unchanged`."
+          "description": "The file is in Synapse: `message` is `created`, `new version`, `metadata updated`, `annotations updated` or `unchanged`."
         },
         {
           "const": "MISSING",

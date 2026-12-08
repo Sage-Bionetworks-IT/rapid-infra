@@ -25,7 +25,7 @@ REGISTERED = {
 @pytest.fixture(autouse=True)
 def env(monkeypatch):
     sync._clients.clear()
-    calls = {"login": [], "resolve": [], "index": []}
+    calls = {"login": [], "resolve": [], "index": [], "activities": []}
 
     class FakeSecrets:
         def get_secret_value(self, SecretId):
@@ -49,6 +49,10 @@ def env(monkeypatch):
             raise RuntimeError("Synapse 503")
         return "syn1", 42
 
+    def fake_create_activity(syn, **kwargs):
+        calls["activities"].append((syn.pat, kwargs))
+        return f"act-{len(calls['activities'])}"
+
     def fake_index(syn, **kwargs):
         calls["index"].append((syn.pat, kwargs))
         if kwargs["key"].endswith("boom.csv"):
@@ -59,6 +63,7 @@ def env(monkeypatch):
     monkeypatch.setattr(sync.synapseclient, "Synapse", FakeSynapse)
     monkeypatch.setattr(sync, "resolve_synapse_storage", fake_resolve)
     monkeypatch.setattr(sync, "index_file", fake_index)
+    monkeypatch.setattr(sync, "create_activity", fake_create_activity)
     yield calls
     sync._clients.clear()
 
@@ -85,6 +90,7 @@ def _batch(*paths, secret_arn=SECRET_A):
             "projectId": "syn1",
             "dataStorageLocationId": 42,
             "patSecretArn": secret_arn,
+            "activityId": "act-1",
             "sourceId": "src-01",
             "contributorId": "org-01",
             "sidecarId": "urn:uuid:5f0c6a1e-2b7d-4c39-9a51-0d2e8f4b7c10",
@@ -94,30 +100,67 @@ def _batch(*paths, secret_arn=SECRET_A):
     }
 
 
-def test_resolve_storage(env):
-    # Part of Prepare's run context
-    prepared = {
+SIDECAR_ID = "urn:uuid:5f0c6a1e-2b7d-4c39-9a51-0d2e8f4b7c10"
+
+
+def _prepared(**changes):
+    """Part of Prepare's run context."""
+    return {
+        "runId": "run-2",
         "bucket": "provider-a",
-        "prefix": "b/",
-        "sidecarKey": "b/b_sidecar.json",
+        "prefix": "src-01/b-01/",
+        "sidecarKey": "src-01/b-01/my batch_sidecar.json",
+        "sourceId": "src-01",
+        "batchId": "b-01",
+        "sidecarId": SIDECAR_ID,
         "projectName": "RAPID A",
         "patSecretArn": SECRET_A,
+        "rejected": False,
+        **changes,
     }
-    assert sync.resolve_storage(prepared, None) == {
+
+
+def test_resolve_storage_creates_the_runs_activity(env):
+    assert sync.resolve_storage(_prepared(), None) == {
         "projectId": "syn1",
         "dataStorageLocationId": 42,
+        "activityId": "act-1",
     }
     assert env["resolve"] == [(f"pat-{SECRET_A}", "RAPID A", "provider-a")]
+    assert env["activities"] == [
+        (
+            f"pat-{SECRET_A}",
+            {
+                "name": "intake src-01 b-01",
+                "description": "RAPID intake run run-2",
+                # https, with the key URL-quoted but its slashes kept; no MD5 or version
+                "url": "https://provider-a.s3.amazonaws.com/src-01/b-01/my%20batch_sidecar.json",
+                "url_name": SIDECAR_ID,
+            },
+        )
+    ]
+
+
+def test_resolve_storage_makes_a_new_activity_for_every_run(env):
+    # The same sidecar again, e.g. after a failed run, gets its own activity too
+    first = sync.resolve_storage(_prepared(), None)["activityId"]
+    again = sync.resolve_storage(_prepared(runId="run-3"), None)["activityId"]
+    assert (first, again) == ("act-1", "act-2")
+    assert [kwargs["description"] for _, kwargs in env["activities"]] == [
+        "RAPID intake run run-2",
+        "RAPID intake run run-3",
+    ]
+
+
+def test_resolve_storage_makes_no_activity_for_a_rejected_batch(env):
+    assert sync.resolve_storage(_prepared(rejected=True), None)["activityId"] is None
+    assert env["activities"] == []
 
 
 def test_resolve_storage_error_resets_login(env):
     with pytest.raises(RuntimeError):
-        sync.resolve_storage(
-            {"bucket": "broken", "projectName": "RAPID A", "patSecretArn": SECRET_A}, None
-        )
-    sync.resolve_storage(
-        {"bucket": "provider-a", "projectName": "RAPID A", "patSecretArn": SECRET_A}, None
-    )
+        sync.resolve_storage(_prepared(bucket="broken"), None)
+    sync.resolve_storage(_prepared(), None)
     assert len(env["login"]) == 2
 
 
@@ -150,6 +193,7 @@ def test_indexes_each_file_with_the_batch_input(env):
                 "owned": {"modality", "recordCount", *sync._ATTRIBUTION},
                 "project_id": "syn1",
                 "storage_location_id": 42,
+                "activity_id": "act-1",
             },
         )
         for path in ("data.csv", "sub/more.csv")

@@ -2,8 +2,9 @@
 Last step of every sync execution that Prepare did not turn away as busy: the report rows, the
 run's outcome, and the batch's lock released.
 
-Input:  the execution's state: Prepare's run context, plus "error" ({"Error", "Cause"}) when a
-        later step failed and was caught.
+Input:  the execution's state: Prepare's run context, "storage" (ResolveStorage's result)
+        unless that failed, and "error" ({"Error", "Cause"}) when a later step failed and was
+        caught.
 Output: {"outcome": "SUCCEEDED" | "SUCCEEDED_WITH_FINDINGS" | "FAILED"}
 
 The lock is deleted only if it still names this execution. Reading it, then deleting it, cannot

@@ -25,7 +25,8 @@ provider (contribute.py, STS credentials from <project>/sts)
                         sidecar and the folder, write the receipt; the bucket's Synapse project
                         and service account come from config
         ResolveStorage  look up the project and its (non-STS) storage location on the bucket
-                        (set up after each deploy by tools/setup_synapse_projects.py, never here)
+                        (set up after each deploy by tools/setup_synapse_projects.py, never here),
+                        and make the run's provenance activity
         SyncFiles       Distributed Map over the files to register (not for a rejected batch),
                         SYNC.files_per_batch at a time
                           → sync Lambda per batch, for each file: Synapse folders for the key's
@@ -257,10 +258,11 @@ uploaded.
   permission on the provider buckets, and the MD5 is never verified.
 - Re-uploading the sidecar re-runs the batch against live Synapse: a file whose Synapse file has
   the same MD5, size, content type and annotations is left alone (`unchanged`, no write), a file
-  with another MD5, size or content type becomes a new version of its Synapse entity
-  (`new version`), one with other annotations gets them without a new version
-  (`annotations updated`), and a new one is `created`. So a run that failed partway keeps what
-  it registered, and the same sidecar uploaded again finishes it.
+  with another MD5 or size becomes a new version of its Synapse entity (`new version`), one
+  with another content type gets a new file handle without a new version (`metadata updated`),
+  one with other annotations gets them without a new version (`annotations updated`), and a
+  new one is `created`. So a run that failed partway keeps what it registered, and the same
+  sidecar uploaded again finishes it.
 - Deleting from S3 does **not** delete from Synapse.
 
 ### Checks
@@ -293,7 +295,7 @@ under the folder) gets a row. Only a file without a finding is listed for regist
 | `CHECKSUM_MISSING` | has no `md5`, or one that is not 32 lowercase hex digits (MD5s are never verified) |
 | `UNEXPECTED` | is in S3, not in the sidecar (or is another sidecar) |
 
-Each listed file's row gets its result from the Map: `REGISTERED` (`created`, `new version`,
+Each listed file's row gets its result from the Map: `REGISTERED` (`created`, `new version`, `metadata updated`,
 `annotations updated` or `unchanged`), or `ERROR` with the reason; a file the Map did not process is `ERROR`
 `not processed`. Finalize then gives each run an outcome: `SUCCEEDED`,
 `SUCCEEDED_WITH_FINDINGS` (a rejection or any finding; the execution succeeds) or `FAILED` (a
@@ -325,6 +327,17 @@ handle fields (`contentUrl`, `md5`, `sha256`, ...) are not copied, nor the sidec
 the run context's `annotationKeys`, the run's own and every key under `ext.`. An annotation a
 curator adds to a file is kept. A new sensitivity flag needs its value that claims less in
 `receipt._UNKNOWN_SENSITIVITY`: a unit test fails until it has one.
+
+### Provenance
+
+Each run that is not rejected has one Synapse provenance activity, `intake <sourceId>
+<batchId>`. It used the sidecar's URL, `https://<bucket>.s3.amazonaws.com/<key>` (Synapse
+rejects `s3://`), named with its `sidecarId`, with no MD5 or S3 version: once the sidecar is
+uploaded again, an older activity points at the newer sidecar. Each file the run writes
+(`created`, `new version`, `metadata updated`, `annotations updated`) is linked to it, as its current version's
+`generatedBy` (no new version); an `unchanged` file keeps the activity it had. A run of the
+same sidecar again (e.g. after a failed run) gets its own activity: the run reads each file's
+state from Synapse, not from an earlier run.
 
 ### One sync per batch
 

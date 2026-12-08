@@ -10,9 +10,9 @@ Changes from upstream:
   annotations instead of an S3 notification event, and reports whether it created the file,
   added a version, updated its annotations or left it unchanged
 - No object is read: the MD5 is the sidecar's and the size is Prepare's listing's (upstream
-  read the ETag, or the whole object). A file whose live Synapse file handle has another MD5,
-  size or content type gets a new version (upstream compared the MD5 only); one whose
-  annotations differ gets them, without a new version
+  read the ETag, or the whole object). A file whose live Synapse file handle has another MD5
+  or size gets a new version (upstream compared the MD5 only); one with another content type
+  gets a new file handle, and one whose annotations differ gets them, both without a new version
 - The project and its storage location are resolved once per sync, and the location must be an
   external S3 location on this bucket (upstream took the project's first upload location,
   whatever it pointed at). Both are looked up, never created: tools/setup_synapse_projects.py
@@ -20,6 +20,7 @@ Changes from upstream:
   credentials from a separate, empty "shim" folder whose STS location covers the whole bucket
   (also set up by the script); files are indexed at the project root, mirroring their S3 keys,
   on the project's non-STS location
+- Each file it writes is linked to the run's provenance activity
 - Empty path segments (a//b) are skipped instead of creating unnamed folders
 - A folder created concurrently by another worker is looked up, not updated
 - No Minerva/Batch processing and no ObjectRemoved handling
@@ -107,19 +108,24 @@ def index_file(
     owned: set,
     project_id: str,
     storage_location_id: int,
+    activity_id: str,
 ) -> dict:
     """
     Make s3://bucket/key the file {dirname(key)}/{basename(key)} under the project, creating
     folders as needed, with the given MD5, size, content type and annotations: S3 is never
     called. Compared with the file in live Synapse: none is created; one whose file
-    handle has another MD5, size or content type gets a new file handle, a new version; one
-    whose annotations differ gets them, with no new version; any other is left unchanged, with
+    handle has another MD5 or size gets a new file handle, a new version; one with the same MD5
+    and size but another content type gets a new file handle with no new version; one whose
+    annotations differ gets them, with no new version; any other is left unchanged, with
     no write. Only the owned keys, and those that start with EXTENSION_PREFIX, are compared and
     replaced: one of them that is not in annotations is removed. Any other annotation on the
-    file is someone else's, and is kept.
+    file is someone else's, and is kept. A file that is written is linked to the run's
+    provenance activity, which makes no new version.
 
-    Returns {"message": "created" | "new version" | "annotations updated" | "unchanged",
-    "fileHandleId", "entityId"}, entityId versioned ("syn123.4").
+    Returns {"message": "created" | "new version" | "metadata updated" (another content type)
+    | "annotations updated" | "unchanged", "fileHandleId", "entityId"}, entityId versioned
+    ("syn123.4"), and for "metadata updated" and "annotations updated" the activity the version
+    was linked to before, "previousActivityId" (None if it had none).
     """
     filename = posixpath.basename(key)
     if not filename:
@@ -160,7 +166,7 @@ def index_file(
             create_or_update=False,
             annotations=annotations,
         ).store(synapse_client=syn)
-        return _indexed("created", entity)
+        return _linked(syn, "created", entity, activity_id)
 
     entity = File(id=existing_id, download_file=False).get(synapse_client=syn)
     if entity.data_file_handle_id is None:
@@ -168,27 +174,58 @@ def index_file(
         # that synapseclient retries until the Lambda times out
         raise ValueError(f"Synapse's {existing_id} at '{key}' is not a file")
     handle = entity.file_handle
-    same_data = handle is not None and (
-        handle.content_md5,
-        handle.content_size,
+    same_data = handle is not None and (handle.content_md5, handle.content_size) == (md5, size)
+    same_type = (
+        same_data
         # Synapse stores a file handle created without a content type as "NOT_SET"
-        None if handle.content_type == "NOT_SET" else handle.content_type,
-    ) == (md5, size, content_type)
+        and (None if handle.content_type == "NOT_SET" else handle.content_type) == content_type
+    )
     current = entity.annotations or {}
     ours = {k for k in current if k in owned or k.startswith(EXTENSION_PREFIX)}
     # Synapse returns every annotation as a list
     wanted = {k: v if isinstance(v, list) else [v] for k, v in annotations.items()}
-    if same_data and {k: current[k] for k in ours} == wanted:
+    if same_type and {k: current[k] for k in ours} == wanted:
         return _indexed("unchanged", entity)
 
     entity.annotations = {k: v for k, v in current.items() if k not in ours} | annotations
     if same_data:
-        # Only the annotations are stored (no entity update), and never as a new version
+        # Never a new version: Synapse keeps the version for a new file handle with the same MD5.
+        # With the same content type, only the annotations are stored (no entity update).
         entity.force_version = False
-        return _indexed("annotations updated", entity.store(synapse_client=syn))
+        message = "annotations updated"
+        if not same_type:
+            entity.data_file_handle_id = new_file_handle()
+            message = "metadata updated"
+        # The same version is linked to this run's activity instead: Finalize deletes the one it
+        # had once no file is linked to it
+        previous = _activity_id(syn, entity)
+        result = _linked(syn, message, entity.store(synapse_client=syn), activity_id)
+        return {**result, "previousActivityId": previous}
     # Point the existing entity at the new handle: a new version of the same file
     entity.data_file_handle_id = new_file_handle()
-    return _indexed("new version", entity.store(synapse_client=syn))
+    return _linked(syn, "new version", entity.store(synapse_client=syn), activity_id)
+
+
+def _linked(syn: Synapse, message: str, entity: File, activity_id: str) -> dict:
+    # The current version's generatedBy. The model's activity= would update the activity itself
+    # for every file, which only its creator may do, and which conflicts across batches.
+    # ponytail: a link that fails after its store is not retried by the next run, which finds
+    # the file unchanged; compare generatedBy too if that happens
+    wrap_async_to_sync(
+        syn.rest_put_async(f"/entity/{entity.id}/generatedBy?generatedBy={activity_id}")
+    )
+    return _indexed(message, entity)
+
+
+def _activity_id(syn: Synapse, entity: File) -> str | None:
+    """The current version's generatedBy: None when its link failed."""
+    try:
+        activity = wrap_async_to_sync(syn.rest_get_async(f"/entity/{entity.id}/generatedBy"))
+    except SynapseHTTPError as e:
+        if _status(e) != 404:
+            raise
+        return None
+    return activity["id"]
 
 
 def _indexed(message: str, entity: File) -> dict:
@@ -197,6 +234,30 @@ def _indexed(message: str, entity: File) -> dict:
         "fileHandleId": entity.data_file_handle_id,
         "entityId": f"{entity.id}.{entity.version_number}",
     }
+
+
+def create_activity(syn: Synapse, *, name: str, description: str, url: str, url_name: str) -> str:
+    """A new provenance activity (POST /activity) that used the URL; its ID."""
+    activity = wrap_async_to_sync(
+        syn.rest_post_async(
+            "/activity",
+            body=json.dumps(
+                {
+                    "name": name,
+                    "description": description,
+                    "used": [
+                        {
+                            "concreteType": "org.sagebionetworks.repo.model.provenance.UsedURL",
+                            "name": url_name,
+                            "url": url,
+                            "wasExecuted": False,
+                        }
+                    ],
+                }
+            ),
+        )
+    )
+    return activity["id"]
 
 
 # (project ID, folder path) → folder ID, for every folder found or made in this container.
