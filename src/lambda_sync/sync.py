@@ -69,7 +69,7 @@ REPORT_FOLDER = "intake-reports"
 
 # A Synapse call that keeps failing (5xx, 429, connection errors) is retried for about a minute,
 # not synapseclient's 20-30 minutes, so it fails that file rather than its batch's whole Lambda.
-# A call's own retry_policy still overrides these.
+# A call's own retry_policy (report.py's MESSAGE_RETRY) still overrides these.
 synapseclient.client.STANDARD_RETRY_PARAMS["retries"] = 6
 synapseclient.client.STANDARD_RETRY_ASYNC_PARAMS["retry_max_wait_before_failure"] = 60
 

@@ -463,6 +463,43 @@
         }
       ]
     },
+    "Notify": {
+      "title": "Run notifications",
+      "description": "Who is messaged after each run (`POST /message`), by outcome: one Synapse message per run, which Synapse delivers by email, with a notice, the report's link and the run ID, never a path or a finding. Each principal gets it once, and each member of a team gets it. A message goes to at most 50 recipients, counted before a team is expanded, so the lists hold at most 50 distinct IDs together. The setup script checks the service account may message each team. No message when the lists are empty.",
+      "type": "object",
+      "properties": {
+        "contributors": {
+          "$ref": "#/definitions/Principals",
+          "title": "Contributors",
+          "description": "Messaged about a batch with findings (`SUCCEEDED_WITH_FINDINGS`, a rejected batch too): fixing the batch and uploading a new sidecar runs intake again."
+        },
+        "failure": {
+          "$ref": "#/definitions/Principals",
+          "title": "Failure",
+          "description": "Messaged about a batch with findings, and a failed run (`FAILED`): uploading the same sidecar again once the cause is fixed resumes it."
+        },
+        "success": {
+          "$ref": "#/definitions/Principals",
+          "title": "Success",
+          "description": "Messaged about a batch with findings, and a run that registered every file (`SUCCEEDED`)."
+        }
+      },
+      "additionalProperties": false,
+      "examples": [
+        {
+          "contributors": {
+            "user_ids": [
+              7000001
+            ]
+          },
+          "failure": {
+            "team_ids": [
+              3412395
+            ]
+          }
+        }
+      ]
+    },
     "Outcome": {
       "title": "Outcome",
       "description": "A run's outcome, Finalize's `outcome`.",
@@ -577,6 +614,11 @@
           "$ref": "#/definitions/Assignees",
           "title": "Curation task assignees",
           "description": "The principal each of the project's curation tasks is assigned to. None: the tasks are unassigned."
+        },
+        "notify": {
+          "$ref": "#/definitions/Notify",
+          "title": "Run notifications",
+          "description": "Who is messaged after each run. None: no one."
         }
       },
       "required": [
@@ -795,11 +837,11 @@
         },
         "notify": {
           "title": "Notify",
-          "description": "The principals messaged after the run, by list.",
+          "description": "The project's `notify`, every list with its principals' IDs, teams and users alike.",
           "type": "object",
           "additionalProperties": {
             "title": "Principal IDs",
-            "description": "A list's Synapse IDs.",
+            "description": "A list's Synapse team and user IDs.",
             "type": "array",
             "items": {
               "title": "Principal ID",

@@ -86,11 +86,11 @@
     },
     "notify": {
       "title": "Notify",
-      "description": "The principals messaged after the run, by list.",
+      "description": "The project's `notify`, every list with its principals' IDs, teams and users alike.",
       "type": "object",
       "additionalProperties": {
         "title": "Principal IDs",
-        "description": "A list's Synapse IDs.",
+        "description": "A list's Synapse team and user IDs.",
         "type": "array",
         "items": {
           "title": "Principal ID",

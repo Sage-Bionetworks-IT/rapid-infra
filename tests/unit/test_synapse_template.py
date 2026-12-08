@@ -148,30 +148,50 @@ def test_repo_templates_reference_configured_buckets(env):
 
 
 def test_project_settings_by_bucket_name():
+    notify = {"contributors": {"user_ids": [7000001]}, "failure": {"team_ids": [3412395]}}
     template = {
         "projects": [
             {
                 "name": "RAPID A",
                 "bucket": A,
-                "acl": {},
                 "assignees": {"upload": {"team_ids": [3629181]}},
+                "notify": notify,
             },
-            {"name": "RAPID B", "bucket": B, "assignees": {"files": {"user_ids": [3629182]}}},
+            {
+                "name": "RAPID B",
+                "bucket": B,
+                "acl": {},
+                "assignees": {"files": {"user_ids": [3629182]}},
+            },
         ]
     }
     buckets = [{"bucket_name": "rapid-test-a"}, {"bucket_name": "rapid-test-b"}]
-    # Only what the pipeline needs (not the upload task's assignee); IDs as strings
+    # Only what the pipeline needs (not the upload task's assignee); IDs as strings, and every
+    # notify list
     assert project_settings(template, buckets) == {
-        "rapid-test-a": {"project_name": "RAPID A"},
-        "rapid-test-b": {"project_name": "RAPID B", "files_assignee_id": "3629182"},
+        "rapid-test-a": {
+            "project_name": "RAPID A",
+            "notify": {"contributors": ["7000001"], "failure": ["3412395"], "success": []},
+        },
+        "rapid-test-b": {
+            "project_name": "RAPID B",
+            "files_assignee_id": "3629182",
+            "notify": {"contributors": [], "failure": [], "success": []},
+        },
     }
 
 
-def test_assignees_left_out_are_not_set():
-    template = {"projects": [{"name": "RAPID A", "bucket": A, "assignees": {}}]}
+def test_settings_left_out_are_not_set():
+    # As in the repo's templates, until the teams and users are known
+    project = {"name": "RAPID A", "bucket": A, "assignees": {}}
+    project.update(notify={"contributors": {}, "success": {"user_ids": []}})
+    template = {"projects": [project]}
     validate_template(template)
     assert project_settings(template, [{"bucket_name": "rapid-test-a"}]) == {
-        "rapid-test-a": {"project_name": "RAPID A"}
+        "rapid-test-a": {
+            "project_name": "RAPID A",
+            "notify": {"contributors": [], "failure": [], "success": []},
+        }
     }
 
 
@@ -198,6 +218,42 @@ def test_an_id_is_a_team_or_a_user_in_every_field():
         ValueError, match=r"assignees.files: 1 is a user here and a team in acl.view"
     ):
         validate_template({"projects": [project]})
+
+
+def _notify(notify):
+    return {"projects": [{"name": "RAPID A", "bucket": A, "notify": notify}]}
+
+
+def test_fifty_principals_can_be_notified():
+    # A principal in several lists is one recipient
+    users = {"user_ids": list(range(1000, 1050))}
+    validate_template(_notify({"contributors": users, "failure": users, "success": users}))
+
+
+def test_more_than_fifty_principals_cannot_be_notified():
+    # Synapse sends a message to at most 50 recipients, a team counting as one, and a run sends
+    # one message
+    notify = {
+        "contributors": {"user_ids": list(range(1000, 1030))},
+        "failure": {"team_ids": list(range(1030, 1051))},
+    }
+    with pytest.raises(
+        ValueError, match=r"projects\[0\].notify lists 51 principals: .* at most 50"
+    ):
+        validate_template(_notify(notify))
+
+
+@pytest.mark.parametrize(
+    "notify, message",
+    [
+        ([7000001], r"notify: \[7000001\] is not of type 'object'"),
+        ({"failures": {"user_ids": [7000001]}}, r"notify: .* \('failures' was unexpected\)"),
+        ({"success": [7000001]}, r"notify.success: \[7000001\] is not of type 'object'"),
+    ],
+)
+def test_invalid_notify_rejected(notify, message):
+    with pytest.raises(ValueError, match=message):
+        validate_template(_notify(notify))
 
 
 def test_every_bucket_needs_a_project():

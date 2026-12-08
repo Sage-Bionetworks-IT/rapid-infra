@@ -25,3 +25,12 @@ projects:
     # the task unassigned. upload: the project's upload task (how to upload a batch); files: each
     # batch's files task (its file view, for the sample-sheet generator)
     assignees: {}
+    # Optional: the Synapse teams (team_ids) and users (user_ids) messaged after each run, one
+    # message per run with a notice and the report's link. A batch with findings (a rejected one
+    # too) messages all three lists; a failed run, failure; a run that registered every file,
+    # success. At most 50 distinct IDs in all (Synapse's limit per message, a team counting as
+    # one); each member of a team gets the message
+    notify:
+      contributors: {}  # messaged about a batch with findings
+      failure: {}       # messaged about a batch with findings or a failed run
+      success: {}

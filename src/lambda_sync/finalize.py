@@ -60,7 +60,7 @@ def handler(event, _context):
     try:
         rows = report_rows(event)
         failed = "error" in event
-        published = _publish(event, rows) if "storage" in event else None
+        published = _publish(event, rows, failed=failed) if "storage" in event else None
         failed = failed or ("storage" in event and published is None)
         result = {"outcome": outcome(rows, rejected=event["rejected"], failed=failed)}
         write_outcome(event, rows, result, published)
@@ -117,10 +117,10 @@ def _reject(event: dict, rows: list, sidecar_row: dict, rejection: str) -> None:
         row["batchId"] = event["batchId"]
 
 
-def _publish(event: dict, rows: list) -> dict | None:
+def _publish(event: dict, rows: list, *, failed: bool) -> dict | None:
     """
-    Add the ORPHANED rows, then publish the report: what was published, and the batch's Synapse
-    folder. None if either failed: the error is logged.
+    Add the ORPHANED rows, then publish the report and message the run's outcome: what was
+    published, and the batch's Synapse folder. None if either failed: the error is logged.
     """
     secret_arn = event["patSecretArn"]
     try:
@@ -132,7 +132,11 @@ def _publish(event: dict, rows: list) -> dict | None:
             _drop_unused_activity(syn, activity_id)
         folder_id = report.batch_folder(syn, event["storage"]["projectId"], event["prefix"])
         rows.extend(report.orphaned_rows(syn, event, folder_id, rows))
-        published = {**report.publish(syn, event, rows, folder_id), "batchFolderId": folder_id}
+        run_outcome = outcome(rows, rejected=event["rejected"], failed=failed)
+        published = {
+            **report.publish(syn, event, rows, folder_id, run_outcome),
+            "batchFolderId": folder_id,
+        }
     except Exception:
         _clients.pop(secret_arn, None)
         logger.exception(json.dumps({"event": "report_failed", "runId": event["runId"]}))

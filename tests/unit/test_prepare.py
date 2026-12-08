@@ -45,6 +45,7 @@ SOURCES = {
         "service_account_id": "7654321",
         "pat_secret_arn": SECRET_A.replace("1234567", "7654321"),
         "files_assignee_id": "3629182",
+        "notify": {"contributors": ["7000001"], "failure": ["3412395"], "success": []},
     },
 }
 
@@ -566,6 +567,7 @@ def test_settings_are_the_events_buckets(s3):
     assert context["patSecretArn"] == SOURCES["provider-b"]["pat_secret_arn"]
     # The assignee of the batch's files task
     assert context["filesAssigneeId"] == "3629182"
+    assert context["notify"] == SOURCES["provider-b"]["notify"]
     # provider-b's source is src-02: the sidecar is for src-01
     assert context["sourceId"] == "src-02"
     assert context["rejected"] is True

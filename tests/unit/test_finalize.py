@@ -95,11 +95,11 @@ def published(monkeypatch):
         assert folder_id == "syn7"
         return calls["orphaned"]
 
-    def fake_publish(syn, run, rows, folder_id):
+    def fake_publish(syn, run, rows, folder_id, outcome):
         assert folder_id == "syn7"
         if calls["error"]:
             raise calls["error"]
-        calls["published"].append((syn, run, [dict(row) for row in rows]))
+        calls["published"].append((syn, run, [dict(row) for row in rows], outcome))
         return IDS
 
     monkeypatch.setattr(finalize, "_synapse", fake_synapse)
@@ -350,7 +350,8 @@ def test_publishes_the_report_as_the_service_account(s3, published):
     assert published["logins"] == ["arn:secret:1234567"]
     # The batch's Synapse folder is the one at its prefix
     assert published["folders"] == [("syn1", "src-01/fx-01/")]
-    assert published["published"] == [("syn", state, [_registered("f0")])]
+    # With the outcome, for its message
+    assert published["published"] == [("syn", state, [_registered("f0")], "SUCCEEDED")]
     assert LOCK not in s3.objects
 
 
@@ -361,8 +362,9 @@ def test_orphaned_files_are_findings_in_the_report(s3, published):
 
     assert finalize.handler(_state(**PUBLISHED), None) == {"outcome": "SUCCEEDED_WITH_FINDINGS"}
 
-    ((_, _, rows),) = published["published"]
+    ((_, _, rows, outcome),) = published["published"]
     assert rows == [_registered("f0"), ORPHANED]
+    assert outcome == "SUCCEEDED_WITH_FINDINGS"
 
 
 @pytest.mark.parametrize(
@@ -376,7 +378,8 @@ def test_orphaned_files_are_findings_in_the_report(s3, published):
 def test_rejected_and_failed_runs_are_reported_too(s3, published, changes, outcome):
     _receipt(s3, "ERROR" if "rejected" in changes else None)
     assert finalize.handler(_state(**PUBLISHED, **changes), None) == {"outcome": outcome}
-    assert len(published["published"]) == 1
+    ((*_, messaged),) = published["published"]
+    assert messaged == outcome
 
 
 REUSED = "`batchId` `fx-01` is already used by `s3://provider-a/site-a/fx-01/`"
@@ -397,8 +400,8 @@ def test_a_batch_id_another_folder_has_is_rejected_and_reported_as_this_folder(
 
     assert finalize.handler(state, None) == {"outcome": "SUCCEEDED_WITH_FINDINGS"}
 
-    ((_, run, rows),) = published["published"]
-    # Its report and task are this folder's: the other folder's report is untouched
+    ((_, run, rows, _),) = published["published"]
+    # Its report, tasks and message are this folder's: the other folder's report is untouched
     assert (run["batchId"], run["rejected"]) == ("_src-01_fx-01", True)
     issues = "unsupported sidecar version; " + REUSED if prepare_rejected else REUSED
     assert [(r["relativePath"], r["status"], r["message"]) for r in rows] == [

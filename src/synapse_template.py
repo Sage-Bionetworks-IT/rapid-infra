@@ -94,7 +94,7 @@ def validate_template(template: Dict[str, Any]) -> None:
     The template must follow the SynapseTemplate schema (schema/src/). Then what the schema
     cannot check: no two projects have the same name or bucket, and each project's principals
     (principals()) are each under one level of an acl, and a team everywhere or a user everywhere,
-    and each assignee is one principal.
+    each assignee is one principal, and the notify lists hold at most MAX_RECIPIENTS.
     """
     config_schema.check("SynapseTemplate", template)
     seen = {"name": set(), "bucket": set()}
@@ -115,11 +115,16 @@ def validate_template(template: Dict[str, Any]) -> None:
 ACL_FIELDS = ("acl",)
 # Synapse assigns a curation task to one principal
 ASSIGNEES = ("upload", "files")
+# A project's notify lists, each Principals
+NOTIFY_LISTS = ("contributors", "failure", "success")
+# Synapse rejects a message to more recipients (MessageManagerImpl), counted before it expands a
+# team into its members; each run sends one
+MAX_RECIPIENTS = 50
 
 
 def principals(project: Dict[str, Any]) -> Iterator[Tuple[str, str, int]]:
     """(where, kind, ID) of each principal in a project: where as acl.edit, kind team or user."""
-    for field in (*ACL_FIELDS, "assignees"):
+    for field in (*ACL_FIELDS, "assignees", "notify"):
         for name, value in (project.get(field) or {}).items():
             for kind in ("team", "user"):
                 for principal in value.get(f"{kind}_ids", []):
@@ -144,19 +149,26 @@ def _validate_principals(where: str, project: Dict[str, Any]) -> None:
                 )
             levels[field, principal] = level
     for task, assignee in (project.get("assignees") or {}).items():
-        count = len(assignee.get("team_ids", []) + assignee.get("user_ids", []))
+        count = len(_ids(assignee))
         if count != 1:
             raise ValueError(
                 f"{where}.assignees.{task} lists {count} principals: Synapse assigns a curation "
                 "task to one team or user"
             )
+    recipients = {principal for at, _, principal in principals(project) if at.startswith("notify.")}
+    if len(recipients) > MAX_RECIPIENTS:
+        raise ValueError(
+            f"{where}.notify lists {len(recipients)} principals: a Synapse message goes to at "
+            f"most {MAX_RECIPIENTS}, a team counting as one"
+        )
 
 
 def project_settings(template: Dict[str, Any], buckets: list) -> Dict[str, Dict[str, Any]]:
     """
     {BUCKETS bucket_name: its project's settings} for the CDK app, whose pipeline indexes each
     bucket's sidecars into its project: every bucket must have one. Settings: project_name,
-    and files_assignee_id (a string) when set.
+    files_assignee_id when set, and notify with every list, each its principals' IDs: IDs are
+    strings.
     """
     projects = {parse_ref(p["bucket"]).bucket: p for p in template["projects"]}
     missing = [b["bucket_name"] for b in buckets if b["bucket_name"] not in projects]
@@ -175,15 +187,22 @@ def assignee_id(project: Dict[str, Any], task: str) -> Optional[str]:
 
 
 def _settings(project: Dict[str, Any]) -> Dict[str, Any]:
+    notify = project.get("notify") or {}
     # The upload task's is the setup script's (tools/setup_synapse_projects.py)
     files_assignee = assignee_id(project, "files")
     return {
         "project_name": project["name"],
         **({"files_assignee_id": files_assignee} if files_assignee else {}),
+        "notify": {field: [str(p) for p in _ids(notify.get(field, {}))] for field in NOTIFY_LISTS},
     }
+
+
+def _ids(principals: Dict[str, list]) -> list:
+    """A Principals' IDs, its teams' then its users'."""
+    return principals.get("team_ids", []) + principals.get("user_ids", [])
 
 
 def _one(principals: Dict[str, list]) -> int:
     """The one principal of an assignee's Principals."""
-    (principal,) = principals.get("team_ids", []) + principals.get("user_ids", [])
+    (principal,) = _ids(principals)
     return principal

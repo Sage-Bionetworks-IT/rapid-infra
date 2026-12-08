@@ -9,6 +9,7 @@ from synapseclient.core import retry
 from synapseclient.core.exceptions import SynapseHTTPError
 
 import sync
+from report import MESSAGE_RETRY
 
 SECRET_A, SECRET_B = "arn:secret:1234567", "arn:secret:7654321"
 BROKEN = "arn:secret:broken"
@@ -337,7 +338,7 @@ def test_error_resets_only_that_accounts_login(env):
 def test_a_synapse_call_that_keeps_failing_gives_up_after_about_a_minute(monkeypatch):
     """
     A persistent 500 is retried for about a minute (the waits between tries) on both of
-    synapseclient's paths, then raised.
+    synapseclient's paths, then raised; a message (MESSAGE_RETRY) still waits out its 2 minutes.
     """
     waits = []
 
@@ -367,3 +368,5 @@ def test_a_synapse_call_that_keeps_failing_gives_up_after_about_a_minute(monkeyp
     assert 60 <= waited(lambda: asyncio.run(syn.rest_get_async("/entity/syn1", **session))) < 75
     # restGET, restPUT, ...
     assert 30 < waited(lambda: syn.restGET("/entity/syn1", requests_session=FailingSession())) < 95
+    message = syn.rest_post_async("/message", body="{}", retry_policy=MESSAGE_RETRY, **session)
+    assert 120 <= waited(lambda: asyncio.run(message)) < 135

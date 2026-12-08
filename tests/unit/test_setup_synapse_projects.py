@@ -41,7 +41,8 @@ class FakeSynapse:
         self.token_users = {}  # PAT -> the user it logs in as (absent: self.user)
         self.logins = []  # the PATs logged in with
         self.uncertified = set()
-        self.teams = {3629180}  # Synapse's teams; every other ID in a test is a user
+        self.teams = {3629180, 3412395}  # Synapse's teams; every other ID in a test is a user
+        self.unmessageable = set()  # teams the user may not message
         self.views = {}  # (parent id, name) -> (id, the kwargs it was created with)
         self.tasks = []  # each FakeCurationTask stored
         self._next = 100
@@ -52,6 +53,9 @@ class FakeSynapse:
 
     def restGET(self, uri):
         path, _, ids = uri.partition("?ids=")
+        if path.endswith("/membershipStatus"):
+            team = int(path.split("/")[2])
+            return {"canSendEmail": team not in self.unmessageable}
         if path == "/userGroupHeaders/batch":
             headers = [
                 {"ownerId": i, "isIndividual": int(i) not in self.teams} for i in ids.split(",")
@@ -391,6 +395,16 @@ def test_acl_must_not_list_the_service_account(syn):
     with pytest.raises(setup.SetupError, match="lists the service account"):
         setup.setup_project(syn, SERVICE_ACCOUNT, project, BUCKET)
     assert syn.acl_writes == 0
+
+
+def test_a_notify_team_the_service_account_cannot_message_is_a_setup_error(syn):
+    syn.unmessageable.add(3412395)
+    project = {**PROJECT, "notify": {"failure": {"team_ids": [3412395]}}}
+    with pytest.raises(
+        setup.SetupError, match="notify.failure: the service account 1234567 may not message"
+    ):
+        setup.setup_project(syn, SERVICE_ACCOUNT, project, BUCKET)
+    assert syn.projects == {}
 
 
 def test_principals_of_the_wrong_kind_are_a_setup_error_before_any_change(syn):

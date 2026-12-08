@@ -58,12 +58,14 @@ class SyncPipelineStack(cdk.Stack):
                                 run's attribution annotations, and links each file it writes
                                 to the activity
                 Finalize        the report from the receipt and the Map's results, published to
-                                the project's intake-reports folder as a RecordSet (report.py);
-                                the outcome; deletes the run's activity, and any its in-place
-                                updates left, if no file is linked to it; writes
-                                runs/<runId>/outcome.json; releases the lock.
-                                FAILED: Fail (also after a caught ResolveStorage,
-                                WaitForSubmitter or SyncFiles error)
+                                the project's intake-reports folder as a RecordSet, with the
+                                batch's files task (report.py); the outcome, in a Synapse
+                                message to the project's notify lists; deletes the run's
+                                activity, and any its in-place updates left, if no file is
+                                linked to it; writes runs/<runId>/outcome.json; releases the
+                                lock.
+                                FAILED: Fail (also after a
+                                caught ResolveStorage, WaitForSubmitter or SyncFiles error)
 
         CloudTrail data event of a sidecar write (a trail of those only)
           → EventBridge rule: bucket is a configured one → the recorder (submitter.record):

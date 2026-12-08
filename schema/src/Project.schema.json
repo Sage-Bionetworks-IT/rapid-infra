@@ -34,6 +34,11 @@
       "$ref": "#/definitions/Assignees",
       "title": "Curation task assignees",
       "description": "The principal each of the project's curation tasks is assigned to. None: the tasks are unassigned."
+    },
+    "notify": {
+      "$ref": "#/definitions/Notify",
+      "title": "Run notifications",
+      "description": "Who is messaged after each run. None: no one."
     }
   },
   "required": ["name", "bucket"],
