@@ -6,7 +6,7 @@ The config files of rapid-infra (AwsConfig, SynapseTemplate) and the objects its
 
 Every schema, as one draft-07 document: [rapid-config.schema.json](rapid-config.schema.json); as OpenAPI 3.1 components: [openapi.json](openapi.json).
 
-- Configuration: [AwsConfig](#awsconfig), [Sync](#sync), [Bucket](#bucket), [Principals](#principals), [SynapseTemplate](#synapsetemplate), [Project](#project), [Acl](#acl)
+- Configuration: [AwsConfig](#awsconfig), [Sync](#sync), [Bucket](#bucket), [Principals](#principals), [SynapseTemplate](#synapsetemplate), [Project](#project), [Acl](#acl), [Assignees](#assignees), [Principal](#principal)
 - Pipeline objects: [FileAnnotations](#fileannotations), [FileStatus](#filestatus), [Outcome](#outcome), [ReportRow](#reportrow), [RunContext](#runcontext), [RunOutcome](#runoutcome)
 
 ## Adding a provider
@@ -38,6 +38,11 @@ projects:
       edit:                          # view, download, edit, edit_delete or admin
         team_ids: [1000001]          # Synapse team IDs
         user_ids: [2000001]          # Synapse user IDs
+    assignees:                       # optional: one team or user each
+      upload:                        # assigned the project's upload task
+        team_id: 1000003             # a Synapse team ID, or user_id: a user ID
+      files:                         # assigned each batch's files task
+        team_id: 1000004             # a Synapse team ID, or user_id: a user ID
 ```
 
 ## AwsConfig
@@ -121,6 +126,7 @@ user_ids: [2000001]
 | `bucket` (required) | string<br>matches `^\$ref\.BucketName\.[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$` |  | **Bucket.** The project's bucket, as the `BucketName` output of its stack: `$ref.BucketName.<bucket_name>`, with a `BUCKETS` `bucket_name` of the environment's AWS config. The setup script resolves it from the deploy's CDK outputs. A bucket has one project. Example: `"$ref.BucketName.rapid-dev-provider-example"`. |
 | `sts_folder` | string<br>matches `^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$` | `"sts"` | **STS folder.** The empty folder at the project's root with an STS storage location on the whole bucket, from which those with edit and delete access to it get read-write STS credentials to upload. Files are indexed at the project root, mirroring S3. |
 | `project_acl` | [Acl](#acl) |  | **Project sharing settings.** The project's sharing settings, made to match exactly. None: only the service account has access. |
+| `assignees` | [Assignees](#assignees) |  | **Curation task assignees.** The principal each of the project's curation tasks is assigned to. None: the tasks are unassigned. |
 
 ## Acl
 
@@ -141,6 +147,37 @@ edit:
   team_ids: [1000001]
 edit_delete:
   team_ids: [1000007]
+```
+
+## Assignees
+
+**Curation task assignees.** The principal each curation task is assigned to (`POST /curation/task` `assigneePrincipalId`): exactly one team or user each, since Synapse assigns a task to one principal; every member of a team can work it. A task left out is unassigned.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `upload` | [Principal](#principal) |  | **Upload task.** The team or user assigned the project's file-based `upload` task, which the setup script creates on the sts folder and the project's `files` file view. |
+| `files` | [Principal](#principal) |  | **Files task.** The team or user assigned each batch's file-based `files:<sourceId>:<batchId>` task, on the batch's file view, from which the sample-sheet generator is started. |
+
+Example:
+
+```yaml
+upload: {team_id: 1000003}
+files: {team_id: 1000004}
+```
+
+## Principal
+
+**Principal.** One Synapse principal, by kind: exactly one of `team_id` and `user_id`. Team IDs and user IDs share one ID space, so the ID's kind is stated. `tools/setup_synapse_projects.py` checks the ID against Synapse before it changes anything.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `team_id` | integer<br>at least 1 |  | **Team ID.** A Synapse team's ID: every member of the team gets what the team is given. The setup script checks it is a team with `POST /teamList`. Example: `1000003`. |
+| `user_id` | integer<br>at least 1 |  | **User ID.** A Synapse user's ID. The setup script checks it is a user with `GET /userGroupHeaders/batch`. Example: `2000001`. |
+
+Example:
+
+```yaml
+{team_id: 1000003}
 ```
 
 ## FileAnnotations
@@ -235,7 +272,7 @@ edit_delete:
 | `projectName` (required) | string |  | **Project.** The name of the bucket's Synapse project. |
 | `runAsPrincipalId` (required) | string |  | **Service account.** The bucket's `service_account_id`, which every Synapse call is made as. |
 | `patSecretArn` (required) | string |  | **PAT secret.** The ARN of the pipeline's secret holding the service account's Synapse personal access token (PAT). |
-| `filesAssigneeId` (required) | string or null |  | **Files assignee.** The principal the batch's files task is assigned to; null: unassigned. |
+| `filesAssigneeId` (required) | string or null |  | **Files assignee.** The principal the batch's files task is assigned to: the project's `assignees.files`; null: unassigned. |
 | `notify` (required) | map of array of string |  | **Notify.** The principals messaged after the run, by list. |
 | `annotationKeys` (required) | array of string |  | **Annotation keys.** The file annotations (FileAnnotations) the run owns, sorted: every one that `receipt.file_metadata` can set from a file's sidecar entry and class. Sync compares and replaces only these, those under `ext.` and the run's own attribution annotations. |
 | `receiptKey` (required) | string |  | **Receipt.** The run's receipt in the results bucket: `runs/<runId>/receipt.json`, with the run context, the issues and the report rows. |
@@ -263,5 +300,7 @@ edit_delete:
 | `published` (required) | object or null |  | **Published.** What Finalize published to the project; null when it published nothing: the run had no storage (ResolveStorage failed), or publishing failed. |
 | `published.recordSetId` (required) | string |  | **Report.** The batch's RecordSet, `intake-report <sourceId> <batchId>` in the project's `intake-reports` folder. |
 | `published.recordSetVersion` (required) | integer |  | **Report version.** The RecordSet's version this run stored. |
+| `published.filesTaskId` (required) | integer or null |  | **Files task.** The batch's file-based curation task, `files:<sourceId>:<batchId>`, on the FileView; null until a run registers a file. |
+| `published.fileViewId` (required) | string or null |  | **File view.** The batch's FileView, `files <sourceId> <batchId>`, of every file under its Synapse folder; null until a run registers a file. |
 | `published.batchFolderId` (required) | string or null |  | **Synapse folder.** The Synapse folder at the batch's S3 folder, where its files are registered; null when there is none. |
 | `rows` (required) | array of [ReportRow](#reportrow) |  | **Rows.** The report's rows as Finalize published them, each with its annotations in `annotations`, as in the receipt. |

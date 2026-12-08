@@ -54,6 +54,34 @@
           }
         ]
       },
+      "Assignees": {
+        "title": "Curation task assignees",
+        "description": "The principal each curation task is assigned to (`POST /curation/task` `assigneePrincipalId`): exactly one team or user each, since Synapse assigns a task to one principal; every member of a team can work it. A task left out is unassigned.",
+        "type": "object",
+        "properties": {
+          "upload": {
+            "$ref": "#/components/schemas/Principal",
+            "title": "Upload task",
+            "description": "The team or user assigned the project's file-based `upload` task, which the setup script creates on the sts folder and the project's `files` file view."
+          },
+          "files": {
+            "$ref": "#/components/schemas/Principal",
+            "title": "Files task",
+            "description": "The team or user assigned each batch's file-based `files:<sourceId>:<batchId>` task, on the batch's file view, from which the sample-sheet generator is started."
+          }
+        },
+        "additionalProperties": false,
+        "examples": [
+          {
+            "upload": {
+              "team_id": 1000003
+            },
+            "files": {
+              "team_id": 1000004
+            }
+          }
+        ]
+      },
       "AwsConfig": {
         "title": "AWS config",
         "description": "The CDK app's config: `config/aws/base.yaml` deep-merged with `config/aws/{env}.yaml`. The env file wins, nested mappings merge key by key, and lists are replaced. Synth validates the merged config. Each default is the value in `base.yaml`.",
@@ -414,6 +442,39 @@
           }
         ]
       },
+      "Principal": {
+        "title": "Principal",
+        "description": "One Synapse principal, by kind: exactly one of `team_id` and `user_id`. Team IDs and user IDs share one ID space, so the ID's kind is stated. `tools/setup_synapse_projects.py` checks the ID against Synapse before it changes anything.",
+        "type": "object",
+        "properties": {
+          "team_id": {
+            "title": "Team ID",
+            "description": "A Synapse team's ID: every member of the team gets what the team is given. The setup script checks it is a team with `POST /teamList`.",
+            "type": "integer",
+            "minimum": 1,
+            "examples": [
+              1000003
+            ]
+          },
+          "user_id": {
+            "title": "User ID",
+            "description": "A Synapse user's ID. The setup script checks it is a user with `GET /userGroupHeaders/batch`.",
+            "type": "integer",
+            "minimum": 1,
+            "examples": [
+              2000001
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "minProperties": 1,
+        "maxProperties": 1,
+        "examples": [
+          {
+            "team_id": 1000003
+          }
+        ]
+      },
       "Principals": {
         "title": "Principals",
         "description": "Synapse principals, by kind. Team IDs and user IDs share one ID space, so the kind is stated here: `tools/setup_synapse_projects.py` checks each ID against Synapse before it changes anything, and synth rejects an ID that a project lists as a team in one place and as a user in another. Either list may be left out.",
@@ -502,6 +563,11 @@
             "$ref": "#/components/schemas/Acl",
             "title": "Project sharing settings",
             "description": "The project's sharing settings, made to match exactly. None: only the service account has access."
+          },
+          "assignees": {
+            "$ref": "#/components/schemas/Assignees",
+            "title": "Curation task assignees",
+            "description": "The principal each of the project's curation tasks is assigned to. None: the tasks are unassigned."
           }
         },
         "required": [
@@ -704,7 +770,7 @@
           },
           "filesAssigneeId": {
             "title": "Files assignee",
-            "description": "The principal the batch's files task is assigned to; null: unassigned.",
+            "description": "The principal the batch's files task is assigned to: the project's `assignees.files`; null: unassigned.",
             "type": [
               "string",
               "null"
@@ -889,6 +955,22 @@
                 "description": "The RecordSet's version this run stored.",
                 "type": "integer"
               },
+              "filesTaskId": {
+                "title": "Files task",
+                "description": "The batch's file-based curation task, `files:<sourceId>:<batchId>`, on the FileView; null until a run registers a file.",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "fileViewId": {
+                "title": "File view",
+                "description": "The batch's FileView, `files <sourceId> <batchId>`, of every file under its Synapse folder; null until a run registers a file.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "batchFolderId": {
                 "title": "Synapse folder",
                 "description": "The Synapse folder at the batch's S3 folder, where its files are registered; null when there is none.",
@@ -901,6 +983,8 @@
             "required": [
               "recordSetId",
               "recordSetVersion",
+              "filesTaskId",
+              "fileViewId",
               "batchFolderId"
             ],
             "additionalProperties": false

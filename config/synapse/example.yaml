@@ -9,3 +9,8 @@ projects:
       edit:                          # view, download, edit, edit_delete or admin
         team_ids: [1000001]          # Synapse team IDs
         user_ids: [2000001]          # Synapse user IDs
+    assignees:                       # optional: one team or user each
+      upload:                        # assigned the project's upload task
+        team_id: 1000003             # a Synapse team ID, or user_id: a user ID
+      files:                         # assigned each batch's files task
+        team_id: 1000004             # a Synapse team ID, or user_id: a user ID

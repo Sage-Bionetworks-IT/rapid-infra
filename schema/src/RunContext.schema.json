@@ -76,7 +76,7 @@
     },
     "filesAssigneeId": {
       "title": "Files assignee",
-      "description": "The principal the batch's files task is assigned to; null: unassigned.",
+      "description": "The principal the batch's files task is assigned to: the project's `assignees.files`; null: unassigned.",
       "type": ["string", "null"]
     },
     "notify": {

@@ -1,0 +1,20 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Curation task assignees",
+  "description": "The principal each curation task is assigned to (`POST /curation/task` `assigneePrincipalId`): exactly one team or user each, since Synapse assigns a task to one principal; every member of a team can work it. A task left out is unassigned.",
+  "type": "object",
+  "properties": {
+    "upload": {
+      "$ref": "#/definitions/Principal",
+      "title": "Upload task",
+      "description": "The team or user assigned the project's file-based `upload` task, which the setup script creates on the sts folder and the project's `files` file view."
+    },
+    "files": {
+      "$ref": "#/definitions/Principal",
+      "title": "Files task",
+      "description": "The team or user assigned each batch's file-based `files:<sourceId>:<batchId>` task, on the batch's file view, from which the sample-sheet generator is started."
+    }
+  },
+  "additionalProperties": false,
+  "examples": [{"upload": {"team_id": 1000003}, "files": {"team_id": 1000004}}]
+}

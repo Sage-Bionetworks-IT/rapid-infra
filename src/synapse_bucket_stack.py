@@ -134,3 +134,7 @@ class SynapseBucketStack(cdk.Stack):
         cdk.CfnOutput(self, "BucketArn", value=self.bucket.bucket_arn)
         # Read by tools/setup_synapse_projects.py (from the CDK outputs), which must run as this user
         cdk.CfnOutput(self, "SynapseServiceAccountId", value=service_account_id)
+        # Read by tools/setup_synapse_projects.py, for the rddc-sidecar command in the upload
+        # task's instructions: a sidecar must name the bucket's sourceId and contributorId
+        cdk.CfnOutput(self, "SourceId", value=bucket_config["source_id"])
+        cdk.CfnOutput(self, "ContributorId", value=bucket_config["contributor_id"])

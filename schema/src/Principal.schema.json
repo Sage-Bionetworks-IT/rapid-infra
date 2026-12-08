@@ -1,0 +1,26 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Principal",
+  "description": "One Synapse principal, by kind: exactly one of `team_id` and `user_id`. Team IDs and user IDs share one ID space, so the ID's kind is stated. `tools/setup_synapse_projects.py` checks the ID against Synapse before it changes anything.",
+  "type": "object",
+  "properties": {
+    "team_id": {
+      "title": "Team ID",
+      "description": "A Synapse team's ID: every member of the team gets what the team is given. The setup script checks it is a team with `POST /teamList`.",
+      "type": "integer",
+      "minimum": 1,
+      "examples": [1000003]
+    },
+    "user_id": {
+      "title": "User ID",
+      "description": "A Synapse user's ID. The setup script checks it is a user with `GET /userGroupHeaders/batch`.",
+      "type": "integer",
+      "minimum": 1,
+      "examples": [2000001]
+    }
+  },
+  "additionalProperties": false,
+  "minProperties": 1,
+  "maxProperties": 1,
+  "examples": [{"team_id": 1000003}]
+}

@@ -85,6 +85,16 @@
           "description": "The RecordSet's version this run stored.",
           "type": "integer"
         },
+        "filesTaskId": {
+          "title": "Files task",
+          "description": "The batch's file-based curation task, `files:<sourceId>:<batchId>`, on the FileView; null until a run registers a file.",
+          "type": ["integer", "null"]
+        },
+        "fileViewId": {
+          "title": "File view",
+          "description": "The batch's FileView, `files <sourceId> <batchId>`, of every file under its Synapse folder; null until a run registers a file.",
+          "type": ["string", "null"]
+        },
         "batchFolderId": {
           "title": "Synapse folder",
           "description": "The Synapse folder at the batch's S3 folder, where its files are registered; null when there is none.",
@@ -94,6 +104,8 @@
       "required": [
         "recordSetId",
         "recordSetVersion",
+        "filesTaskId",
+        "fileViewId",
         "batchFolderId"
       ],
       "additionalProperties": false

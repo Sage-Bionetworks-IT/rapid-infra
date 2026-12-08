@@ -26,6 +26,11 @@ that each of its team IDs is a team and each user ID a user, before any change:
    resources: each principal in it gets exactly its permission level, and every other principal
    (anyone shared by hand, public access) is removed, except the service account.
 6. apply_project_template(): placeholder for the rest of the project setup.
+7. The project's file-based curation task UPLOAD_TASK, on the STS folder, assigned to the
+   project's assignees.upload, with how to upload a batch as its instructions. Synapse requires
+   the task to have a file view: UPLOAD_VIEW in the intake-reports folder, of the project's
+   files. Both are created once, and the task is never updated: synapseclient's update clears
+   the task's due date.
 
 Each project is set up as the service account in its bucket stack's SynapseServiceAccountId
 output (the bucket's service_account_id), logged in with the personal access token (PAT) in
@@ -49,17 +54,22 @@ sys.path.insert(0, str(Path(__file__).parents[1]))
 from synapseclient import Synapse  # noqa: E402
 from synapseclient.core.exceptions import SynapseHTTPError  # noqa: E402
 from synapseclient.models import (  # noqa: E402
+    CurationTask,
+    EntityView,
+    FileBasedMetadataTaskProperties,
     Folder,
     Project,
     StorageLocation,
     StorageLocationType,
     UserProfile,
+    ViewTypeMask,
 )
 from synapseclient.operations import find_entity_id  # noqa: E402
 
 from src.synapse_template import (  # noqa: E402
     DEFAULT_STS_FOLDER,
     PERMISSIONS,
+    assignee_id,
     load_template,
     parse_ref,
     principals,
@@ -70,6 +80,9 @@ logger = logging.getLogger(__name__)
 # Each project's folder of batch reports; ResolveStorage (src/lambda_sync/sync.py) finds it by
 # this name
 REPORT_FOLDER = "intake-reports"
+# The project's upload task (Synapse allows one task per dataType in a project) and its file view
+UPLOAD_TASK = "upload"
+UPLOAD_VIEW = "files"
 # Where a contributor downloads contribute.py, the one file that uploads a batch
 CONTRIBUTE_URL = "https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/contribute.py"
 
@@ -199,8 +212,12 @@ def setup_project(syn, current_user: str, project: dict, bucket: dict) -> dict:
                 "(Synapse only adds STS to such a folder)"
             ) from e
         raise
+    upload_task_id = ensure_upload_task(
+        syn, project_id, project, sts_folder_id, report_folder_id, bucket
+    )
     logger.info(
-        "✓ %s: %s on s3://%s, upload location %s; STS folder %s %s (location %s); %s %s",
+        "✓ %s: %s on s3://%s, upload location %s; STS folder %s %s (location %s); %s %s; "
+        "upload task %s",
         name,
         project_id,
         bucket_name,
@@ -210,10 +227,17 @@ def setup_project(syn, current_user: str, project: dict, bucket: dict) -> dict:
         sts_location_id,
         REPORT_FOLDER,
         report_folder_id,
+        upload_task_id,
     )
     for change in acl_changes:
         logger.info("  sharing %s", change)
-    logger.info(_contributor_help(sts_folder_id, bucket_name))
+    logger.info(
+        "  Upload task %s's instructions, for the provider (who needs edit and delete access to "
+        "%s):\n    %s",
+        upload_task_id,
+        sts_folder_id,
+        _upload_instructions(sts_folder_id, bucket),
+    )
     return {
         "name": name,
         "project_id": project_id,
@@ -222,19 +246,65 @@ def setup_project(syn, current_user: str, project: dict, bucket: dict) -> dict:
         "sts_folder_id": sts_folder_id,
         "sts_location_id": sts_location_id,
         "report_folder_id": report_folder_id,
+        "upload_task_id": upload_task_id,
     }
 
 
-def _contributor_help(sts_folder_id: str, bucket: str) -> str:
-    return f"""
-  Send the provider (who needs edit and delete access to {sts_folder_id}):
-    python contribute.py --sts-folder {sts_folder_id} <local-dir>
-  contribute.py is one file, from {CONTRIBUTE_URL}, that needs Python with
-  synapseclient and boto3.
-  <local-dir> holds exactly one *_sidecar.json, at its top level, whose url is
-  s3://{bucket}/<s3-folder>/. It uploads <local-dir> there with read-write STS credentials, the
-  sidecar last, which indexes the folder into the project at <s3-folder>/.
-"""
+def ensure_upload_task(
+    syn, project_id: str, project: dict, sts_folder_id: str, report_folder_id: str, bucket: dict
+) -> int:
+    """The project's UPLOAD_TASK, created with its UPLOAD_VIEW if missing; its ID. bucket is its stack's outputs."""
+    for task in CurationTask.list(project_id=project_id, synapse_client=syn):
+        if task.data_type == UPLOAD_TASK:
+            return task.task_id
+    view_id = find_entity_id(UPLOAD_VIEW, report_folder_id, synapse_client=syn)
+    if view_id is None:
+        view_id = (
+            EntityView(
+                name=UPLOAD_VIEW,
+                parent_id=report_folder_id,
+                scope_ids={project_id},
+                view_type_mask=ViewTypeMask.FILE,
+                include_default_columns=True,
+            )
+            .store(synapse_client=syn)
+            .id
+        )
+    return (
+        CurationTask(
+            project_id=project_id,
+            data_type=UPLOAD_TASK,
+            instructions=_upload_instructions(sts_folder_id, bucket),
+            # None: unassigned
+            assignee_principal_id=assignee_id(project, "upload"),
+            task_properties=FileBasedMetadataTaskProperties(
+                upload_folder_id=sts_folder_id, file_view_id=view_id
+            ),
+        )
+        .store(synapse_client=syn)
+        .task_id
+    )
+
+
+def _upload_instructions(sts_folder_id: str, bucket: dict) -> str:
+    return (
+        "Draft each batch's sidecar with the RDDC model's tool, rddc-sidecar "
+        "(https://github.com/Sage-Bionetworks/rddc-sidecar): rddc-sidecar generate <local-dir> "
+        f"--source-id {bucket['SourceId']} --contributor-id {bucket['ContributorId']} "
+        f"--bucket {bucket['BucketName']} --prefix '{{sourceId}}/{{batchId}}/' "
+        "--batch-id <batchId> --contributor-contact <email>, adding "
+        "--attest-direct-identifiers-removed once direct identifiers are removed. Then accept "
+        "or correct the values it inferred (rddc-sidecar confirm <local-dir>/_sidecar.json) and "
+        "check the sidecar against the files (rddc-sidecar validate <local-dir>/_sidecar.json). "
+        "Upload each batch with contribute.py, one file from "
+        f"{CONTRIBUTE_URL} that needs Python with synapseclient and boto3: "
+        f"python contribute.py --sts-folder {sts_folder_id} <local-dir>. <local-dir> holds "
+        "exactly one *_sidecar.json, at its top level, whose url "
+        f"is s3://{bucket['BucketName']}/<s3-folder>/. The command uploads <local-dir> there "
+        "with read-write "
+        "STS credentials, the sidecar last; the sidecar's arrival starts indexing the folder "
+        f"into the project at <s3-folder>/. Each batch's report is in {REPORT_FOLDER}."
+    )
 
 
 def verify_principals(syn, project: dict) -> None:
@@ -357,7 +427,7 @@ def apply_project_template(syn, project_id: str, project: dict) -> None:
 
     - teams, and folder permissions (project sharing is the template's acl, ensure_acl())
     - a versioned folder structure (e.g. ingest / staging / release) from a data model
-    - JSON schema bindings, file views and curation tasks
+    - JSON schema bindings, and other file views and curation tasks
     """
     pass
 
@@ -371,15 +441,16 @@ def _report(template: str, results: list, failures: list) -> None:
     lines = [
         f"### Synapse projects ({template})",
         "",
-        f"| Project | ID | Bucket | Upload location | STS folder | {REPORT_FOLDER} |",
-        "|---|---|---|---|---|---|",
+        f"| Project | ID | Bucket | Upload location | STS folder | {REPORT_FOLDER} | Upload task |",
+        "|---|---|---|---|---|---|---|",
     ]
     lines += [
         f"| {r['name']} | {r['project_id']} | `{r['bucket']}` | {r['storage_location_id']} "
-        f"| {r['sts_folder_id']} (location {r['sts_location_id']}) | {r['report_folder_id']} |"
+        f"| {r['sts_folder_id']} (location {r['sts_location_id']}) | {r['report_folder_id']} "
+        f"| {r['upload_task_id']} |"
         for r in results
     ]
-    lines += [f"| {p['name']} | ✗ {e} | | | | |" for p, e in failures]
+    lines += [f"| {p['name']} | ✗ {e} | | | | | |" for p, e in failures]
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a") as f:

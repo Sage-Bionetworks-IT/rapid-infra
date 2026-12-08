@@ -45,6 +45,7 @@ SOURCES = {
         "contributor_id": "org-02",
         "service_account_id": "7654321",
         "pat_secret_arn": SECRET_A.replace("1234567", "7654321"),
+        "files_assignee_id": "3629182",
     },
 }
 
@@ -535,6 +536,8 @@ def test_settings_come_from_the_events_bucket(s3):
     context = run(bucket="provider-b")
     assert context["projectName"] == "RAPID B"
     assert context["patSecretArn"] == SOURCES["provider-b"]["pat_secret_arn"]
+    # The assignee of the batch's files task
+    assert context["filesAssigneeId"] == "3629182"
     # provider-b's source is src-02: the sidecar is for src-01
     assert context["sourceId"] == "src-02"
     assert context["rejected"] is True

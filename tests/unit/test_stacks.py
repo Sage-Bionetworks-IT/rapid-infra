@@ -6,7 +6,7 @@ from aws_cdk import aws_sns as sns
 from aws_cdk.assertions import Match, Template
 
 from src.alarms import LambdaErrorAlarms
-from src.synapse_template import load_template, project_names
+from src.synapse_template import load_template, project_settings
 from src.synapse_bucket_stack import SynapseBucketStack
 from src.sync_pipeline_stack import SyncPipelineStack
 from src.utils import load_context_config
@@ -63,10 +63,14 @@ def pipeline_template(app):
                 "source_id": "src-03",
             },
         ],
-        project_names={
-            "rapid-test-a": "RAPID A",
-            "rapid-test-b": "RAPID B",
-            "rapid-test-c": "RAPID C",
+        # As synapse_template.project_settings() gives them
+        projects={
+            "rapid-test-a": {
+                "project_name": "RAPID A",
+                "files_assignee_id": "3629182",
+            },
+            "rapid-test-b": {"project_name": "RAPID B"},
+            "rapid-test-c": {"project_name": "RAPID C"},
         },
         sync_config=SYNC,
         synapse_aws_account_id="325565585839",
@@ -215,7 +219,7 @@ def test_owner_file_includes_service_account(bucket_template):
 def test_outputs_feed_the_synapse_setup(bucket_template):
     # tools/setup_synapse_projects.py reads these from cdk deploy --outputs-file
     outputs = bucket_template.find_outputs("*")
-    assert {"BucketName", "SynapseServiceAccountId"} <= set(outputs)
+    assert {"BucketName", "SynapseServiceAccountId", "SourceId", "ContributorId"} <= set(outputs)
     assert outputs["SynapseServiceAccountId"]["Value"] == "1234567"
 
 
@@ -293,6 +297,8 @@ def test_prepare_gets_each_buckets_settings_in_its_payload(pipeline_template):
         "sources": {
             "rapid-test-a": {
                 "project_name": "RAPID A",
+                # The files task's assignee
+                "files_assignee_id": "3629182",
                 "source_id": "src-01",
                 "contributor_id": "org-01",
                 "service_account_id": "1234567",
@@ -724,7 +730,7 @@ def test_repo_configs_synthesize(app, env):
             app,
             "pipeline",
             buckets=config["BUCKETS"],
-            project_names=project_names(
+            projects=project_settings(
                 load_template(f"config/synapse/{env}.yaml"), config["BUCKETS"]
             ),
             sync_config=config["SYNC"],

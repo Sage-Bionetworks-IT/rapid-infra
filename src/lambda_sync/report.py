@@ -10,7 +10,11 @@ A run's report, published by Finalize (finalize.py) to the bucket's Synapse proj
   provider bucket, and stores it as a new version of the batch's RecordSet,
   `intake-report <sourceId> <batchId>` in the project's intake-reports folder, with one
   record per (batchId, relativePath): batchId is unique within the source, since a batch's
-  folder is <sourceId>/<batchId>/ (receipt.check_sidecar).
+  folder is <sourceId>/<batchId>/ (receipt.check_sidecar). Then, once a file is registered,
+  the FileView
+  `files <sourceId> <batchId>` of the batch folder with the batch's file-based curation task
+  `files:<sourceId>:<batchId>` on it, assigned to filesAssigneeId, which the sample-sheet
+  generator takes. The task is created once, and never updated.
 
 Every call is made as the bucket's service account, which uploads the CSV and so may use it
 (Synapse lets only a file handle's creator put it in an entity).
@@ -25,7 +29,17 @@ import posixpath
 from synapseclient import Synapse
 from synapseclient.core.async_utils import wrap_async_to_sync
 from synapseclient.core.upload.multipart_upload_async import multipart_upload_string_async
-from synapseclient.models import CsvTableDescriptor, Folder, RecordSet
+from synapseclient.models import (
+    Column,
+    ColumnType,
+    CsvTableDescriptor,
+    CurationTask,
+    EntityView,
+    FileBasedMetadataTaskProperties,
+    Folder,
+    RecordSet,
+    ViewTypeMask,
+)
 from synapseclient.operations import find_entity_id
 
 logger = logging.getLogger()
@@ -50,6 +64,27 @@ UPSERT_KEYS = ["batchId", "relativePath"]
 SYNAPSE_STORAGE = 1
 
 ORPHANED = "in Synapse, but neither in the sidecar nor in S3"
+
+FILES_INSTRUCTIONS = (
+    "This batch's registered files and their metadata, in a file view. The sample-sheet "
+    "generator is started from this task."
+)
+
+
+def _view_column(key: str, values: list) -> Column:
+    """The FileView's column of an annotation, of the type of its values in the rows."""
+    if any(isinstance(v, list) for v in values):
+        # e.g. a file in several file sets
+        kind = {"column_type": ColumnType.STRING_LIST, "maximum_size": 256}
+    elif all(isinstance(v, bool) for v in values):
+        kind = {"column_type": ColumnType.BOOLEAN}
+    elif all(type(v) is int for v in values):
+        kind = {"column_type": ColumnType.INTEGER}
+    elif all(type(v) in (int, float) for v in values):
+        kind = {"column_type": ColumnType.DOUBLE}
+    else:
+        kind = {"column_type": ColumnType.STRING, "maximum_size": 256}
+    return Column(name=key, **kind)
 
 
 def batch_folder(syn: Synapse, project_id: str, prefix: str) -> str | None:
@@ -129,12 +164,34 @@ def csv_text(rows: list) -> str:
     return out.getvalue()
 
 
-def publish(syn: Synapse, run: dict, rows: list) -> dict:
+def publish(syn: Synapse, run: dict, rows: list, folder_id: str | None) -> dict:
     """
-    Store the rows as a new version of the batch's RecordSet. Returns what it published
-    (RunOutcome's published): the RecordSet and its version.
+    Store the rows as a new version of the batch's RecordSet, and create the batch's files task
+    if it does not exist yet: it (and its view of folder_id, the batch folder) waits until a file
+    is registered. A rejected batch registers none: its report is all it writes. The task is
+    never updated: synapseclient's update clears its due date, which a curator may have set.
+    Returns what it published (RunOutcome's published): the RecordSet and its version, the
+    files task and the FileView, None when there is none yet.
     """
+    project_id = run["storage"]["projectId"]
     record_set = store_report(syn, run, rows)
+    # Synapse allows one task per dataType in a project. A task with no team is unassigned.
+    tasks = {
+        task.data_type: task
+        for task in CurationTask.list(project_id=project_id, synapse_client=syn)
+    }
+    files_task = f"files:{run['sourceId']}:{run['batchId']}"
+    if files_task not in tasks and any(row["status"] == "REGISTERED" for row in rows):
+        tasks[files_task] = CurationTask(
+            project_id=project_id,
+            data_type=files_task,
+            instructions=FILES_INSTRUCTIONS,
+            assignee_principal_id=run["filesAssigneeId"],
+            task_properties=FileBasedMetadataTaskProperties(
+                upload_folder_id=folder_id,
+                file_view_id=_ensure_view(syn, run, folder_id, rows),
+            ),
+        ).store(synapse_client=syn)
     logger.info(
         json.dumps(
             {
@@ -145,7 +202,13 @@ def publish(syn: Synapse, run: dict, rows: list) -> dict:
             }
         )
     )
-    return {"recordSetId": record_set.id, "recordSetVersion": record_set.version_number}
+    files = tasks.get(files_task)
+    return {
+        "recordSetId": record_set.id,
+        "recordSetVersion": record_set.version_number,
+        "filesTaskId": files and files.task_id,
+        "fileViewId": files and files.task_properties.file_view_id,
+    }
 
 
 def report_name(run: dict) -> str:
@@ -176,3 +239,36 @@ def store_report(syn: Synapse, run: dict, rows: list) -> RecordSet:
         upsert_keys=UPSERT_KEYS,
         csv_descriptor=CsvTableDescriptor(line_end="\n", is_first_line_header=True),
     ).store(synapse_client=syn)
+
+
+def _ensure_view(syn: Synapse, run: dict, folder_id: str, rows: list) -> str:
+    """
+    The batch's FileView: the files under its folder, with a column per annotation key the rows
+    have; its ID.
+    """
+    # ponytail: the columns are the first registering run's, and a string column holds 256
+    # characters a value: a key a later run adds has no column, and a longer value (an
+    # extension's) does not fit. Add columns to an existing view, sized from the values, if
+    # reruns or extensions need it.
+    values = {}
+    for row in rows:
+        for key, value in row["annotations"].items():
+            values.setdefault(key, []).append(value)
+    name = f"files {run['sourceId']} {run['batchId']}"
+    parent_id = run["storage"]["reportFolderId"]
+    view_id = find_entity_id(name, parent_id, synapse_client=syn)
+    if view_id is None:
+        view_id = (
+            EntityView(
+                name=name,
+                parent_id=parent_id,
+                # Recursive: every subfolder's files too
+                scope_ids={folder_id},
+                view_type_mask=ViewTypeMask.FILE,
+                include_default_columns=True,
+                columns=[_view_column(key, found) for key, found in sorted(values.items())],
+            )
+            .store(synapse_client=syn)
+            .id
+        )
+    return view_id

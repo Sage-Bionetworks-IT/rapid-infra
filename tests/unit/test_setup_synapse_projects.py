@@ -1,4 +1,5 @@
 import importlib.util
+import inspect
 import json
 import logging
 from pathlib import Path
@@ -7,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 import yaml
 from synapseclient.core.exceptions import SynapseHTTPError
+from synapseclient.models import CurationTask, EntityView, StorageLocation
 
 ROOT = Path(__file__).parents[2]
 _spec = importlib.util.spec_from_file_location("setup", ROOT / "tools/setup_synapse_projects.py")
@@ -42,6 +44,8 @@ class FakeSynapse:
         self.logins = []  # the PATs logged in with
         self.uncertified = set()
         self.teams = {3629180}  # Synapse's teams; every other ID in a test is a user
+        self.views = {}  # (parent id, name) -> (id, the kwargs it was created with)
+        self.tasks = []  # each FakeCurationTask stored
         self._next = 100
 
     def login(self, *, authToken, silent):
@@ -94,7 +98,8 @@ class FakeSynapse:
 def fake_find_entity_id(name, parent=None, *, synapse_client):
     if parent is None:
         return synapse_client.projects.get(name)
-    return synapse_client.folders.get((parent, name))
+    view = synapse_client.views.get((parent, name))
+    return view[0] if view else synapse_client.folders.get((parent, name))
 
 
 class FakeProject:
@@ -156,8 +161,10 @@ class FakeFolder:
 
 
 class FakeStorageLocation:
-    def __init__(self, *, storage_type, bucket, sts_enabled=None):
-        self.bucket, self.sts = bucket, bool(sts_enabled)
+    def __init__(self, **kwargs):
+        # The fakes take only arguments the real models' constructors take
+        inspect.signature(StorageLocation).bind(**kwargs)
+        self.bucket, self.sts = kwargs["bucket"], bool(kwargs["sts_enabled"])
 
     def store(self, *, synapse_client):
         # Synapse returns the user's existing identical location
@@ -165,6 +172,38 @@ class FakeStorageLocation:
         self.storage_location_id = locations.setdefault(
             (self.bucket, self.sts), 1000 + len(locations)
         )
+        return self
+
+
+class FakeEntityView:
+    def __init__(self, **kwargs):
+        inspect.signature(EntityView).bind(**kwargs)
+        self.kwargs = kwargs
+
+    def store(self, *, synapse_client):
+        synapse_client._next += 1
+        self.id = f"syn{synapse_client._next}"
+        key = (self.kwargs["parent_id"], self.kwargs["name"])
+        synapse_client.views[key] = (self.id, self.kwargs)
+        return self
+
+
+class FakeCurationTask:
+    def __init__(self, **kwargs):
+        inspect.signature(CurationTask).bind(**kwargs)
+        self.kwargs, self.data_type = kwargs, kwargs["data_type"]
+
+    @classmethod
+    def list(cls, *, project_id, synapse_client):
+        return (t for t in synapse_client.tasks if t.kwargs["project_id"] == project_id)
+
+    def store(self, *, synapse_client):
+        # Only ever created (an update would clear the task's due date), one per dataType in a
+        # project
+        tasks = self.list(project_id=self.kwargs["project_id"], synapse_client=synapse_client)
+        assert self.data_type not in {t.data_type for t in tasks}
+        self.task_id = 10 + len(synapse_client.tasks)
+        synapse_client.tasks.append(self)
         return self
 
 
@@ -181,6 +220,8 @@ def syn(monkeypatch):
     monkeypatch.setattr(setup, "Folder", FakeFolder)
     monkeypatch.setattr(setup, "StorageLocation", FakeStorageLocation)
     monkeypatch.setattr(setup, "UserProfile", FakeUserProfile)
+    monkeypatch.setattr(setup, "EntityView", FakeEntityView)
+    monkeypatch.setattr(setup, "CurationTask", FakeCurationTask)
 
     def fake_synapse(**kwargs):
         # Never synapseclient's cached default client, which another account could replace
@@ -195,7 +236,12 @@ def syn(monkeypatch):
 # A project entry, as the Synapse template gives it
 PROJECT = {"name": "RAPID A", "bucket": "$ref.BucketName.rapid-test-a"}
 # The bucket stacks' outputs
-BUCKET = {"BucketName": "rapid-test-a", "SynapseServiceAccountId": SERVICE_ACCOUNT}
+BUCKET = {
+    "BucketName": "rapid-test-a",
+    "SynapseServiceAccountId": SERVICE_ACCOUNT,
+    "SourceId": "src-01",
+    "ContributorId": "org-01",
+}
 BUCKET_B = {**BUCKET, "BucketName": "rapid-test-b"}
 PROJECT_B = {"name": "RAPID B", "bucket": "$ref.BucketName.rapid-test-b"}
 
@@ -223,6 +269,7 @@ def test_creates_the_project_on_the_deployed_bucket_with_the_sts_shim(syn):
         "sts_folder_id": sts_folder_id,
         "sts_location_id": sts_location_id,
         "report_folder_id": report_folder_id,
+        "upload_task_id": syn.tasks[0].task_id,
     }
     assert syn.settings[project_id] == [location_id]
     assert syn.settings[sts_folder_id] == [sts_location_id]
@@ -260,10 +307,51 @@ def test_logs_the_contribute_command_for_the_provider(syn, caplog):
 
 def test_rerun_changes_nothing(syn):
     first = setup.setup_project(syn, SERVICE_ACCOUNT, PROJECT, BUCKET)
-    state = (dict(syn.projects), dict(syn.folders), dict(syn.settings))
+    state = (dict(syn.projects), dict(syn.folders), dict(syn.settings), dict(syn.views))
 
     assert setup.setup_project(syn, SERVICE_ACCOUNT, PROJECT, BUCKET) == first
-    assert (syn.projects, syn.folders, syn.settings) == state
+    assert (syn.projects, syn.folders, syn.settings, syn.views) == state
+    assert len(syn.tasks) == 1
+
+
+def test_the_upload_task_is_on_the_sts_folder_with_a_view_of_the_project(syn):
+    project = {**PROJECT, "assignees": {"upload": {"user_id": 7000001}}}
+    result = setup.setup_project(syn, SERVICE_ACCOUNT, project, BUCKET)
+
+    (task,) = syn.tasks
+    ((view_id, view),) = syn.views.values()
+    assert task.kwargs["project_id"] == result["project_id"]
+    assert task.kwargs["data_type"] == "upload"
+    assert task.kwargs["assignee_principal_id"] == "7000001"
+    assert task.kwargs["task_properties"] == setup.FileBasedMetadataTaskProperties(
+        upload_folder_id=result["sts_folder_id"], file_view_id=view_id
+    )
+    instructions = task.kwargs["instructions"]
+    assert f"python contribute.py --sts-folder {result['sts_folder_id']}" in instructions
+    assert setup.CONTRIBUTE_URL in instructions
+    # The contributor's draft names what the run checks: the bucket's sourceId and contributorId
+    assert (
+        "rddc-sidecar generate <local-dir> --source-id src-01 --contributor-id org-01 "
+        "--bucket rapid-test-a --prefix '{sourceId}/{batchId}/'" in instructions
+    )
+    assert instructions.index("rddc-sidecar validate") < instructions.index("contribute.py")
+    assert view["name"] == "files" and view["parent_id"] == result["report_folder_id"]
+    assert view["scope_ids"] == {result["project_id"]}
+    assert view["view_type_mask"] == setup.ViewTypeMask.FILE
+
+
+def test_an_upload_task_without_an_assignee_is_unassigned(syn):
+    setup.setup_project(syn, SERVICE_ACCOUNT, PROJECT, BUCKET)
+    assert syn.tasks[0].kwargs["assignee_principal_id"] is None
+
+
+def test_an_existing_upload_task_is_left_as_it_is(syn):
+    setup.setup_project(syn, SERVICE_ACCOUNT, PROJECT, BUCKET)
+    # Assigned in the template after the task was made
+    project = {**PROJECT, "assignees": {"upload": {"user_id": 7000001}}}
+    setup.setup_project(syn, SERVICE_ACCOUNT, project, BUCKET)
+    (task,) = syn.tasks
+    assert task.kwargs["assignee_principal_id"] is None
 
 
 def test_existing_project_loses_every_other_upload_location(syn):

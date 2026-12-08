@@ -109,7 +109,7 @@ def _publish(event: dict, rows: list) -> dict | None:
             _drop_unused_activity(syn, activity_id)
         folder_id = report.batch_folder(syn, event["storage"]["projectId"], event["prefix"])
         rows.extend(report.orphaned_rows(syn, event, folder_id, rows))
-        published = {**report.publish(syn, event, rows), "batchFolderId": folder_id}
+        published = {**report.publish(syn, event, rows, folder_id), "batchFolderId": folder_id}
     except Exception:
         _clients.pop(secret_arn, None)
         logger.exception(json.dumps({"event": "report_failed", "runId": event["runId"]}))

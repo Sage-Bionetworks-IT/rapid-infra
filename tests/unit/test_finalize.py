@@ -15,7 +15,12 @@ RECEIPT = "runs/run-1/receipt.json"
 MAP = "runs/run-1/map"
 OUTCOME = "runs/run-1/outcome.json"
 # What report.publish returns
-IDS = {"recordSetId": "syn20", "recordSetVersion": 3}
+IDS = {
+    "recordSetId": "syn20",
+    "recordSetVersion": 3,
+    "filesTaskId": 12,
+    "fileViewId": "syn21",
+}
 
 
 class FakeS3:
@@ -90,7 +95,8 @@ def published(monkeypatch):
         assert folder_id == "syn7"
         return calls["orphaned"]
 
-    def fake_publish(syn, run, rows):
+    def fake_publish(syn, run, rows, folder_id):
+        assert folder_id == "syn7"
         if calls["error"]:
             raise calls["error"]
         calls["published"].append((syn, run, [dict(row) for row in rows]))
