@@ -24,9 +24,10 @@ provider (contribute.py, STS credentials from <project>/sts)
         Prepare         take the folder's lock (held by a running sync: BatchBusy), check the
                         sidecar and the folder, write the receipt; the bucket's Synapse project
                         and service account come from config
-        ResolveStorage  look up the project and its (non-STS) storage location on the bucket
-                        (set up after each deploy by tools/setup_synapse_projects.py, never here),
-                        and make the run's provenance activity
+        ResolveStorage  look up the project, its (non-STS) storage location on the bucket and
+                        its intake-reports folder (set up after each deploy by
+                        tools/setup_synapse_projects.py, never here), reject a batchId that
+                        another folder's report has, and make the run's provenance activity
         WaitForSubmitter
                         wait up to SYNC.submitter_wait_seconds for who uploaded the sidecar
                         (CloudTrail, below), else go on without it
@@ -37,7 +38,10 @@ provider (contribute.py, STS credentials from <project>/sts)
                             <project>/<folder>/... (the same path as in S3), with the
                             sidecar's MD5, the listed size, the sidecar's content type and
                             the file's annotations (no object is read)
-        Finalize        each file's result and the run's outcome; releases the lock
+        Finalize        each file's result, the run's report published to Synapse (a
+                        RecordSet in <project>/intake-reports) and the run's outcome; deletes
+                        the run's activity, and each one its in-place updates left, if no file
+                        is linked to it; releases the lock
     → receipts and per-file results in the results bucket; a failed execution emails ALARM_EMAIL
 ```
 
@@ -93,16 +97,21 @@ project's `team_ids` is a team (`POST /teamList`) and each `user_ids` a user
 3. Creates the empty STS "shim" folder (`sts_folder`, default `sts`), with an STS location on the
    whole bucket: contributors with edit and delete access on it get read-write STS credentials to
    upload.
-4. Makes the project's sharing settings match its `acl`, the way CloudFormation makes a stack
+4. Creates the `intake-reports` folder at the project root, where every batch's
+   [report](#the-report) goes. It is apart from the data folders, so reports can get an access
+   requirement of their own; the setup sets none. The pipeline finds it by
+   name and never creates it.
+5. Makes the project's sharing settings match its `acl`, the way CloudFormation makes a stack
    match its template: each team or user in it gets exactly that permission level (`view`,
    `download`, `edit`, `edit_delete` or `admin`, as in Synapse's sharing dialog), and anyone else
    (shared by hand, public access) is removed. The service account's own access is never
    changed. Share projects in the template, not in Synapse: changes made by hand are undone.
-5. `apply_project_template()`: a placeholder for the rest of the project setup (teams, folder
+6. `apply_project_template()`: a placeholder for the rest of the project setup (teams, folder
    permissions, folder structures, schema bindings, file views, curation tasks),
    along the lines of [htan2_project_setup](https://github.com/ncihtan/htan2_project_setup).
 
-The job summary lists each project's ID, bucket, upload location and STS folder; the log also
+The job summary lists each project's ID, bucket, upload location, STS folder and
+`intake-reports` folder; the log also
 has each project's `contribute.py` command for its provider. A project that fails (say,
 its bucket stack is missing from the outputs) does not stop the others; fix it and use "Re-run
 failed jobs".
@@ -171,7 +180,7 @@ service account's locations (Synapse uploads, STS credentials), which takes perm
 project, not ownership of the bucket.
 
 `SYNC` in `config/aws/base.yaml` sizes the pipeline: `prepare_memory_mb` (2048),
-`sync_memory_mb` (1024) and `finalize_memory_mb` (1024) are the Prepare, sync and Finalize
+`sync_memory_mb` (1024) and `finalize_memory_mb` (2048) are the Prepare, sync and Finalize
 Lambdas' memory (128 to 10240 MB), and `run_timeout_hours` (24, at most 8760) is how long a run
 may take before the state machine times it out. A batch that outgrows them fails or times out;
 raise them in config and deploy.
@@ -274,8 +283,9 @@ uploaded.
 ### Checks
 
 Prepare runs every check and records every issue it finds in the run's receipt,
-`runs/<execution name>/receipt.json` in the results bucket: one row for the sidecar and one for
-each file. The batch is **rejected**, and no file is synced, when:
+`runs/<execution name>/receipt.json` in the results bucket (kept `SYNC.runs_retention_days`,
+365): one row for the sidecar and one for each file. The batch is **rejected**, and no file is
+synced, when:
 
 - the sidecar is not a JSON object;
 - the sidecar is at the bucket's root, or a segment of its folder cannot name a Synapse folder;
@@ -290,6 +300,10 @@ each file. The batch is **rejected**, and no file is synced, when:
 - the sidecar fails the JSON Schema or a model rule (unique `@id`s, unique `contentUrl`s,
   `hasPart` references that resolve).
 
+`ResolveStorage` then rejects the batch the same way when the source's report of its `batchId`
+([below](#the-report)) names another folder in its `batchFolder`: "`batchId` `<id>` is already
+used by `<that folder>`". A report without `batchFolder` names none.
+
 Each file (a `cr:FileObject`'s `contentUrl`, compared with the latest version of each object
 under the folder) gets a row. Only a file without a finding is listed for registering, in
 `runs/<execution name>/items.json`:
@@ -303,9 +317,54 @@ under the folder) gets a row. Only a file without a finding is listed for regist
 
 Each listed file's row gets its result from the Map: `REGISTERED` (`created`, `new version`, `metadata updated`,
 `annotations updated` or `unchanged`), or `ERROR` with the reason; a file the Map did not process is `ERROR`
-`not processed`. Finalize then gives each run an outcome: `SUCCEEDED`,
-`SUCCEEDED_WITH_FINDINGS` (a rejection or any finding; the execution succeeds) or `FAILED` (a
-step or a file failed; the execution fails).
+`not processed`. Finalize then publishes the run's [report](#the-report), and gives the run its
+outcome.
+
+### The report
+
+Every run that Prepare does not turn away as busy writes a report to the project, rejected and
+failed runs too: Finalize logs in as the bucket's service account and stores the CSV as a new
+version of the batch's RecordSet, `intake-report <sourceId> <batchId>` in `intake-reports`:
+one RecordSet per batch, and a version for each run whose CSV differs from the latest one (a
+run with the same report adds none). The CSV is uploaded to Synapse's own storage
+(storage location 1), never to the provider bucket, and the pipeline sets no access requirement
+on it. Its records are keyed by `batchId` and `relativePath`, and its `batchFolder` annotation is
+the batch's folder, `s3://<bucket>/<folder>/`, which holds that `batchId`. A batch whose sidecar
+cannot be read, whose `url` is not its own folder, or whose `batchId` another folder holds, is
+named after its folder instead of its `batchId`: `_` and the folder with each `/` as `_`
+(`_root` for the bucket's root), so that it never writes another batch's report.
+
+It has one row per file in the sidecar, in S3 or under the batch's Synapse folder, plus the
+sidecar's own row when the sidecar has an issue or a warning. Its columns, in order:
+
+`batchId`, `relativePath` (relative to the batch folder), `status`, `expectedSize` (the
+sidecar's `contentSize`), `observedSize` (S3's), `expectedMd5`, `checksumVerification` (always
+`UNVERIFIED`), `missingMetadata`, `s3VersionId`, `fileHandleId`, `entityId` (`syn<id>.<version>`),
+`message`, then one column per [annotation](#synapse-metadata) key a row has, sorted. A list
+is JSON (`["a", "b"]`), a boolean `true` or `false`, and a missing value an empty cell.
+
+| Status | The row |
+|---|---|
+| `REGISTERED` | a file in Synapse now; `message` is `created`, `new version`, `metadata updated`, `annotations updated`, `provenance linked` or `unchanged` |
+| `MISSING`, `SIZE_MISMATCH`, `CHECKSUM_MISSING`, `UNEXPECTED` | a file Prepare did not register ([Checks](#checks)) |
+| `METADATA_MISSING` | the sidecar's row when no `submittedBy` is known |
+| `ERROR` | the sidecar's row of a rejected batch (every issue in `message`), a file not registered because of it, or a file that failed or was not processed |
+| `ORPHANED` | a file under the batch's Synapse folder that is in neither the sidecar nor S3. It is not deleted |
+
+The run's outcome: `SUCCEEDED` (every row `REGISTERED`), `SUCCEEDED_WITH_FINDINGS` (a rejected
+sidecar or any other status; the execution succeeds) or `FAILED` (a step failed, a file is
+`ERROR` in a batch that was not rejected, or the report could not be published; the execution
+fails and emails `ALARM_EMAIL`). A run whose `ResolveStorage` failed has no project, so no
+report. Finalize releases the batch's lock whatever happens while publishing.
+
+Every run that reaches Finalize, rejected and failed runs too, also records its outcome in
+`runs/<execution name>/outcome.json` in the results bucket
+([`RunOutcome`](schema/README.md#runoutcome)): the outcome, whether the batch was rejected, the
+rows exactly as the report has them, the batch, its folder and the run ID, what it published
+(the RecordSet and its version, and the batch's Synapse folder; null when it published
+nothing), the run's provenance activity, and `submittedBy` with how it was decided
+(`submitter`: a Synapse upload session, other credentials, no CloudTrail record in time, or not
+checked for a rejected batch).
 
 ### Synapse metadata
 
@@ -345,7 +404,9 @@ uploaded again, an older activity points at the newer sidecar. Each file the run
 current version's `generatedBy` (no new version), and so is a file whose current version has
 none (`provenance linked`, e.g. after a link failed); an `unchanged` file keeps the activity it
 had. A run of the same sidecar again (e.g. after a failed run) gets its own activity: the run
-reads each file's state from Synapse, not from an earlier run.
+reads each file's state from Synapse, not from an earlier run. Finalize deletes the run's
+activity when no file is linked to it, as after a run whose every file is `unchanged`, and an
+earlier run's once this run's annotation or metadata updates have moved its last file off it.
 
 ### Who uploaded the sidecar (`submittedBy`)
 
@@ -362,9 +423,11 @@ For each such event, a recorder Lambda writes
 Synapse STS session's name (`sts-<user ID>-<entity ID>`), or none for a write with other
 credentials. Before the Map, `WaitForSubmitter` waits up to `SYNC.submitter_wait_seconds` (300;
 at most 840) for the record of the sidecar version the run read; CloudTrail usually delivers
-within 5 minutes. Without it the run goes on: no file it lists has a `submittedBy` (one an
+within 5 minutes. Without a user the run goes on: no file it lists has a `submittedBy` (one an
 earlier run set is removed), and the sidecar's row is `METADATA_MISSING` with `submittedBy`
-in its `missingMetadata`.
+in its `missingMetadata`. Its message gives the cause: a record that names no user means the
+sidecar was "not uploaded with Synapse STS credentials"; no record by then means "CloudTrail's
+record of the upload did not arrive in time".
 
 ### One sync per batch
 
@@ -507,10 +570,11 @@ For a dev → stage → prod flow, e.g. to try real provider data before prod:
 3. Send the provider the `contribute.py` command the setup job prints in its log, with the
    `sts` folder's ID (also in the job summary).
 
-The pipeline never creates a project or storage location: each execution's `ResolveStorage`
-step looks up the bucket's project by name and its non-STS storage location on the bucket. If
-either is missing (the setup job failed, or has not run yet), the execution fails without
-retrying and emails `ALARM_EMAIL`; rerun the setup job, then re-upload the sidecar.
+The pipeline never creates a project, storage location or folder of reports: each execution's
+`ResolveStorage` step looks up the bucket's project by name, its non-STS storage location on the
+bucket and its `intake-reports` folder. If any is missing (the setup job failed, or has not run
+yet), the execution fails without retrying and emails `ALARM_EMAIL`; rerun the setup job, then
+re-upload the sidecar.
 
 ### Watching a sync
 
@@ -520,7 +584,7 @@ aws --profile <profile> stepfunctions list-executions --state-machine-arn \
     --query "Stacks[0].Outputs[?OutputKey=='SyncStateMachineArn'].OutputValue" --output text)
 ```
 
-Each run's receipt and items (`runs/<execution name>/`) and the Map's per-file results
+Each run's receipt, items and outcome (`runs/<execution name>/`) and the Map's per-file results
 (`runs/<execution name>/map/`: `REGISTERED` with `created` / `new version` / `unchanged`, or
 `ERROR` with the error) are in the `ResultsBucketName` output bucket. Lambda logs carry one `{"event": "file_sync", ...}` line per
 file.

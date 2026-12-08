@@ -49,6 +49,11 @@
       "description": "The name of the batch's report and tasks: the sidecar's `batchId` if its `url` is its own folder, else a name made from the folder (`_root` for the bucket's root).",
       "type": "string"
     },
+    "folderBatchId": {
+      "title": "Folder batch",
+      "description": "The name made from the batch's folder, which names its report, tasks and message instead of `batchId` when another folder holds that `batchId` (Finalize).",
+      "type": "string"
+    },
     "sidecarId": {
       "title": "Sidecar",
       "description": "The sidecar's `@id`, which every file the run indexes is annotated with; null for a rejected batch.",
@@ -146,6 +151,7 @@
     "sourceId",
     "contributorId",
     "batchId",
+    "folderBatchId",
     "sidecarId",
     "sidecarVersion",
     "projectName",

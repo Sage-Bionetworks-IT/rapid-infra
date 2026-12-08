@@ -31,12 +31,13 @@ SYNC:
   prepare_memory_mb: 2048
   # Memory (MB) of the sync Lambda, each run a Map batch of files_per_batch files
   sync_memory_mb: 1024
-  # Memory (MB) of the Finalize Lambda
-  finalize_memory_mb: 1024
+  # Memory (MB) of the Finalize Lambda, which builds the whole report
+  finalize_memory_mb: 2048
   # Hours a run may take before the state machine times it out
   run_timeout_hours: 24
-  # Days the per-run result files are kept in the results bucket
-  results_retention_days: 90
+  # Days each run's files (runs/<runId>/) are kept in the results bucket. The run's report, in
+  # Synapse, is kept for good
+  runs_retention_days: 365
   # Seconds a run waits for CloudTrail's record of who uploaded its sidecar (submittedBy) before
   # it goes on without it, with a warning. CloudTrail usually delivers within 5 minutes. At most
   # 840: the waiting Lambda's timeout is a minute more, within Lambda's 15-minute limit

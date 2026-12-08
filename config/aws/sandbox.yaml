@@ -13,7 +13,6 @@ SYNAPSE:
 
 SYNC:
   tolerated_failure_percentage: 0
-  results_retention_days: 7
 
 ALARM_EMAIL: ""
 

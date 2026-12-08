@@ -9,10 +9,10 @@ Input (the state machine's payload):
                             "service_account_id", "pat_secret_arn"}}}
 Output, the run context:
     {"runId", "executionArn", "bucket", "prefix", "sidecarKey",
-     "sidecarVersionId", "sourceId", "contributorId", "batchId", "sidecarId", "sidecarVersion",
-     "projectName", "runAsPrincipalId", "patSecretArn", "filesAssigneeId", "notify",
-     "annotationKeys", "receiptKey", "itemsKey", "mapResultsPrefix", "itemCount", "rejected",
-     "busy"}
+     "sidecarVersionId", "sourceId", "contributorId", "batchId", "folderBatchId", "sidecarId",
+     "sidecarVersion", "projectName", "runAsPrincipalId", "patSecretArn", "filesAssigneeId",
+     "notify", "annotationKeys", "receiptKey", "itemsKey", "mapResultsPrefix", "itemCount",
+     "rejected", "busy"}
 
 1. Open the sidecar (its key, ETag and version; not yet its content) and take its folder's lock.
    If a running execution holds it, return busy: true and do nothing else.
@@ -93,6 +93,8 @@ def handler(event, _context):
         "sourceId": source["source_id"],
         "contributorId": source["contributor_id"],
         "batchId": None,
+        # What names the report instead when another folder has the batchId (finalize.py)
+        "folderBatchId": receipt.batch_name(None, prefix, bucket),
         "sidecarId": None,
         "sidecarVersion": None,
         "projectName": source["project_name"],

@@ -41,7 +41,12 @@
     {
       "const": "ERROR",
       "title": "Error",
-      "description": "The sidecar's row of a rejected batch, with every issue in `message`, a file not registered because the batch was rejected, or a file that failed (`indexing failed`) or was not processed (`not processed`)."
+      "description": "The sidecar's row of a rejected batch, with every issue in `message`, a file not registered because of it, or a file that failed (`indexing failed`) or was not processed (`not processed`)."
+    },
+    {
+      "const": "ORPHANED",
+      "title": "Orphaned",
+      "description": "A file under the batch's Synapse folder that is in neither the sidecar nor S3. It is not deleted."
     }
   ]
 }

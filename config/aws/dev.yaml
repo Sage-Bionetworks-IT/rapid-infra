@@ -2,7 +2,6 @@ ALARM_EMAIL: "aws-rapid-dev@sagebase.org"
 
 SYNC:
   tolerated_failure_percentage: 0
-  results_retention_days: 30
 
 BUCKETS:
   # Globally unique S3 bucket name (lowercase, digits, dashes). Also names the stack

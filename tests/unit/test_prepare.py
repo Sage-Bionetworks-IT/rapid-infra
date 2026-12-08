@@ -224,6 +224,8 @@ def test_good_batch(s3):
         "sourceId": SOURCE,
         "contributorId": CONTRIBUTOR,
         "batchId": BATCH,
+        # The report's name if another folder has the batchId
+        "folderBatchId": f"_{SOURCE}_{BATCH}",
         "sidecarId": sidecar["@id"],
         "sidecarVersion": "0.1.0",
         "projectName": "RAPID A",

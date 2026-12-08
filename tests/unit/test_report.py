@@ -1,0 +1,277 @@
+import csv
+import io
+import json
+from types import SimpleNamespace
+
+import pytest
+
+import report
+
+FILE = "org.sagebionetworks.repo.model.FileEntity"
+FOLDER = "org.sagebionetworks.repo.model.Folder"
+
+
+class FakeSynapse:
+    """
+    In-memory Synapse behind fakes of the synapseclient calls report.py makes (patched in
+    below): entities by parent and name, uploads, and each RecordSet's versions.
+    """
+
+    def __init__(self):
+        self.entities = {}  # (parent ID, name) → {"id", "type", "version"}
+        self.uploads = []  # (text, kwargs) of each file handle uploaded
+        self.record_sets = {}  # ID → the kwargs each version was stored with
+        self._next = 100
+
+    def new_id(self):
+        self._next += 1
+        return f"syn{self._next}"
+
+    def put(self, path, parent="syn1", kind=FILE, version=1):
+        """Folders down to path's, then path itself (a file by default); its ID."""
+        *folders, name = path.split("/")
+        for folder in folders:
+            parent = self.put(folder, parent, FOLDER) if folder else parent
+        key = (parent, name)
+        if key not in self.entities:
+            self.entities[key] = {"id": self.new_id(), "type": kind, "version": version}
+        return self.entities[key]["id"]
+
+
+def fake_find_entity_id(name, parent, *, synapse_client):
+    entity = synapse_client.entities.get((parent, name))
+    return entity and entity["id"]
+
+
+class FakeFolder:
+    def __init__(self, *, id, name):
+        assert name, "a name, so that the walk need not get the folder"
+        self.id, self.name = id, name
+
+    def walk(self, *, include_types, synapse_client):
+        assert include_types == ["folder", "file"]
+        yield from _walk(synapse_client, self.name, self.id)
+
+
+def _walk(syn, path, folder_id):
+    """os.walk's order, with EntityHeader-like children, as Folder.walk()."""
+    children = [
+        SimpleNamespace(name=name, id=e["id"], type=e["type"], version_number=e["version"])
+        for (parent, name), e in syn.entities.items()
+        if parent == folder_id
+    ]
+    folders = [c for c in children if c.type == FOLDER]
+    yield (path, folder_id), folders, [c for c in children if c.type != FOLDER]
+    for folder in folders:
+        yield from _walk(syn, f"{path}/{folder.name}", folder.id)
+
+
+def fake_upload(syn, text, **kwargs):
+    syn.uploads.append((text, kwargs))
+    return f"fh{len(syn.uploads)}"
+
+
+class FakeRecordSet:
+    def __init__(self, **kwargs):
+        self.kwargs = kwargs
+
+    def store(self, *, synapse_client):
+        # Like RecordSet.store() with create_or_update: found by parent and name, then a version
+        syn, kwargs = synapse_client, self.kwargs
+        key = (kwargs["parent_id"], kwargs["name"])
+        if key not in syn.entities:
+            syn.entities[key] = {"id": syn.new_id(), "type": "RecordSet", "version": 0}
+        entity = syn.entities[key]
+        entity["version"] += 1
+        syn.record_sets.setdefault(entity["id"], []).append(kwargs)
+        self.id, self.version_number = entity["id"], entity["version"]
+        return self
+
+
+@pytest.fixture
+def syn(monkeypatch):
+    monkeypatch.setattr(report, "find_entity_id", fake_find_entity_id)
+    monkeypatch.setattr(report, "Folder", FakeFolder)
+    monkeypatch.setattr(report, "multipart_upload_string_async", fake_upload)
+    # The fakes return their results, not coroutines
+    monkeypatch.setattr(report, "wrap_async_to_sync", lambda value: value)
+    monkeypatch.setattr(report, "RecordSet", FakeRecordSet)
+    world = FakeSynapse()
+    world.put("intake-reports", kind=FOLDER)
+    return world
+
+
+RUN = {
+    "runId": "run-1",
+    "bucket": "provider-a",
+    "prefix": "src-01/fx-01/",
+    "sourceId": "src-01",
+    "batchId": "fx-01",
+    "rejected": False,
+    "storage": {"projectId": "syn1", "reportFolderId": "syn101"},
+}
+
+
+def _row(path, status="REGISTERED", **fields):
+    """A report row as Finalize has it: every column, and the file's annotations."""
+    return {
+        **dict.fromkeys(report.COLUMNS),
+        "batchId": "fx-01",
+        "relativePath": path,
+        "status": status,
+        "checksumVerification": "UNVERIFIED",
+        "missingMetadata": [],
+        "annotations": {},
+        **fields,
+    }
+
+
+def _csv(text):
+    return list(csv.reader(io.StringIO(text), escapechar="\\", doublequote=False))
+
+
+def test_csv_has_the_columns_in_order_then_each_annotation_key_sorted():
+    rows = [
+        _row("a.csv", annotations={"modality": "clinical_tabular", "recordCount": 3}),
+        _row("b.ndjson", annotations={"resourceType": "Patient", "modality": "fhir"}),
+    ]
+    header, a, b = _csv(report.csv_text(rows))
+    assert header == [*report.COLUMNS, "modality", "recordCount", "resourceType"]
+    assert header[:12] == [
+        "batchId",
+        "relativePath",
+        "status",
+        "expectedSize",
+        "observedSize",
+        "expectedMd5",
+        "checksumVerification",
+        "missingMetadata",
+        "s3VersionId",
+        "fileHandleId",
+        "entityId",
+        "message",
+    ]
+    # A key a row does not have is empty
+    assert a[12:] == ["clinical_tabular", "3", ""]
+    assert b[12:] == ["fhir", "", "Patient"]
+
+
+def test_csv_encodes_lists_as_json_booleans_lowercase_and_none_empty():
+    row = _row(
+        "a.csv",
+        expectedSize=5,
+        missingMetadata=["recordCount", "submittedBy"],
+        annotations={"fileSetId": ["set-1", "set-2"], "synthetic": False, "containsDates": True},
+    )
+    header, line = _csv(report.csv_text([row]))
+    cells = dict(zip(header, line))
+    assert cells["missingMetadata"] == '["recordCount", "submittedBy"]'
+    assert json.loads(cells["fileSetId"]) == ["set-1", "set-2"]
+    assert (cells["synthetic"], cells["containsDates"]) == ("false", "true")
+    assert cells["expectedSize"] == "5"
+    assert cells["observedSize"] == cells["entityId"] == ""
+
+
+def test_csv_escapes_quotes_backslashes_commas_and_newlines():
+    message = "schema: $.x: 'a' does not match \"^\\d+$\", or\na, b"
+    text = report.csv_text([_row("a.csv", message=message)])
+    # Synapse reads a lone backslash as an escape (CsvTableDescriptor's default)
+    assert "\\\\d" in text
+    assert _csv(text)[1][11] == message
+
+
+@pytest.mark.parametrize("start", ["=", "+", "-", "@", "\t", "\r"])
+def test_csv_cells_a_spreadsheet_would_run_as_formulas_start_with_a_quote(start):
+    value = f'{start}HYPERLINK("https://example.org")'
+    row = _row(
+        f"{start}a.csv", batchId=f"{start}fx-01", message=value, annotations={"resourceType": value}
+    )
+
+    header, line = _csv(report.csv_text([row]))
+
+    cells = dict(zip(header, line))
+    assert cells["message"] == cells["resourceType"] == "'" + value
+    # The upsert key's columns keep a leading + or -
+    quote = "" if start in "+-" else "'"
+    assert cells["relativePath"] == f"{quote}{start}a.csv"
+    assert cells["batchId"] == f"{quote}{start}fx-01"
+
+
+def test_csv_of_no_rows_is_the_header():
+    assert report.csv_text([]) == ",".join(report.COLUMNS) + "\n"
+
+
+def test_batch_folder_is_the_folder_at_the_prefix(syn):
+    folder_id = syn.put("src-01/fx-01", kind=FOLDER)
+    assert report.batch_folder(syn, "syn1", "src-01/fx-01/") == folder_id
+
+
+@pytest.mark.parametrize("prefix", ["src-01/fx-02/", "src-02/fx-01/", ""])
+def test_no_batch_folder(syn, prefix):
+    # Nothing was indexed there, or the sidecar was at the bucket's root
+    syn.put("src-01/fx-01", kind=FOLDER)
+    assert report.batch_folder(syn, "syn1", prefix) is None
+
+
+def test_orphaned_rows_are_the_files_no_row_names(syn):
+    folder_id = syn.put("src-01/fx-01", kind=FOLDER)
+    syn.put("src-01/fx-01/a.csv")
+    syn.put("src-01/fx-01/sub/deep/b.csv")
+    gone = syn.put("src-01/fx-01/sub/gone.csv", version=3)
+    syn.put("src-01/fx-01/old.csv")
+    # Another batch's file
+    syn.put("src-01/fx-02/c.csv")
+    rows = [_row("a.csv"), _row("sub/deep/b.csv", "MISSING"), _row("old.csv", "UNEXPECTED")]
+
+    assert report.orphaned_rows(syn, RUN, folder_id, rows) == [
+        _row(
+            "sub/gone.csv",
+            "ORPHANED",
+            entityId=f"{gone}.3",
+            message="in Synapse, but neither in the sidecar nor in S3",
+        )
+    ]
+
+
+def test_no_orphaned_rows_without_a_batch_folder(syn):
+    assert report.orphaned_rows(syn, RUN, None, [_row("a.csv")]) == []
+
+
+def test_publish_uploads_the_csv_to_synapse_storage(syn):
+    rows = [_row("a.csv")]
+    report.publish(syn, RUN, rows)
+    ((text, kwargs),) = syn.uploads
+    assert text == report.csv_text(rows)
+    assert kwargs == {
+        "dest_file_name": "intake-report src-01 fx-01.csv",
+        "content_type": "text/csv",
+        # Synapse's own S3, not the provider bucket (the project's upload destination)
+        "storage_location_id": 1,
+        "preview": False,
+    }
+
+
+def test_each_run_stores_a_new_version_of_the_batchs_record_set(syn):
+    report.publish(syn, RUN, [_row("a.csv")])
+    report.publish(syn, {**RUN, "runId": "run-2"}, [_row("a.csv"), _row("b.csv")])
+
+    record_set_id = syn.entities[("syn101", "intake-report src-01 fx-01")]["id"]
+    first, second = syn.record_sets[record_set_id]
+    assert syn.entities[("syn101", "intake-report src-01 fx-01")]["version"] == 2
+    assert (first["data_file_handle_id"], second["data_file_handle_id"]) == ("fh1", "fh2")
+    for stored in (first, second):
+        assert stored["parent_id"] == "syn101"  # the intake-reports folder
+        assert stored["upsert_keys"] == ["batchId", "relativePath"]
+        assert stored["csv_descriptor"].is_first_line_header is True
+        assert stored["csv_descriptor"].escape_character == "\\"
+        assert stored["csv_descriptor"].line_end == "\n"
+        # The folder that holds this batchId, which ResolveStorage compares
+        assert stored["annotations"] == {"batchFolder": ["s3://provider-a/src-01/fx-01/"]}
+
+
+def test_publish_returns_the_record_set_and_the_version_it_stored(syn):
+    first = report.publish(syn, RUN, [_row("a.csv")])
+    second = report.publish(syn, {**RUN, "runId": "run-2"}, [_row("a.csv")])
+    record_set_id = syn.entities[("syn101", "intake-report src-01 fx-01")]["id"]
+    assert first == {"recordSetId": record_set_id, "recordSetVersion": 1}
+    assert second == {"recordSetId": record_set_id, "recordSetVersion": 2}

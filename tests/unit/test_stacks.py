@@ -28,7 +28,7 @@ SYNC = {
     "sync_memory_mb": 1536,
     "finalize_memory_mb": 2560,
     "run_timeout_hours": 6,
-    "results_retention_days": 30,
+    "runs_retention_days": 30,
     "submitter_wait_seconds": 120,
     "trail_retention_days": 60,
 }
@@ -273,9 +273,14 @@ def test_only_the_synapse_lambdas_read_the_pats(pipeline_template):
                     r["Ref"] for r in (resources if isinstance(resources, list) else [resources])
                 )
     secrets = set(_pat_secrets(pipeline_template).values())
-    assert readers == {"sync.handler": secrets, "sync.resolve_storage": secrets}
+    # Finalize publishes the report as the bucket's service account
+    assert readers == {
+        "sync.handler": secrets,
+        "sync.resolve_storage": secrets,
+        "finalize.handler": secrets,
+    }
     for f in functions.values():
-        if f["Properties"]["Handler"].startswith("sync."):
+        if f["Properties"]["Handler"] in readers:
             env = f["Properties"]["Environment"]["Variables"]
             assert env["PYTHONWARNINGS"] == "default::DeprecationWarning"
 
@@ -363,20 +368,25 @@ def test_prepare_can_describe_executions_through_its_own_policy(pipeline_templat
     )
 
 
-def test_finalize_reads_runs_and_releases_locks(pipeline_template):
+def test_finalize_reads_runs_writes_their_outcome_and_releases_locks(pipeline_template):
     results = _results(pipeline_template)
     assert _grants(pipeline_template, "finalize.handler") == {
         ("s3:GetObject", f"{results}/locks/*"),
         ("s3:DeleteObject", f"{results}/locks/*"),
         ("s3:GetObject", f"{results}/runs/*"),
+        # runs/<runId>/outcome.json
+        ("s3:PutObject", f"{results}/runs/*"),
         # To find the Map Run's manifest
         ("s3:ListBucket", results),
     }
-    assert _function(pipeline_template, "finalize.handler")["Environment"]["Variables"] == {
-        "RESULTS_BUCKET": {"Ref": results}
+    finalize_fn = _function(pipeline_template, "finalize.handler")
+    assert finalize_fn["Environment"]["Variables"] == {
+        "RESULTS_BUCKET": {"Ref": results},
+        "PYTHONWARNINGS": "default::DeprecationWarning",
     }
-    # SYNC.finalize_memory_mb
-    assert _function(pipeline_template, "finalize.handler")["MemorySize"] == 2560
+    # SYNC.finalize_memory_mb: a large batch's report, and the walk of its Synapse folder
+    assert finalize_fn["MemorySize"] == 2560
+    assert finalize_fn["Timeout"] == 900
 
 
 def test_the_sync_lambda_and_the_run_take_their_size_from_sync(pipeline_template):
@@ -457,7 +467,11 @@ def test_state_machine_flow(pipeline_template):
     # A rejected batch still gets its storage: Finalize writes its report there
     assert states["CheckRejected"] == {
         "Type": "Choice",
-        "Choices": [{"Variable": "$.rejected", "BooleanEquals": True, "Next": "Finalize"}],
+        "Choices": [
+            {"Variable": "$.rejected", "BooleanEquals": True, "Next": "Finalize"},
+            # ResolveStorage rejected it: another folder has its batchId
+            {"Variable": "$.storage.rejection", "IsPresent": True, "Next": "Finalize"},
+        ],
         "Default": "WaitForSubmitter",
     }
     assert states["WaitForSubmitter"]["ResultPath"] == "$.submitter"
@@ -490,6 +504,12 @@ def test_state_machine_touches_only_the_results_bucket(pipeline_template):
     assert {"s3:GetObject", "s3:PutObject"} <= {action for action, _ in grants}
     assert all(results in resource for _, resource in grants)
     assert "rapid-test-" not in json.dumps(_policies(pipeline_template, role))
+
+
+def test_results_bucket_expires_only_run_files(pipeline_template):
+    bucket = pipeline_template.find_resources("AWS::S3::Bucket")[_results(pipeline_template)]
+    (rule,) = bucket["Properties"]["LifecycleConfiguration"]["Rules"]
+    assert (rule["Prefix"], rule["ExpirationInDays"]) == ("runs/", 30)
 
 
 def test_sidecar_trail_records_only_sidecar_writes(pipeline_template):
