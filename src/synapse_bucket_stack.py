@@ -4,6 +4,11 @@ from aws_cdk import aws_s3 as s3
 from aws_cdk import custom_resources as cr
 from constructs import Construct
 
+# aws:userid of a Synapse STS session: "<role ID>:<session name>", the session name being
+# sts-<user ID>-<entity ID> (Synapse's StsManagerImpl). Matched by session name because Synapse's
+# temporary-credentials role is created per Synapse release, under a generated name and ID
+STS_SESSION_USERID = "*:sts-*"
+
 
 class SynapseBucketStack(cdk.Stack):
     """
@@ -16,6 +21,15 @@ class SynapseBucketStack(cdk.Stack):
 
     - Bucket policy: Synapse's AWS account may list the bucket and read/write objects, as
       Synapse needs for uploads/downloads through Synapse clients
+    - Synapse STS sessions (upload credentials, which Synapse issues for the whole
+      bucket with read, list, write and delete) get only what uploading needs:
+      - DenyStsRead: no s3:GetObject* on any object. STS sessions never read data; Synapse's own
+        sessions (downloads, workers) are not STS sessions, so they are unaffected
+      - s3:DeleteObject stays allowed, so an uploader can remove the extra files a report names
+    - Synapse's whole AWS account, STS sessions included:
+      - DenySynapseOwnerFileWrite: no s3:PutObject* or s3:DeleteObject* on a key ending in
+        owner.txt, at the root or under any prefix. Synapse never needs to write or delete an
+        owner.txt; this stack writes the root one as this account
     - owner.txt at the root, listing the Synapse users/teams allowed to create a storage
       location on the bucket (always including the bucket's service account)
     - CORS for browser uploads from synapse.org
@@ -108,6 +122,35 @@ class SynapseBucketStack(cdk.Stack):
                     resources=[self.bucket.bucket_arn, self.bucket.arn_for_objects("*")],
                 )
             )
+
+        sts_sessions = {
+            "StringEquals": {"aws:PrincipalAccount": synapse_aws_account_id},
+            "StringLike": {"aws:userid": STS_SESSION_USERID},
+        }
+        # s3:GetObject* also covers HeadObject
+        self.bucket.add_to_resource_policy(
+            iam.PolicyStatement(
+                sid="DenyStsRead",
+                effect=iam.Effect.DENY,
+                principals=[iam.AnyPrincipal()],
+                actions=["s3:GetObject*"],
+                resources=[self.bucket.arn_for_objects("*")],
+                conditions=sts_sessions,
+            )
+        )
+        synapse_account = {"StringEquals": {"aws:PrincipalAccount": synapse_aws_account_id}}
+        # Synapse never needs to write or delete an owner.txt. s3:PutObject also authorizes
+        # multipart uploads and copies to the key.
+        self.bucket.add_to_resource_policy(
+            iam.PolicyStatement(
+                sid="DenySynapseOwnerFileWrite",
+                effect=iam.Effect.DENY,
+                principals=[iam.AnyPrincipal()],
+                actions=["s3:PutObject*", "s3:DeleteObject*"],
+                resources=[self.bucket.arn_for_objects("*owner.txt")],
+                conditions=synapse_account,
+            )
+        )
 
         deny_delete_arns = bucket_config.get("deny_delete_arns", [])
         if deny_delete_arns:

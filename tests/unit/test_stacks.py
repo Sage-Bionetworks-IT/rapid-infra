@@ -1,4 +1,5 @@
 import json
+from fnmatch import fnmatchcase
 
 import aws_cdk as cdk
 import pytest
@@ -217,6 +218,58 @@ def test_bucket_policy_grants_synapse_and_provider(bucket_template):
     assert sorted(statements["WriteAccess"]["Action"]) == ["s3:*MultipartUpload*", "s3:*Object*"]
     assert statements["DenyDeleteObject"]["Effect"] == "Deny"
     assert "AdminAccess" not in statements  # no admins configured
+
+
+STS_SESSIONS = {
+    "StringEquals": {"aws:PrincipalAccount": "325565585839"},
+    "StringLike": {"aws:userid": "*:sts-*"},
+}
+
+
+# Not this account: the stack's custom resource still writes the root owner.txt
+SYNAPSE_ACCOUNT = {"StringEquals": {"aws:PrincipalAccount": "325565585839"}}
+
+
+@pytest.mark.parametrize(
+    "sid, actions, objects, condition",
+    [
+        # Upload credentials never read data
+        ("DenyStsRead", ["s3:GetObject*"], "*", STS_SESSIONS),
+        # Synapse never needs to write or delete an owner.txt, at the root or under any prefix
+        (
+            "DenySynapseOwnerFileWrite",
+            ["s3:DeleteObject*", "s3:PutObject*"],
+            "*owner.txt",
+            SYNAPSE_ACCOUNT,
+        ),
+    ],
+)
+def test_bucket_policy_narrows_synapse(bucket_template, sid, actions, objects, condition):
+    statement = _statements(bucket_template, "AWS::S3::BucketPolicy")[sid]
+    bucket = _logical_id(bucket_template, "AWS::S3::Bucket")
+    assert statement["Effect"] == "Deny"
+    assert statement["Principal"] == {"AWS": "*"}
+    action = statement["Action"]
+    assert sorted(action if isinstance(action, list) else [action]) == actions
+    assert _render(statement["Resource"]) == f"{bucket}/{objects}"
+    assert statement["Condition"] == condition
+
+
+def test_synapse_sts_sessions_can_still_delete(bucket_template):
+    # A contributor removes the extra files a report names
+    bucket = _logical_id(bucket_template, "AWS::S3::Bucket")
+    denies = [
+        statement
+        for statement in _statements(bucket_template, "AWS::S3::BucketPolicy").values()
+        if statement["Effect"] == "Deny"
+        and statement.get("Condition") in (STS_SESSIONS, SYNAPSE_ACCOUNT)
+        and _render(statement["Resource"]) == f"{bucket}/*"
+    ]
+    assert len(denies) == 1
+    for statement in denies:
+        actions = statement["Action"]
+        for action in actions if isinstance(actions, list) else [actions]:
+            assert not fnmatchcase("s3:DeleteObject", action)
 
 
 def test_owner_file_includes_service_account(bucket_template):

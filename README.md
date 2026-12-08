@@ -58,7 +58,7 @@ before deployment; Sage IT bootstraps every account in the AWS Organization when
 
 | Stack | Purpose |
 |---|---|
-| `rapid-{env}-bucket-{bucket_name}` | One per `BUCKETS` entry: the provider's bucket, with Synapse's AWS account and the provider's ARNs in its bucket policy, `owner.txt`, CORS, EventBridge notifications and `DATA_STORE_TAGS`. Retained on stack deletion. Its Synapse project is set up after the deploy (below) |
+| `rapid-{env}-bucket-{bucket_name}` | One per `BUCKETS` entry: the provider's bucket, with Synapse's AWS account and the provider's ARNs in its bucket policy (which narrows Synapse STS sessions, [Access](#access)), `owner.txt`, CORS, EventBridge notifications and `DATA_STORE_TAGS`. Retained on stack deletion. Its Synapse project is set up after the deploy (below) |
 | `rapid-{env}-pipeline` | The sidecar rule, state machine, Prepare, Sync and Finalize Lambdas, a Synapse PAT secret per service account, results bucket, the sidecar trail (CloudTrail) with its log bucket and the uploader recorder, and alarms. Shared by all buckets |
 
 Adding a provider is a config change: a `BUCKETS` entry in `config/aws/{env}.yaml` and its
@@ -135,6 +135,14 @@ failed jobs".
   project's `sts_acl` and the service account. `edit_delete` is granted there only once the
   project's access requirement is set; the grant is then a config change. The pipeline sets no access
   requirement.
+- Synapse issues upload credentials for the whole bucket, with read, list, write and delete, so
+  the bucket policy gives Synapse STS sessions (Synapse's AWS account, `aws:userid` `*:sts-*`)
+  only what uploading needs: `DenyStsRead` denies them `s3:GetObject*` on every object. All of
+  Synapse's account is denied `s3:PutObject*` and `s3:DeleteObject*` on every key ending in
+  `owner.txt` (`DenySynapseOwnerFileWrite`: Synapse never needs to write or delete an
+  `owner.txt`; the deploy writes the root one), and `s3:DeleteObjectVersion` on every object
+  (`DenySynapseVersionDelete`), so every version is kept. STS sessions still
+  keep `s3:DeleteObject`, so an uploader can remove the extra files a report names.
 
 ### Alarms
 
@@ -259,9 +267,9 @@ note:
   `acl = bucket-owner-full-control`). Synapse's STS policy requires it; it is a no-op on our
   buckets, which own every object (`BucketOwnerEnforced`), but writes without it are denied.
   No bucket setting can supply it.
-- Credentials last 12 hours and cover the **whole bucket**: anywhere can be written, and an
-  overwrite or delete of an already-indexed file leaves Synapse pointing at changed or missing
-  data.
+- Credentials last 12 hours and cover the **whole bucket**: anywhere can be written (but no
+  `owner.txt`), and an overwrite or delete of an already-indexed file leaves Synapse pointing at
+  changed or missing data. They cannot read any object ([Access](#access)).
 - Write the sidecar last.
 - Do not upload through the Synapse website into the `sts` folder: those files would land at
   keys Synapse chooses and live in the shim, not the index.
