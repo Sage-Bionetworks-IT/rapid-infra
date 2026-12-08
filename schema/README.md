@@ -19,8 +19,10 @@ A provider needs one entry in each config file, added in one pull request into t
 BUCKETS:
   - bucket_name: rapid-dev-provider-example  # the S3 bucket's name, globally unique; it also ends the stack's name
     service_account_id: "2000003"    # the Synapse user the pipeline runs as for this bucket
-    synapse_owners:                  # owner.txt; the service account is always added
-      team_ids: [1000006]
+    source_id: example-source-dev    # a sidecar's sourceId must equal it
+    contributor_id: example-contributor-dev  # a sidecar's contributorId must equal it
+    synapse_owners:                  # the principals in owner.txt, plus the service account
+      team_ids: [1000006]            # Synapse team IDs
 ```
 
 ```yaml
@@ -73,6 +75,8 @@ projects:
 |---|---|---|---|
 | `bucket_name` (required) | string<br>matches `^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$` |  | **Bucket name.** The globally unique S3 bucket name, unique in `BUCKETS`. It follows S3's naming rules without dots, since it also names the bucket's stack. `config/synapse/{env}.yaml` refers to the bucket by this name. Example: `"rapid-dev-provider-example"`. |
 | `service_account_id` (required) | string<br>matches `^[0-9]+$` |  | **Service account.** The Synapse user ID the pipeline logs in as for this bucket, with the personal access token (PAT) in the GitHub secret `SYNAPSE_AUTH_TOKEN_<id>`; one account can serve many buckets. It is added to `owner.txt`, must be certified, and sets up the bucket's project, since only a storage location's creator can index into it. Example: `"2000003"`. |
+| `source_id` (required) | string<br>matches `^[A-Za-z0-9 _.+'()-]{1,256}$` |  | **Source.** The source the bucket is registered for. Every sidecar's `sourceId` must equal it, so it must also match the pinned RDDC sidecar schema's `sourceId` pattern (synth checks it). It labels every file, and names each batch's report. A batch's `batchId` is unique within its source. Example: `"example-source-dev"`. |
+| `contributor_id` (required) | string |  | **Contributor.** The contributor the bucket is registered for. Every sidecar's `contributorId` must equal it, so it must also match the pinned RDDC sidecar schema's `contributorId` pattern (synth checks it). It labels every file. Example: `"example-contributor-dev"`. |
 | `synapse_owners` | [Principals](#principals) |  | **owner.txt.** The principals written to the bucket's `owner.txt`, which lists who may create a Synapse storage location on the bucket; the service account is always added. Synapse matches a user, or any team the user is in. |
 
 ## Principals

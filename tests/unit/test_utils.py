@@ -12,8 +12,18 @@ VALID = {
     "SYNC": {},
     # One service account can serve several buckets
     "BUCKETS": [
-        {"bucket_name": "rapid-test-a", "service_account_id": "1234567"},
-        {"bucket_name": "rapid-test-b", "service_account_id": "1234567"},
+        {
+            "bucket_name": "rapid-test-a",
+            "service_account_id": "1234567",
+            "source_id": "src-01",
+            "contributor_id": "org-01",
+        },
+        {
+            "bucket_name": "rapid-test-b",
+            "service_account_id": "1234567",
+            "source_id": "src.02_x",
+            "contributor_id": "org-02",
+        },
     ],
 }
 
@@ -151,6 +161,13 @@ def test_missing_project_name_rejected():
         ({"AWS_ACCOUNT": "dnt-dev"}, "AWS_ACCOUNT: "),
         # A misspelled key
         ({"SYNC__max_concurency": 5}, r"SYNC: .* \('max_concurency' was unexpected\)"),
+        # The sidecar's sourceId and contributorId patterns, and Synapse names
+        ({"BUCKETS__0__source_id": "src/01"}, r"BUCKETS\[0\].source_id: 'src/01' does not match"),
+        ({"BUCKETS__0__source_id": "src-01\n"}, r"BUCKETS\[0\].source_id must match"),
+        # A valid RDDC ID that cannot be in the Synapse names it is part of
+        ({"BUCKETS__0__source_id": "src:01"}, r"BUCKETS\[0\].source_id: 'src:01' does not match"),
+        ({"BUCKETS__1__contributor_id": ""}, r"BUCKETS\[1\].contributor_id must match"),
+        ({"BUCKETS__1__contributor_id": 7}, r"BUCKETS\[1\].contributor_id: 7 is not of type"),
     ],
 )
 def test_invalid_config_rejected(changes, message):
@@ -162,6 +179,14 @@ def test_missing_bucket_field_rejected():
     config = copy.deepcopy(VALID)
     del config["BUCKETS"][0]["bucket_name"]
     with pytest.raises(ValueError, match=r"BUCKETS\[0\]: 'bucket_name' is a required property"):
+        validate_config(config)
+
+
+@pytest.mark.parametrize("field", ["source_id", "contributor_id"])
+def test_missing_source_or_contributor_rejected(field):
+    config = copy.deepcopy(VALID)
+    del config["BUCKETS"][1][field]
+    with pytest.raises(ValueError, match=rf"BUCKETS\[1\]: '{field}' is a required property"):
         validate_config(config)
 
 

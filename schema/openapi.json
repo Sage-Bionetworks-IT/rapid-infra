@@ -193,6 +193,23 @@
               "2000003"
             ]
           },
+          "source_id": {
+            "title": "Source",
+            "description": "The source the bucket is registered for. Every sidecar's `sourceId` must equal it, so it must also match the pinned RDDC sidecar schema's `sourceId` pattern (synth checks it). It labels every file, and names each batch's report. A batch's `batchId` is unique within its source.",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9 _.+'()-]{1,256}$",
+            "examples": [
+              "example-source-dev"
+            ]
+          },
+          "contributor_id": {
+            "title": "Contributor",
+            "description": "The contributor the bucket is registered for. Every sidecar's `contributorId` must equal it, so it must also match the pinned RDDC sidecar schema's `contributorId` pattern (synth checks it). It labels every file.",
+            "type": "string",
+            "examples": [
+              "example-contributor-dev"
+            ]
+          },
           "synapse_owners": {
             "$ref": "#/components/schemas/Principals",
             "title": "owner.txt",
@@ -201,7 +218,9 @@
         },
         "required": [
           "bucket_name",
-          "service_account_id"
+          "service_account_id",
+          "source_id",
+          "contributor_id"
         ],
         "additionalProperties": false
       },

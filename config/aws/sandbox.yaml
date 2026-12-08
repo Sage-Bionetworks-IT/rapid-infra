@@ -25,6 +25,12 @@ BUCKETS:
     # creates the test project with that user's PAT (SYNAPSE_AUTH_TOKEN_<id>), so that user
     # administers the project
     service_account_id: "3489192"  # the user whose PAT you use
+    # A synthetic placeholder: a sidecar's sourceId must equal it (see config/aws/dev.yaml).
+    # tools/make_fixtures.py takes the same value
+    source_id: example-source-sandbox
+    # A synthetic placeholder: a sidecar's contributorId must equal it (see config/aws/dev.yaml).
+    # tools/make_fixtures.py takes the same value
+    contributor_id: example-contributor-sandbox
     # Synapse teams and users written to owner.txt (the service account is added for you)
     synapse_owners:
       team_ids: [3627882]
