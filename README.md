@@ -109,10 +109,15 @@ project's `team_ids` is a team (`POST /teamList`) and each `user_ids` a user
 6. `apply_project_template()`: a placeholder for the rest of the project setup (teams, folder
    permissions, folder structures, schema bindings, file views, curation tasks),
    along the lines of [htan2_project_setup](https://github.com/ncihtan/htan2_project_setup).
+7. Creates the project's `upload` curation task, once: file-based, on the STS folder, with how to
+   upload a batch (the `contribute.py` command) as its instructions, assigned to the project's
+   `assignees.upload` or to no one. Synapse requires a file view on a file-based task, so the
+   setup also creates the FileView `files` in `intake-reports`, of the project's files. The task
+   is never updated: an update would clear a due date a curator set.
 
-The job summary lists each project's ID, bucket, upload location, STS folder and
-`intake-reports` folder; the log also
-has each project's `contribute.py` command for its provider. A project that fails (say,
+The job summary lists each project's ID, bucket, upload location, STS folder, `intake-reports`
+folder and upload task; the log also
+has each upload task's instructions for its provider. A project that fails (say,
 its bucket stack is missing from the outputs) does not stop the others; fix it and use "Re-run
 failed jobs".
 
@@ -171,8 +176,9 @@ test loads as synth and the setup script do.
 
 Every field that names Synapse principals takes `team_ids` and `user_ids` (either may be left
 out): a team ID and a user ID look alike, so the kind is stated, and the setup script checks it in
-Synapse before it changes anything. Synth rejects an ID that a project lists as both, and one
-under two levels of an `acl`.
+Synapse before it changes anything. Synth rejects an ID that a project lists as both, one under
+two levels of an `acl`, and an assignee that is not exactly one principal (Synapse assigns a
+task to one). The setup script creates no teams: their IDs go in the template once they exist.
 
 `owner.txt` (`synapse_owners`) lists who may register a storage location on the bucket, the
 bucket's service account always among them. Providers do not need to be in it: they only use the
@@ -361,10 +367,28 @@ Every run that reaches Finalize, rejected and failed runs too, also records its 
 `runs/<execution name>/outcome.json` in the results bucket
 ([`RunOutcome`](schema/README.md#runoutcome)): the outcome, whether the batch was rejected, the
 rows exactly as the report has them, the batch, its folder and the run ID, what it published
-(the RecordSet and its version, and the batch's Synapse folder; null when it published
-nothing), the run's provenance activity, and `submittedBy` with how it was decided
-(`submitter`: a Synapse upload session, other credentials, no CloudTrail record in time, or not
-checked for a rejected batch).
+(the RecordSet and its version, the files task, the FileView and the batch's Synapse folder, each
+null until it exists; null when it published nothing), the run's provenance activity, and
+`submittedBy` with how it was decided (`submitter`: a Synapse upload session, other
+credentials, no CloudTrail record in time, or not checked for a rejected batch).
+
+The project and each batch get a Synapse curation task, the skeleton of a curation workflow
+that does no validation yet. Synapse allows one task per `dataType` in a project, so a batch's
+task is named for the batch. Each is created once and never updated (an update would clear a
+due date a curator set):
+
+- `upload`, the project's, file-based, made by the
+  [setup script](#the-providers-synapse-project): how to upload a batch. Assigned to the
+  project's `assignees.upload`, or to no one.
+- `files:<sourceId>:<batchId>`, file-based, made by the first run that registers a file: the
+  FileView `files <sourceId> <batchId>` in `intake-reports`, of every file under the batch's
+  folder (subfolders too), with Synapse's default columns and one column per
+  [annotation](#synapse-metadata) key in that run's report rows, so not the run's own
+  (`sourceId` to `submittedBy`), typed by its values. The
+  existing sample-sheet generator takes only a file-based task, so it is started from this
+  one. Assigned to the project's `assignees.files`, or to no one.
+
+A rejected batch writes only its report (the new RecordSet version).
 
 ### Synapse metadata
 

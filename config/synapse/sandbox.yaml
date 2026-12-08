@@ -5,3 +5,5 @@ projects:
     acl:
       edit:
         team_ids: [3629180]
+    # Optional: the principals assigned the project's upload task and each batch's files task
+    assignees: {}

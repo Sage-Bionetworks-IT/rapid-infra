@@ -29,6 +29,11 @@
       "$ref": "#/definitions/Acl",
       "title": "Project sharing settings",
       "description": "The project's sharing settings, made to match exactly. None: only the service account has access."
+    },
+    "assignees": {
+      "$ref": "#/definitions/Assignees",
+      "title": "Curation task assignees",
+      "description": "The principal each of the project's curation tasks is assigned to. None: the tasks are unassigned."
     }
   },
   "required": ["name", "bucket"],

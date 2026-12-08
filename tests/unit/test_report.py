@@ -14,13 +14,16 @@ FOLDER = "org.sagebionetworks.repo.model.Folder"
 class FakeSynapse:
     """
     In-memory Synapse behind fakes of the synapseclient calls report.py makes (patched in
-    below): entities by parent and name, uploads, and each RecordSet's versions.
+    below): entities by parent and name, uploads, each RecordSet's versions, curation tasks and
+    views.
     """
 
     def __init__(self):
         self.entities = {}  # (parent ID, name) → {"id", "type", "version"}
         self.uploads = []  # (text, kwargs) of each file handle uploaded
         self.record_sets = {}  # ID → the kwargs each version was stored with
+        self.tasks = []  # each FakeCurationTask stored
+        self.views = {}  # ID → the kwargs it was created with
         self._next = 100
 
     def new_id(self):
@@ -88,6 +91,34 @@ class FakeRecordSet:
         return self
 
 
+class FakeCurationTask:
+    def __init__(self, **kwargs):
+        self.kwargs, self.data_type = kwargs, kwargs["data_type"]
+        self.task_properties = kwargs["task_properties"]
+
+    @classmethod
+    def list(cls, *, project_id, synapse_client):
+        return (t for t in synapse_client.tasks if t.kwargs["project_id"] == project_id)
+
+    def store(self, *, synapse_client):
+        # Only ever created: an update would clear the task's due date
+        assert self.data_type not in {t.data_type for t in synapse_client.tasks}
+        self.task_id = 10 + len(synapse_client.tasks)
+        synapse_client.tasks.append(self)
+        return self
+
+
+class FakeEntityView:
+    def __init__(self, **kwargs):
+        self.kwargs = kwargs
+
+    def store(self, *, synapse_client):
+        syn = synapse_client
+        self.id = syn.put(self.kwargs["name"], self.kwargs["parent_id"], kind="EntityView")
+        syn.views[self.id] = self.kwargs
+        return self
+
+
 @pytest.fixture
 def syn(monkeypatch):
     monkeypatch.setattr(report, "find_entity_id", fake_find_entity_id)
@@ -96,6 +127,8 @@ def syn(monkeypatch):
     # The fakes return their results, not coroutines
     monkeypatch.setattr(report, "wrap_async_to_sync", lambda value: value)
     monkeypatch.setattr(report, "RecordSet", FakeRecordSet)
+    monkeypatch.setattr(report, "CurationTask", FakeCurationTask)
+    monkeypatch.setattr(report, "EntityView", FakeEntityView)
     world = FakeSynapse()
     world.put("intake-reports", kind=FOLDER)
     return world
@@ -108,6 +141,7 @@ RUN = {
     "sourceId": "src-01",
     "batchId": "fx-01",
     "rejected": False,
+    "filesAssigneeId": None,
     "storage": {"projectId": "syn1", "reportFolderId": "syn101"},
 }
 
@@ -238,8 +272,8 @@ def test_no_orphaned_rows_without_a_batch_folder(syn):
 
 
 def test_publish_uploads_the_csv_to_synapse_storage(syn):
-    rows = [_row("a.csv")]
-    report.publish(syn, RUN, rows)
+    rows = [_row("a.csv", "MISSING")]
+    report.publish(syn, RUN, rows, None)
     ((text, kwargs),) = syn.uploads
     assert text == report.csv_text(rows)
     assert kwargs == {
@@ -252,8 +286,9 @@ def test_publish_uploads_the_csv_to_synapse_storage(syn):
 
 
 def test_each_run_stores_a_new_version_of_the_batchs_record_set(syn):
-    report.publish(syn, RUN, [_row("a.csv")])
-    report.publish(syn, {**RUN, "runId": "run-2"}, [_row("a.csv"), _row("b.csv")])
+    folder_id = syn.put("src-01/fx-01", kind=FOLDER)
+    report.publish(syn, RUN, [_row("a.csv")], folder_id)
+    report.publish(syn, {**RUN, "runId": "run-2"}, [_row("a.csv"), _row("b.csv")], folder_id)
 
     record_set_id = syn.entities[("syn101", "intake-report src-01 fx-01")]["id"]
     first, second = syn.record_sets[record_set_id]
@@ -269,9 +304,115 @@ def test_each_run_stores_a_new_version_of_the_batchs_record_set(syn):
         assert stored["annotations"] == {"batchFolder": ["s3://provider-a/src-01/fx-01/"]}
 
 
-def test_publish_returns_the_record_set_and_the_version_it_stored(syn):
-    first = report.publish(syn, RUN, [_row("a.csv")])
-    second = report.publish(syn, {**RUN, "runId": "run-2"}, [_row("a.csv")])
+FILES_TASK = "files:src-01:fx-01"
+
+
+def _tasks(syn):
+    """{dataType: the kwargs the task was created with}"""
+    return {task.data_type: task.kwargs for task in syn.tasks}
+
+
+def test_a_task_without_a_team_is_unassigned(syn):
+    folder_id = syn.put("src-01/fx-01", kind=FOLDER)
+    report.publish(syn, RUN, [_row("a.csv")], folder_id)
+    assert _tasks(syn)[FILES_TASK]["assignee_principal_id"] is None
+
+
+def test_a_registered_file_gets_the_batch_a_file_view_and_a_files_task(syn):
+    folder_id = syn.put("src-01/fx-01", kind=FOLDER)
+    run = {**RUN, "filesAssigneeId": "3629182"}
+    a = _row(
+        "a.csv",
+        annotations={
+            "modality": "clinical_tabular",
+            "recordCount": 3,
+            "samplingRate": 250.0,
+            "synthetic": True,
+            "fileSetId": "set-1",
+            "ext.ta2_fdna.cohort": "a",
+        },
+    )
+    b = _row("b.csv", "MISSING", annotations={"recordCount": 4, "fileSetId": ["set-1", "set-2"]})
+    report.publish(syn, run, [a, b], folder_id)
+    report.publish(syn, {**run, "runId": "run-2"}, [a, _row("b.csv")], folder_id)
+
+    # Each made once
+    ((view_id, view),) = syn.views.items()
+    assert syn.entities[("syn101", "files src-01 fx-01")]["id"] == view_id
+    assert view["scope_ids"] == {folder_id}  # the batch folder, subfolders included
+    assert view["view_type_mask"] == report.ViewTypeMask.FILE
+    assert view["include_default_columns"] is True
+    # A column per annotation key the rows have, of its values' type: a list in any row makes
+    # a list column
+    assert {c.name: c.column_type for c in view["columns"]} == {
+        "modality": report.ColumnType.STRING,
+        "recordCount": report.ColumnType.INTEGER,
+        "samplingRate": report.ColumnType.DOUBLE,
+        "synthetic": report.ColumnType.BOOLEAN,
+        "fileSetId": report.ColumnType.STRING_LIST,
+        "ext.ta2_fdna.cohort": report.ColumnType.STRING,
+    }
+    assert list(_tasks(syn)) == [FILES_TASK]
+    task = _tasks(syn)[FILES_TASK]
+    assert task["project_id"] == "syn1"
+    assert task["assignee_principal_id"] == "3629182"  # the data managers' team
+    # The sample-sheet generator takes only a file-based task
+    assert task["task_properties"] == report.FileBasedMetadataTaskProperties(
+        upload_folder_id=folder_id, file_view_id=view_id
+    )
+
+
+def test_no_file_view_until_a_file_is_registered(syn):
+    folder_id = syn.put("src-01/fx-01", kind=FOLDER)
+    report.publish(syn, RUN, [_row("a.csv", "MISSING"), _row("b.csv", "ERROR")], folder_id)
+    assert syn.views == {}
+    assert syn.tasks == []
+
+
+def test_publish_returns_the_record_set_the_files_task_and_the_view(syn):
+    folder_id = syn.put("src-01/fx-01", kind=FOLDER)
+    first = report.publish(syn, RUN, [_row("a.csv", "MISSING")], folder_id)
+    # The files task made once a file is registered
+    second = report.publish(syn, {**RUN, "runId": "run-2"}, [_row("a.csv")], folder_id)
+
     record_set_id = syn.entities[("syn101", "intake-report src-01 fx-01")]["id"]
-    assert first == {"recordSetId": record_set_id, "recordSetVersion": 1}
-    assert second == {"recordSetId": record_set_id, "recordSetVersion": 2}
+    view_id = syn.entities[("syn101", "files src-01 fx-01")]["id"]
+    (files_task,) = syn.tasks
+    assert first == {
+        "recordSetId": record_set_id,
+        "recordSetVersion": 1,
+        "filesTaskId": None,
+        "fileViewId": None,
+    }
+    assert second == {
+        **first,
+        "recordSetVersion": 2,
+        "filesTaskId": files_task.task_id,
+        "fileViewId": view_id,
+    }
+
+
+def test_a_files_task_takes_the_view_a_failed_run_made(syn):
+    # The view was made, then the run failed before its task
+    folder_id = syn.put("src-01/fx-01", kind=FOLDER)
+    view_id = syn.put("files src-01 fx-01", "syn101", kind="EntityView")
+    report.publish(syn, RUN, [_row("a.csv")], folder_id)
+    assert syn.views == {}
+    assert _tasks(syn)[FILES_TASK]["task_properties"].file_view_id == view_id
+
+
+def test_a_rejected_run_writes_only_its_report(syn):
+    # A batch that was indexed before, then rejected
+    folder_id = syn.put("src-01/fx-01", kind=FOLDER)
+    syn.put("src-01/fx-01/a.csv")
+    rows = [
+        _row("_sidecar.json", "ERROR", message="unsupported sidecar version 9.9.9"),
+        _row("a.csv", "ERROR", message="not registered: the sidecar was rejected"),
+    ]
+    report.publish(syn, {**RUN, "rejected": True}, rows, folder_id)
+
+    assert len(syn.uploads) == 1  # the CSV
+    record_set_id = syn.entities[("syn101", "intake-report src-01 fx-01")]["id"]
+    assert len(syn.record_sets[record_set_id]) == 1
+    assert syn.tasks == []
+    assert syn.views == {}

@@ -20,3 +20,8 @@ projects:
       # Synapse only issues read-write STS credentials with DELETE access
       edit_delete:
         team_ids: [3453016]  # DPE (Sage Bionetworks Data Processing & Engineering)
+    # Optional: the principal each curation task is assigned to, exactly one Synapse team
+    # (team_ids: [<id>]) or user (user_ids: [<id>]) each, filled in once they exist; none leaves
+    # the task unassigned. upload: the project's upload task (how to upload a batch); files: each
+    # batch's files task (its file view, for the sample-sheet generator)
+    assignees: {}

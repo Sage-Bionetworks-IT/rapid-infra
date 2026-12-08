@@ -5,7 +5,7 @@ from src.synapse_template import (
     find_refs,
     load_template,
     parse_ref,
-    project_names,
+    project_settings,
     validate_template,
 )
 from src.utils import VALID_ENVS, load_context_config
@@ -147,18 +147,62 @@ def test_repo_templates_reference_configured_buckets(env):
             assert ref.bucket in bucket_names, f"{env}: {where} → {ref.bucket}"
 
 
-def test_project_names_by_bucket_name():
-    template = {"projects": [{"name": "RAPID A", "bucket": A}, {"name": "RAPID B", "bucket": B}]}
-    buckets = [{"bucket_name": "rapid-test-a"}, {"bucket_name": "rapid-test-b"}]
-    assert project_names(template, buckets) == {
-        "rapid-test-a": "RAPID A",
-        "rapid-test-b": "RAPID B",
+def test_project_settings_by_bucket_name():
+    template = {
+        "projects": [
+            {
+                "name": "RAPID A",
+                "bucket": A,
+                "acl": {},
+                "assignees": {"upload": {"team_ids": [3629181]}},
+            },
+            {"name": "RAPID B", "bucket": B, "assignees": {"files": {"user_ids": [3629182]}}},
+        ]
     }
+    buckets = [{"bucket_name": "rapid-test-a"}, {"bucket_name": "rapid-test-b"}]
+    # Only what the pipeline needs (not the upload task's assignee); IDs as strings
+    assert project_settings(template, buckets) == {
+        "rapid-test-a": {"project_name": "RAPID A"},
+        "rapid-test-b": {"project_name": "RAPID B", "files_assignee_id": "3629182"},
+    }
+
+
+def test_assignees_left_out_are_not_set():
+    template = {"projects": [{"name": "RAPID A", "bucket": A, "assignees": {}}]}
+    validate_template(template)
+    assert project_settings(template, [{"bucket_name": "rapid-test-a"}]) == {
+        "rapid-test-a": {"project_name": "RAPID A"}
+    }
+
+
+@pytest.mark.parametrize(
+    "assignee, count",
+    [({}, 0), ({"team_ids": [1, 2]}, 2), ({"team_ids": [1], "user_ids": [2]}, 2)],
+)
+def test_an_assignee_is_one_principal(assignee, count):
+    project = {"name": "RAPID A", "bucket": A, "assignees": {"files": assignee}}
+    with pytest.raises(
+        ValueError, match=rf"projects\[0\].assignees.files lists {count} principals"
+    ):
+        validate_template({"projects": [project]})
+
+
+def test_an_id_is_a_team_or_a_user_in_every_field():
+    project = {
+        "name": "RAPID A",
+        "bucket": A,
+        "acl": {"view": {"team_ids": [1]}},
+        "assignees": {"files": {"user_ids": [1]}},
+    }
+    with pytest.raises(
+        ValueError, match=r"assignees.files: 1 is a user here and a team in acl.view"
+    ):
+        validate_template({"projects": [project]})
 
 
 def test_every_bucket_needs_a_project():
     with pytest.raises(ValueError, match="BUCKETS rapid-test-b have no project"):
-        project_names(
+        project_settings(
             {"projects": [{"name": "RAPID A", "bucket": A}]},
             [{"bucket_name": "rapid-test-a"}, {"bucket_name": "rapid-test-b"}],
         )

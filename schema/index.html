@@ -331,6 +331,7 @@ a:hover {
 <li><a href="#SynapseTemplate">SynapseTemplate</a> Synapse template</li>
 <li><a href="#Project">Project</a> Project</li>
 <li><a href="#Acl">Acl</a> Sharing settings</li>
+<li><a href="#Assignees">Assignees</a> Curation task assignees</li>
 </ul>
 <h2>Pipeline objects</h2><ul>
 <li><a href="#FileAnnotations">FileAnnotations</a> File annotations</li>
@@ -364,7 +365,12 @@ projects:
     acl:                             # optional: the project&#x27;s sharing settings, exactly
       edit:                          # view, download, edit, edit_delete or admin
         team_ids: [3629180]          # Synapse team IDs
-        user_ids: [7000001]          # Synapse user IDs</code></pre>
+        user_ids: [7000001]          # Synapse user IDs
+    assignees:                       # optional: one team or user each
+      upload:                        # assigned the project&#x27;s upload task
+        team_ids: [3629181]
+      files:                         # assigned each batch&#x27;s files task
+        team_ids: [3629182]</code></pre>
 </section>
 <section id="AwsConfig">
 <div><svg width="72" height="72" viewBox="0 0 72 72" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -463,6 +469,7 @@ user_ids: [7000001]</code></pre>
 <tr id="Project.bucket"><td><code>bucket</code><br>required</td><td>string<br>matches <code>^\$ref\.BucketName\.[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$</code></td><td></td><td><b>Bucket.</b> The project's bucket, as the <code>BucketName</code> output of its stack: <code>$ref.BucketName.&lt;bucket_name&gt;</code>, with a <code>BUCKETS</code> <code>bucket_name</code> of the environment's AWS config. The setup script resolves it from the deploy's CDK outputs. A bucket has one project. Example: <code>&quot;$ref.BucketName.rapid-dev-provider-example&quot;</code>.</td></tr>
 <tr id="Project.sts_folder"><td><code>sts_folder</code></td><td>string<br>matches <code>^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$</code></td><td><code>&quot;sts&quot;</code></td><td><b>STS folder.</b> The empty folder at the project's root with an STS storage location on the whole bucket, from which those with edit and delete access to it get read-write STS credentials to upload. Files are indexed at the project root, mirroring S3.</td></tr>
 <tr id="Project.acl"><td><code>acl</code></td><td><a href="#Acl">Acl</a></td><td></td><td><b>Project sharing settings.</b> The project's sharing settings, made to match exactly. None: only the service account has access.</td></tr>
+<tr id="Project.assignees"><td><code>assignees</code></td><td><a href="#Assignees">Assignees</a></td><td></td><td><b>Curation task assignees.</b> The principal each of the project's curation tasks is assigned to. None: the tasks are unassigned.</td></tr>
 </table>
 </section>
 <section id="Acl">
@@ -483,6 +490,22 @@ user_ids: [7000001]</code></pre>
   team_ids: [3629180]
 edit_delete:
   team_ids: [3453016]</code></pre>
+</section>
+<section id="Assignees">
+<div><svg width="72" height="72" viewBox="0 0 72 72" fill="none" xmlns="http://www.w3.org/2000/svg">
+<circle cx="36" cy="36" r="36" fill="black" fill-opacity="0.08"/>
+<path fill-rule="evenodd" clip-rule="evenodd" d="M46.7025 49.2131C46.7025 51.3625 48.445 53.105 50.5944 53.105C52.7439 53.105 54.4863 51.3625 54.4863 49.2131C54.4863 47.1453 52.8738 45.4542 50.8377 45.3287V39.2401C50.8377 37.628 49.5308 36.3212 47.9188 36.3212H36.2439V26.8272C38.2801 26.7016 39.8926 25.0105 39.8926 22.9428C39.8926 20.7934 38.1501 19.0509 36.0007 19.0509C33.8513 19.0509 32.1088 20.7934 32.1088 22.9428C32.1088 24.8428 33.4703 26.4248 35.271 26.7664V36.3212H23.5944C21.9824 36.3212 20.6755 37.628 20.6755 39.2401V45.3894C18.8748 45.7309 17.5131 47.313 17.5131 49.2131C17.5131 51.3625 19.2556 53.1049 21.405 53.1049C23.5544 53.1049 25.2969 51.3625 25.2969 49.2131C25.2969 47.1454 23.6845 45.4544 21.6485 45.3287V39.2401C21.6485 38.1654 22.5197 37.2942 23.5944 37.2942H35.271V45.3895C33.4703 45.731 32.1088 47.313 32.1088 49.2131C32.1088 51.3625 33.8513 53.1049 36.0007 53.1049C38.1501 53.1049 39.8926 51.3625 39.8926 49.2131C39.8926 47.1453 38.2801 45.4542 36.2439 45.3286V37.2942H47.9188C48.9935 37.2942 49.8647 38.1654 49.8647 39.2401V45.3895C48.0641 45.731 46.7025 47.3131 46.7025 49.2131Z" fill="white"/>
+</svg><h2>Assignees</h2><span class="title">Curation task assignees</span></div>
+<p>The principal each curation task is assigned to (<code>POST /curation/task</code> <code>assigneePrincipalId</code>): exactly one team or user each, since Synapse assigns a task to one principal; every member of a team can work it. A task left out is unassigned.</p>
+<table>
+<tr><th>Field</th><th>Type</th><th>Default</th><th>Description</th></tr>
+<tr id="Assignees.upload"><td><code>upload</code></td><td><a href="#Principals">Principals</a></td><td></td><td><b>Upload task.</b> Assigned the project's file-based <code>upload</code> task, on the sts folder and the project's <code>files</code> file view, which the setup script creates.</td></tr>
+<tr id="Assignees.files"><td><code>files</code></td><td><a href="#Principals">Principals</a></td><td></td><td><b>Files task.</b> Assigned each batch's file-based <code>files:&lt;sourceId&gt;:&lt;batchId&gt;</code> task, on the batch's file view, which the sample-sheet generator takes.</td></tr>
+</table>
+<p>Example:</p><pre><code>upload:
+  team_ids: [3629181]
+files:
+  team_ids: [3629182]</code></pre>
 </section>
 <section id="FileAnnotations">
 <div><svg width="30" height="30" viewBox="0 0 30 30" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -586,7 +609,7 @@ edit_delete:
 <tr id="RunContext.projectName"><td><code>projectName</code><br>required</td><td>string</td><td></td><td><b>Project.</b> The name of the bucket's Synapse project.</td></tr>
 <tr id="RunContext.runAsPrincipalId"><td><code>runAsPrincipalId</code><br>required</td><td>string</td><td></td><td><b>Service account.</b> The bucket's <code>service_account_id</code>, which every Synapse call is made as.</td></tr>
 <tr id="RunContext.patSecretArn"><td><code>patSecretArn</code><br>required</td><td>string</td><td></td><td><b>PAT secret.</b> The ARN of the pipeline's secret holding the service account's Synapse PAT.</td></tr>
-<tr id="RunContext.filesAssigneeId"><td><code>filesAssigneeId</code><br>required</td><td>string or null</td><td></td><td><b>Files assignee.</b> The principal the batch's files task is assigned to; null: unassigned.</td></tr>
+<tr id="RunContext.filesAssigneeId"><td><code>filesAssigneeId</code><br>required</td><td>string or null</td><td></td><td><b>Files assignee.</b> The principal the batch's files task is assigned to: the project's <code>assignees.files</code>; null: unassigned.</td></tr>
 <tr id="RunContext.notify"><td><code>notify</code><br>required</td><td>map of array of string</td><td></td><td><b>Notify.</b> The principals messaged after the run, by list.</td></tr>
 <tr id="RunContext.annotationKeys"><td><code>annotationKeys</code><br>required</td><td>array of string</td><td></td><td><b>Annotation keys.</b> The file annotations (FileAnnotations) the run owns, sorted: every one that <code>receipt.file_metadata</code> can set from a file's sidecar entry and class. Sync compares and replaces only these, those under <code>ext.</code> and the run's own attribution annotations.</td></tr>
 <tr id="RunContext.receiptKey"><td><code>receiptKey</code><br>required</td><td>string</td><td></td><td><b>Receipt.</b> The run's receipt in the results bucket: <code>runs/&lt;runId&gt;/receipt.json</code>, with the run context, the issues and the report rows.</td></tr>
@@ -616,6 +639,8 @@ edit_delete:
 <tr id="RunOutcome.published"><td><code>published</code><br>required</td><td>object or null</td><td></td><td><b>Published.</b> What Finalize published to the project; null when it published nothing: the run had no storage (ResolveStorage failed), or publishing failed.</td></tr>
 <tr id="RunOutcome.published.recordSetId"><td><code>published.recordSetId</code><br>required</td><td>string</td><td></td><td><b>Report.</b> The batch's RecordSet, <code>intake-report &lt;sourceId&gt; &lt;batchId&gt;</code> in the project's <code>intake-reports</code> folder.</td></tr>
 <tr id="RunOutcome.published.recordSetVersion"><td><code>published.recordSetVersion</code><br>required</td><td>integer</td><td></td><td><b>Report version.</b> The RecordSet's version this run stored.</td></tr>
+<tr id="RunOutcome.published.filesTaskId"><td><code>published.filesTaskId</code><br>required</td><td>integer or null</td><td></td><td><b>Files task.</b> The batch's file-based curation task, <code>files:&lt;sourceId&gt;:&lt;batchId&gt;</code>, on the FileView; null until a run registers a file.</td></tr>
+<tr id="RunOutcome.published.fileViewId"><td><code>published.fileViewId</code><br>required</td><td>string or null</td><td></td><td><b>File view.</b> The batch's FileView, <code>files &lt;sourceId&gt; &lt;batchId&gt;</code>, of every file under its Synapse folder; null until a run registers a file.</td></tr>
 <tr id="RunOutcome.published.batchFolderId"><td><code>published.batchFolderId</code><br>required</td><td>string or null</td><td></td><td><b>Synapse folder.</b> The Synapse folder at the batch's S3 folder, where its files are registered; null when there is none.</td></tr>
 <tr id="RunOutcome.rows"><td><code>rows</code><br>required</td><td>array of <a href="#ReportRow">ReportRow</a></td><td></td><td><b>Rows.</b> The report's rows as Finalize published them, each with its annotations in <code>annotations</code>, as in the receipt.</td></tr>
 </table>

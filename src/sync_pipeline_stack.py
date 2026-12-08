@@ -79,7 +79,7 @@ class SyncPipelineStack(cdk.Stack):
         scope: Construct,
         construct_id: str,
         buckets: list,
-        project_names: dict,
+        projects: dict,
         sync_config: dict,
         synapse_aws_account_id: str,
         alarm_email: str = "",
@@ -300,10 +300,10 @@ class SyncPipelineStack(cdk.Stack):
         # State machine
         # -------------------
         # Each bucket's settings, in the definition rather than Lambda environment variables
-        # (4 KB in all)
+        # (4 KB in all): its project's (synapse_template.project_settings), then its own
         sources = {
             b["bucket_name"]: {
-                "project_name": project_names[b["bucket_name"]],
+                **projects[b["bucket_name"]],
                 "source_id": b["source_id"],
                 "contributor_id": b["contributor_id"],
                 "service_account_id": str(b["service_account_id"]),

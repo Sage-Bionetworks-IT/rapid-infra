@@ -7,8 +7,8 @@ a Terraform resource takes another's output.
 
 The template follows the SynapseTemplate schema (schema/src/, schema/README.md);
 schema/src/examples/SynapseTemplate.yaml is an annotated example. No CDK imports: the setup
-script loads this without the CDK app. The CDK app reads only the project names
-(project_names), for the pipeline.
+script loads this without the CDK app. The CDK app reads only what the pipeline needs
+(project_settings).
 """
 
 import re
@@ -93,7 +93,8 @@ def validate_template(template: Dict[str, Any]) -> None:
     """
     The template must follow the SynapseTemplate schema (schema/src/). Then what the schema
     cannot check: no two projects have the same name or bucket, and each project's principals
-    (principals()) are each under one level of an acl, and a team everywhere or a user everywhere.
+    (principals()) are each under one level of an acl, and a team everywhere or a user everywhere,
+    and each assignee is one principal.
     """
     config_schema.check("SynapseTemplate", template)
     seen = {"name": set(), "bucket": set()}
@@ -112,11 +113,13 @@ def validate_template(template: Dict[str, Any]) -> None:
 
 # A project's sharing settings: each maps PERMISSIONS levels to Principals
 ACL_FIELDS = ("acl",)
+# Synapse assigns a curation task to one principal
+ASSIGNEES = ("upload", "files")
 
 
 def principals(project: Dict[str, Any]) -> Iterator[Tuple[str, str, int]]:
     """(where, kind, ID) of each principal in a project: where as acl.edit, kind team or user."""
-    for field in ACL_FIELDS:
+    for field in (*ACL_FIELDS, "assignees"):
         for name, value in (project.get(field) or {}).items():
             for kind in ("team", "user"):
                 for principal in value.get(f"{kind}_ids", []):
@@ -140,18 +143,47 @@ def _validate_principals(where: str, project: Dict[str, Any]) -> None:
                     "a principal gets one level"
                 )
             levels[field, principal] = level
+    for task, assignee in (project.get("assignees") or {}).items():
+        count = len(assignee.get("team_ids", []) + assignee.get("user_ids", []))
+        if count != 1:
+            raise ValueError(
+                f"{where}.assignees.{task} lists {count} principals: Synapse assigns a curation "
+                "task to one team or user"
+            )
 
 
-def project_names(template: Dict[str, Any], buckets: list) -> Dict[str, str]:
+def project_settings(template: Dict[str, Any], buckets: list) -> Dict[str, Dict[str, Any]]:
     """
-    {BUCKETS bucket_name: project name} for the CDK app, whose pipeline indexes each bucket's
-    sidecars into its project: every bucket must have one.
+    {BUCKETS bucket_name: its project's settings} for the CDK app, whose pipeline indexes each
+    bucket's sidecars into its project: every bucket must have one. Settings: project_name,
+    and files_assignee_id (a string) when set.
     """
-    names = {parse_ref(p["bucket"]).bucket: p["name"] for p in template["projects"]}
-    missing = [b["bucket_name"] for b in buckets if b["bucket_name"] not in names]
+    projects = {parse_ref(p["bucket"]).bucket: p for p in template["projects"]}
+    missing = [b["bucket_name"] for b in buckets if b["bucket_name"] not in projects]
     if missing:
         raise ValueError(
             f"BUCKETS {', '.join(missing)} have no project in the Synapse template "
             "(config/synapse/{env}.yaml): the pipeline would have nowhere to index them"
         )
-    return {b["bucket_name"]: names[b["bucket_name"]] for b in buckets}
+    return {b["bucket_name"]: _settings(projects[b["bucket_name"]]) for b in buckets}
+
+
+def assignee_id(project: Dict[str, Any], task: str) -> Optional[str]:
+    """The ID of the one principal a project's assignees give a task (ASSIGNEES), or None."""
+    assignee = (project.get("assignees") or {}).get(task)
+    return str(_one(assignee)) if assignee else None
+
+
+def _settings(project: Dict[str, Any]) -> Dict[str, Any]:
+    # The upload task's is the setup script's (tools/setup_synapse_projects.py)
+    files_assignee = assignee_id(project, "files")
+    return {
+        "project_name": project["name"],
+        **({"files_assignee_id": files_assignee} if files_assignee else {}),
+    }
+
+
+def _one(principals: Dict[str, list]) -> int:
+    """The one principal of an assignee's Principals."""
+    (principal,) = principals.get("team_ids", []) + principals.get("user_ids", [])
+    return principal
