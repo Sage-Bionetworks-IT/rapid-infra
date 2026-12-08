@@ -288,7 +288,7 @@ def test_prepare_function(pipeline_template):
     assert prepare_fn["Environment"]["Variables"] == {"RESULTS_BUCKET": {"Ref": results}}
 
 
-def test_prepare_reads_only_sidecars_and_writes_only_runs(pipeline_template):
+def test_prepare_reads_only_sidecars_and_writes_only_locks_and_runs(pipeline_template):
     results = _logical_id(pipeline_template, "AWS::S3::Bucket")
     buckets = [f"arn:aws:s3:::rapid-test-{b}" for b in "abc"]
     assert _grants(pipeline_template, "prepare.handler") == {
@@ -303,13 +303,39 @@ def test_prepare_reads_only_sidecars_and_writes_only_runs(pipeline_template):
             for action in ("s3:ListBucket", "s3:ListBucketVersions")
             for arn in buckets
         },
+        ("s3:GetObject", f"{results}/locks/*"),
+        ("s3:PutObject", f"{results}/locks/*"),
+        # A lock just released is 404 NoSuchKey, not 403
+        ("s3:ListBucket", results),
         ("s3:PutObject", f"{results}/runs/*"),
     }
 
 
-def test_finalize_reads_runs(pipeline_template):
+def test_prepare_can_describe_executions_through_its_own_policy(pipeline_template):
+    state_machine = _logical_id(pipeline_template, "AWS::StepFunctions::StateMachine")
+    role = _function(pipeline_template, "prepare.handler")["Role"]["Fn::GetAtt"][0]
+    ((logical_id, policy),) = [
+        (logical_id, p["Properties"])
+        for logical_id, p in pipeline_template.find_resources("AWS::IAM::Policy").items()
+        if {"Ref": role} in p["Properties"]["Roles"]
+        and "states:DescribeExecution" in json.dumps(p["Properties"]["PolicyDocument"])
+    ]
+    # Not the role's default policy, which the function depends on: the state machine depends
+    # on the function
+    assert logical_id.startswith("PrepareDescribeExecution")
+    assert policy["Roles"] == [{"Ref": role}]
+    (statement,) = policy["PolicyDocument"]["Statement"]
+    assert statement["Action"] == "states:DescribeExecution"
+    assert _render(statement["Resource"]) == (
+        f"arn:aws:states:AWS::Region:AWS::AccountId:execution:{state_machine}:*"
+    )
+
+
+def test_finalize_reads_runs_and_releases_locks(pipeline_template):
     results = _logical_id(pipeline_template, "AWS::S3::Bucket")
     assert _grants(pipeline_template, "finalize.handler") == {
+        ("s3:GetObject", f"{results}/locks/*"),
+        ("s3:DeleteObject", f"{results}/locks/*"),
         ("s3:GetObject", f"{results}/runs/*"),
     }
     assert _function(pipeline_template, "finalize.handler")["Environment"]["Variables"] == {
@@ -350,8 +376,16 @@ def test_state_machine_flow(pipeline_template):
     definition = _definition(pipeline_template)
     states = definition["States"]
     assert definition["StartAt"] == "Prepare"
+    # A failed Prepare fails the execution: a later run's Prepare frees the lock it may hold once
+    # that execution has stopped
     assert "Catch" not in states["Prepare"]
-    assert states["Prepare"]["Next"] == "ResolveStorage"
+    assert states["Prepare"]["Next"] == "CheckBusy"
+    assert states["CheckBusy"] == {
+        "Type": "Choice",
+        "Choices": [{"Variable": "$.busy", "BooleanEquals": True, "Next": "BatchBusy"}],
+        "Default": "ResolveStorage",
+    }
+    assert states["BatchBusy"] == {"Type": "Succeed"}
     assert states["ResolveStorage"]["Next"] == "CheckRejected"
     # A rejected batch still gets its storage: Finalize writes its report there
     assert states["CheckRejected"] == {
@@ -500,11 +534,12 @@ def test_repo_configs_synthesize(app, env):
 RDDC_FILES = {"rddc-sidecar", "rddc_sidecar.schema.json", "rddc_classes.json"}
 
 
-def test_the_prepare_bundle_is_its_modules_and_the_rddc_sidecar_files(tmp_path):
+def test_the_prepare_bundle_is_its_own_files_and_the_rddc_sidecar_files(tmp_path):
     for name in RDDC_FILES:
         (tmp_path / name).write_text(name)
     staged = {p.name for p in Path(_prepare_stage(tmp_path)).iterdir()}
-    assert staged == {*(p.name for p in Path("src/lambda_prepare").glob("*.py")), *RDDC_FILES}
+    modules = {p.name for p in Path("src/lambda_prepare").glob("*.py")}
+    assert staged == {*modules, "requirements.txt", *RDDC_FILES}
 
 
 def test_a_stack_that_is_not_bundled_builds_no_validator(monkeypatch, request):
