@@ -120,6 +120,8 @@ NOTIFY_LISTS = ("contributors", "failure", "success")
 # Synapse rejects a message to more recipients (MessageManagerImpl), counted before it expands a
 # team into its members; each run sends one
 MAX_RECIPIENTS = 50
+# A project's registered Synapse JSON Schema $ids: each file's annotations, each report row
+SCHEMA_FIELDS = ("metadata_schema", "report_schema")
 
 
 def principals(project: Dict[str, Any]) -> Iterator[Tuple[str, str, int]]:
@@ -167,8 +169,8 @@ def project_settings(template: Dict[str, Any], buckets: list) -> Dict[str, Dict[
     """
     {BUCKETS bucket_name: its project's settings} for the CDK app, whose pipeline indexes each
     bucket's sidecars into its project: every bucket must have one. Settings: project_name,
-    files_assignee_id when set, and notify with every list, each its principals' IDs: IDs are
-    strings.
+    files_assignee_id, metadata_schema and report_schema when set,
+    and notify with every list, each its principals' IDs: IDs are strings.
     """
     projects = {parse_ref(p["bucket"]).bucket: p for p in template["projects"]}
     missing = [b["bucket_name"] for b in buckets if b["bucket_name"] not in projects]
@@ -193,6 +195,7 @@ def _settings(project: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "project_name": project["name"],
         **({"files_assignee_id": files_assignee} if files_assignee else {}),
+        **{field: project[field] for field in SCHEMA_FIELDS if project.get(field) is not None},
         "notify": {field: [str(p) for p in _ids(notify.get(field, {}))] for field in NOTIFY_LISTS},
     }
 

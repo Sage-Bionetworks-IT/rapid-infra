@@ -21,25 +21,18 @@ REGISTERED = {
     "fileHandleId": "7",
     "entityId": "syn9.1",
 }
+SCHEMA_ID = "org.example-intake.files-0.1.0"
+# Its validation form, as Synapse gives it
+SCHEMA = {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "type": "object",
+    "properties": {"recordCount": {"type": "integer", "minimum": 1}},
+    "required": ["modality"],
+}
 
 
-@pytest.fixture(autouse=True)
-def env(monkeypatch):
-    sync._clients.clear()
-    calls = {
-        "login": [],
-        "resolve": [],
-        "index": [],
-        "activities": [],
-        # (parent ID, name) → entity ID
-        "entities": {("syn1", "intake-reports"): "syn5"},
-        # entity ID → its annotations
-        "annotations": {},
-    }
-
-    class FakeSecrets:
-        def get_secret_value(self, SecretId):
-            return {"SecretString": f"pat-{SecretId}"}
+def _fake_synapse(calls):
+    """A synapseclient.Synapse that records its logins and schema lookups in calls."""
 
     class FakeSynapse:
         def __init__(self, **kwargs):
@@ -53,11 +46,44 @@ def env(monkeypatch):
                 raise RuntimeError("Synapse 503")
             self.pat = authToken
 
+        def service(self, name):
+            assert name == "json_schema"
+            return SimpleNamespace(json_schema_validation=self.validation)
+
+        def validation(self, schema_id):
+            calls["schemas"].append((self.pat, schema_id))
+            if schema_id != SCHEMA_ID:
+                raise RuntimeError("Synapse 404")
+            return {"validationSchema": SCHEMA}
+
         def restGET(self, uri):
             entity_id = uri.removeprefix("/entity/").removesuffix("/annotations2")
             assert uri == f"/entity/{entity_id}/annotations2"
             values = calls["annotations"][entity_id]
             return {"annotations": {k: {"type": "STRING", "value": v} for k, v in values.items()}}
+
+    return FakeSynapse
+
+
+@pytest.fixture(autouse=True)
+def env(monkeypatch):
+    sync._clients.clear()
+    sync._validators.clear()
+    calls = {
+        "login": [],
+        "schemas": [],
+        "resolve": [],
+        "index": [],
+        "activities": [],
+        # (parent ID, name) → entity ID
+        "entities": {("syn1", "intake-reports"): "syn5"},
+        # entity ID → its annotations
+        "annotations": {},
+    }
+
+    class FakeSecrets:
+        def get_secret_value(self, SecretId):
+            return {"SecretString": f"pat-{SecretId}"}
 
     def fake_resolve(syn, project_name, bucket, service_account_id):
         calls["resolve"].append((syn.pat, project_name, bucket, service_account_id))
@@ -80,13 +106,14 @@ def env(monkeypatch):
         return {"message": "created", "fileHandleId": "7", "entityId": "syn9.1"}
 
     monkeypatch.setattr(sync, "secrets", FakeSecrets())
-    monkeypatch.setattr(sync.synapseclient, "Synapse", FakeSynapse)
+    monkeypatch.setattr(sync.synapseclient, "Synapse", _fake_synapse(calls))
     monkeypatch.setattr(sync, "resolve_synapse_storage", fake_resolve)
     monkeypatch.setattr(sync, "index_file", fake_index)
     monkeypatch.setattr(sync, "create_activity", fake_create_activity)
     monkeypatch.setattr(sync, "find_entity_id", fake_find_entity_id)
     yield calls
     sync._clients.clear()
+    sync._validators.clear()
 
 
 def _batch(*paths, secret_arn=SECRET_A):
@@ -334,6 +361,63 @@ def test_error_resets_only_that_accounts_login(env):
     sync.handler(_batch("boom.csv", "2.csv", secret_arn=SECRET_A), None)
     sync.handler(_batch("2.csv", secret_arn=SECRET_B), None)
     assert env["login"] == [f"pat-{SECRET_A}", f"pat-{SECRET_B}", f"pat-{SECRET_A}"]
+
+
+def _with_schema(batch, schema_id=SCHEMA_ID):
+    batch["BatchInput"]["metadataSchema"] = schema_id
+    return batch
+
+
+def test_a_file_that_does_not_follow_the_metadata_schema_is_not_written(env):
+    batch = _with_schema(_batch("data.csv", "zero.csv"))
+    batch["Items"][1] = {**batch["Items"][1], "annotations": {"recordCount": 0}}
+
+    data, zero = sync.handler(batch, None)["results"]
+
+    assert data == {"relativePath": "data.csv", **REGISTERED}
+    assert sorted(zero.pop("missingMetadata")) == ["modality", "recordCount"]
+    message = zero.pop("message")
+    assert "metadata schema: $.recordCount: 0 is less than the minimum of 1" in message
+    assert "metadata schema: $: 'modality' is a required property" in message
+    assert zero == {
+        "relativePath": "zero.csv",
+        "status": "METADATA_MISSING",
+        "fileHandleId": None,
+        "entityId": None,
+    }
+    assert [kwargs["key"] for _, kwargs in env["index"]] == ["src-01/b-01/data.csv"]
+
+
+def test_the_metadata_schema_is_read_once_while_warm(env):
+    sync.handler(_with_schema(_batch("1.csv", "2.csv")), None)
+    sync.handler(_with_schema(_batch("3.csv")), None)
+    assert env["schemas"] == [(f"pat-{SECRET_A}", SCHEMA_ID)]
+
+
+def test_without_a_metadata_schema_nothing_is_read_or_checked(env):
+    batch = _batch("data.csv")
+    batch["Items"][0]["annotations"] = {}
+    batch["BatchInput"]["metadataSchema"] = None
+    assert sync.handler(batch, None)["results"] == [{"relativePath": "data.csv", **REGISTERED}]
+    assert env["schemas"] == []
+
+
+def test_a_metadata_schema_that_cannot_be_read_fails_the_batch(env):
+    # Step Functions retries the batch
+    with pytest.raises(RuntimeError, match="Synapse 404"):
+        sync.handler(_with_schema(_batch("1.csv"), "org.example-none-1.0.0"), None)
+    assert env["index"] == []
+
+
+def test_metadata_errors_are_capped():
+    validator = sync.Draft7Validator(
+        {"type": "object", "additionalProperties": {"type": "integer"}}
+    )
+    errors = sync.metadata_errors(validator, {f"k{i}": "x" for i in range(60)})
+    messages = errors["message"].split("; ")
+    assert len(messages) == 51
+    assert messages[-1] == "and 10 more errors"
+    assert len(errors["missingMetadata"]) == 60
 
 
 def test_a_synapse_call_that_keeps_failing_gives_up_after_about_a_minute(monkeypatch):

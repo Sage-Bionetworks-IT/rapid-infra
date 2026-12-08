@@ -11,6 +11,8 @@ projects:
     sts_acl: {}
     # Optional: the principals assigned the project's upload task and each batch's files task
     assignees: {}
+    # Optional: metadata_schema and report_schema, registered Synapse JSON Schema $ids (see
+    # config/synapse/dev.yaml)
     # Optional: the Synapse teams and users messaged after each run (at most 50 in all)
     notify:
       contributors: {}

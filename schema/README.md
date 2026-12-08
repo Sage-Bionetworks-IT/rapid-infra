@@ -46,6 +46,9 @@ projects:
         team_ids: [3629181]
       files:                         # assigned each batch's files task
         team_ids: [3629182]
+    metadata_schema: org.example-intake.files-0.1.0  # optional: a Synapse JSON Schema $id
+                                     # each file's annotations follow
+    report_schema: org.example-intake.report-0.1.0   # optional: one each report row follows
     notify:                          # optional: messaged after each run, at most 50
       contributors:                  # distinct IDs in all
         user_ids: [7000001]
@@ -152,6 +155,8 @@ user_ids: [7000001]
 | `acl` | [Acl](#acl) |  | **Project sharing settings.** The project's sharing settings, made to match exactly. `view` shows the files' metadata. None: only the service account has access. |
 | `sts_acl` | [Acl](#acl) |  | **STS folder sharing settings.** The sts folder's own sharing settings, not the project's, made to match the same way before its STS location is set. Synapse issues read-write STS credentials only with `edit_delete`, so only those it gives `edit_delete` can upload: list them only once the project's access requirement is set. None: only the service account, so no one can upload. |
 | `assignees` | [Assignees](#assignees) |  | **Curation task assignees.** The principal each of the project's curation tasks is assigned to. None: the tasks are unassigned. |
+| `metadata_schema` | string<br>matches `^[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)*-[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)*-[0-9]+\.[0-9]+\.[0-9]+$` |  | **Metadata schema.** A registered Synapse JSON Schema `$id` with its version, `<organization>-<schema>-<x.y.z>`. Before it writes a file, the sync Lambda checks the file's annotations from its sidecar item (FileAnnotations, without the run's own) against it: a file that does not follow it is `METADATA_MISSING` and not registered. It is bound to no entity, so it may reject other properties. The setup script checks it is registered. None: nothing is checked. Example: `"org.example-intake.files-0.1.0"`. |
+| `report_schema` | string<br>matches `^[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)*-[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)*-[0-9]+\.[0-9]+\.[0-9]+$` |  | **Report schema.** A registered Synapse JSON Schema `$id` with its version, which Finalize binds to each batch's RecordSet when it publishes the report, so that a grid opened on the RecordSet validates every row (ReportRow: the report's columns, then one per annotation key). The setup script checks it is registered. None: nothing is bound. Example: `"org.example-intake.report-0.1.0"`. |
 | `notify` | [Notify](#notify) |  | **Run notifications.** Who is messaged after each run. None: no one. |
 
 ## Acl
@@ -250,7 +255,7 @@ failure:
 | `SIZE_MISMATCH` | **Size mismatch.** The file has an S3 size other than its `contentSize`, or a `contentSize` that is not `<n> B`. Not registered. |
 | `CHECKSUM_MISSING` | **Checksum missing.** The file has no `md5`, or one that is not 32 lowercase hex digits. Not registered. |
 | `UNEXPECTED` | **Unexpected.** The file is in S3, not in the sidecar, or is another sidecar. Not registered. |
-| `METADATA_MISSING` | **Metadata missing.** The sidecar's row when no `submittedBy` is known: `missingMetadata` is `["submittedBy"]`. |
+| `METADATA_MISSING` | **Metadata missing.** The sidecar's row when no `submittedBy` is known (`missingMetadata` is `["submittedBy"]`), or a file whose annotations do not follow the project's `metadata_schema`: `missingMetadata` lists the keys that fail, and `message` the errors. Not registered. |
 | `ERROR` | **Error.** The sidecar's row of a rejected batch, with every issue in `message`, a file not registered because of it, or a file that failed (`indexing failed`) or was not processed (`not processed`). |
 | `ORPHANED` | **Orphaned.** A file under the batch's Synapse folder that is in neither the sidecar nor S3. It is not deleted. |
 
@@ -307,6 +312,8 @@ failure:
 | `runAsPrincipalId` (required) | string |  | **Service account.** The bucket's `service_account_id`, which every Synapse call is made as. |
 | `patSecretArn` (required) | string |  | **PAT secret.** The ARN of the pipeline's secret holding the service account's Synapse PAT. |
 | `filesAssigneeId` (required) | string or null |  | **Files assignee.** The principal the batch's files task is assigned to: the project's `assignees.files`; null: unassigned. |
+| `metadataSchema` (required) | string or null |  | **Metadata schema.** The project's `metadata_schema`, which each file's annotations must follow; null: none. |
+| `reportSchema` (required) | string or null |  | **Report schema.** The project's `report_schema`, which Finalize binds to the batch's RecordSet; null: none. |
 | `notify` (required) | map of array of string |  | **Notify.** The project's `notify`, every list with its principals' IDs, teams and users alike. |
 | `annotationKeys` (required) | array of string |  | **Annotation keys.** The file annotations (FileAnnotations) the run owns, sorted: every one that `receipt.file_metadata` can set from a file's sidecar entry and class. Sync compares and replaces only these, those under `ext.` and the run's own attribution annotations. |
 | `receiptKey` (required) | string |  | **Receipt.** The run's receipt in the results bucket: `runs/<runId>/receipt.json`, with the run context, the issues and the report rows. |

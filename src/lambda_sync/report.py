@@ -11,10 +11,11 @@ A run's report, published by Finalize (finalize.py) to the bucket's Synapse proj
   `intake-report <sourceId> <batchId>` in the project's intake-reports folder, with one
   record per (batchId, relativePath) and the batch's folder in its batchFolder annotation:
   batchId is unique within the source, and sync.resolve_storage rejects another folder's
-  batch that takes it. Then, once a file is registered, the FileView
-  `files <sourceId> <batchId>` of the batch folder with the batch's file-based curation task
-  `files:<sourceId>:<batchId>` on it, assigned to filesAssigneeId, which the sample-sheet
-  generator takes. The task is created once, and never updated. Last, one
+  batch that takes it. The project's report_schema (reportSchema), when it names one, is bound
+  to the RecordSet, so that a grid opened on it validates every record. Then, once a file is
+  registered, the FileView `files <sourceId> <batchId>` of the batch folder with the batch's
+  file-based curation task `files:<sourceId>:<batchId>` on it, assigned to filesAssigneeId,
+  which the sample-sheet generator takes. The task is created once, and never updated. Last, one
   Synapse message to the run's notify lists for its outcome: a notice, the report's link
   and the run ID, never a path or a finding, since Synapse delivers it by email.
 
@@ -279,6 +280,9 @@ def store_report(syn: Synapse, run: dict, rows: list) -> RecordSet:
             annotations={"batchFolder": [batch_folder_url(run)]},
         ).store(synapse_client=syn)
         span.set_attribute("rapid.entity.id", f"{record_set.id}.{record_set.version_number}")
+    if run["reportSchema"]:
+        with telemetry.tracer.start_as_current_span("bind report schema"):
+            record_set.bind_schema(json_schema_uri=run["reportSchema"], synapse_client=syn)
     return record_set
 
 

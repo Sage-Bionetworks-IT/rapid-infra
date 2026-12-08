@@ -89,6 +89,16 @@
       "description": "The principal the batch's files task is assigned to: the project's `assignees.files`; null: unassigned.",
       "type": ["string", "null"]
     },
+    "metadataSchema": {
+      "title": "Metadata schema",
+      "description": "The project's `metadata_schema`, which each file's annotations must follow; null: none.",
+      "type": ["string", "null"]
+    },
+    "reportSchema": {
+      "title": "Report schema",
+      "description": "The project's `report_schema`, which Finalize binds to the batch's RecordSet; null: none.",
+      "type": ["string", "null"]
+    },
     "notify": {
       "title": "Notify",
       "description": "The project's `notify`, every list with its principals' IDs, teams and users alike.",
@@ -169,6 +179,8 @@
     "runAsPrincipalId",
     "patSecretArn",
     "filesAssigneeId",
+    "metadataSchema",
+    "reportSchema",
     "notify",
     "annotationKeys",
     "receiptKey",

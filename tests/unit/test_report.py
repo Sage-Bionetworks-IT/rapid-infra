@@ -25,6 +25,7 @@ class FakeSynapse:
         self.tasks = []  # each FakeCurationTask stored
         self.views = {}  # ID → the kwargs it was created with
         self.messages = []  # (body, retry_policy) of each POST /message
+        self.bindings = {}  # entity ID → the JSON Schema $id bound to it
         self._next = 100
 
     def rest_post_async(self, uri, *, body, retry_policy):
@@ -96,6 +97,9 @@ class FakeRecordSet:
         self.id, self.version_number = entity["id"], entity["version"]
         return self
 
+    def bind_schema(self, *, json_schema_uri, synapse_client):
+        synapse_client.bindings[self.id] = json_schema_uri
+
 
 class FakeCurationTask:
     def __init__(self, **kwargs):
@@ -148,6 +152,7 @@ RUN = {
     "batchId": "fx-01",
     "rejected": False,
     "filesAssigneeId": None,
+    "reportSchema": None,
     "notify": {"contributors": [], "failure": [], "success": []},
     "storage": {"projectId": "syn1", "reportFolderId": "syn101"},
 }
@@ -312,6 +317,13 @@ def test_each_run_stores_a_new_version_of_the_batchs_record_set(syn):
         assert stored["csv_descriptor"].line_end == "\n"
         # The folder that holds this batchId, which ResolveStorage compares
         assert stored["annotations"] == {"batchFolder": ["s3://provider-a/src-01/fx-01/"]}
+
+
+@pytest.mark.parametrize("schema_id", ["org.example-intake.report-0.1.0", None])
+def test_the_report_schema_is_bound_to_the_record_set(syn, schema_id):
+    report.publish(syn, {**RUN, "reportSchema": schema_id}, [_row("a.csv")], None, FINDINGS)
+    record_set_id = syn.entities[("syn101", "intake-report src-01 fx-01")]["id"]
+    assert syn.bindings == ({record_set_id: schema_id} if schema_id else {})
 
 
 FILES_TASK = "files:src-01:fx-01"

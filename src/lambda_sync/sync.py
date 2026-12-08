@@ -24,15 +24,18 @@ handler          one batch of the Distributed Map (SYNC.files_per_batch files of
              "BatchInput": {"bucket", "prefix", "projectId", "dataStorageLocationId",
                             "patSecretArn", "activityId", "sourceId", "batchId",
                             "contributorId", "sidecarId", "sidecarVersion",
-                            "submittedBy", "annotationKeys"}}
-    Output: {"results": [{"relativePath", "status": "REGISTERED" | "ERROR", "message",
-                          "fileHandleId", "entityId"}]}, in the order of Items
+                            "submittedBy", "annotationKeys", "metadataSchema"}}
+    Output: {"results": [{"relativePath", "status": "REGISTERED" | "METADATA_MISSING" | "ERROR",
+                          "message", "missingMetadata"?, "fileHandleId", "entityId"}]}, in
+             the order of Items
     Each file is indexed on its own (indexer.index_file), with the MD5, size, content type and
     annotations in its item, and the batch's attribution annotations: no S3 object is
     read. Only the annotations the run owns are compared and replaced: annotationKeys, the
     attribution annotations and the extensions' (indexer.py). Each file it writes is linked to
-    the activity. A file's error is its ERROR result, and the other files go on. A failed
-    login, or a Lambda timeout, fails the batch: Step Functions retries it (indexing is
+    the activity. When the project names a metadata schema (metadataSchema, a Synapse JSON
+    Schema $id), a file whose annotations do not follow it is METADATA_MISSING and not written.
+    A file's error is its ERROR result, and the other files go on. A failed login, a schema that
+    cannot be read, or a Lambda timeout, fails the batch: Step Functions retries it (indexing is
     idempotent), then counts it against the map's tolerated failure percentage.
 
 Both log in as the bucket's service account, with the PAT in the secret patSecretArn. Each file
@@ -46,6 +49,8 @@ from urllib.parse import quote
 
 import boto3
 import synapseclient
+from jsonschema import Draft7Validator
+from jsonschema.validators import validator_for
 from opentelemetry import trace
 from opentelemetry.trace import StatusCode
 from synapseclient.operations import find_entity_id
@@ -84,6 +89,10 @@ synapseclient.client.STANDARD_RETRY_ASYNC_PARAMS["retry_max_wait_before_failure"
 # One login per PAT secret (service account) per warm container, not per file. A login is
 # dropped after any error with it, so the next file or retry starts clean.
 _clients = {}
+# One validator per metadata schema $id per warm container
+_validators = {}
+# A file's schema errors all go in one report cell
+_MAX_ERRORS = 50
 
 
 @telemetry.traced("resolve storage")
@@ -169,6 +178,7 @@ def _sync(batch: dict, item: dict) -> dict:
     secret_arn = batch["patSecretArn"]
     # Not caught: a login error fails the batch, which Step Functions retries
     syn = _synapse(secret_arn)
+    annotations = {**item["annotations"], **{k: batch[k] for k in _ATTRIBUTION if batch.get(k)}}
     with telemetry.tracer.start_as_current_span("index file") as span:
         span.set_attributes(
             {
@@ -177,6 +187,18 @@ def _sync(batch: dict, item: dict) -> dict:
                 "rapid.file.size": item["size"],
             }
         )
+        schema_id = batch.get("metadataSchema")
+        # Not caught either: a schema that cannot be read fails the batch
+        errors = schema_id and metadata_errors(_validator(syn, schema_id), item["annotations"])
+        if errors:
+            result = {
+                "status": "METADATA_MISSING",
+                **errors,
+                "fileHandleId": None,
+                "entityId": None,
+            }
+            logger.info(_log_line(item, result))
+            return {"relativePath": item["relativePath"], **result}
         try:
             result = {
                 "status": "REGISTERED",
@@ -187,10 +209,7 @@ def _sync(batch: dict, item: dict) -> dict:
                     size=item["size"],
                     md5=item["md5"],
                     content_type=item.get("contentType"),
-                    annotations={
-                        **item["annotations"],
-                        **{k: batch[k] for k in _ATTRIBUTION if batch.get(k)},
-                    },
+                    annotations=annotations,
                     owned={*batch["annotationKeys"], *_ATTRIBUTION},
                     project_id=batch["projectId"],
                     storage_location_id=batch["dataStorageLocationId"],
@@ -216,6 +235,40 @@ def _sync(batch: dict, item: dict) -> dict:
             )
             logger.info(_log_line(item, result))
     return {"relativePath": item["relativePath"], **result}
+
+
+def _validator(syn, schema_id: str):
+    """A validator of the registered JSON Schema schema_id, read from Synapse once per container."""
+    if schema_id not in _validators:
+        # The validation form has every $ref the schema makes resolved into it
+        response = syn.service("json_schema").json_schema_validation(schema_id)
+        schema = response["validationSchema"]
+        _validators[schema_id] = validator_for(schema, default=Draft7Validator)(schema)
+    return _validators[schema_id]
+
+
+def metadata_errors(validator, annotations: dict) -> dict | None:
+    """
+    None if a file's annotations follow the metadata schema, else its missingMetadata (the
+    top-level keys that fail, or that a required rule names) and its message (the errors).
+    """
+    errors = list(validator.iter_errors(annotations))
+    if not errors:
+        return None
+    keys = []
+    for error in errors:
+        if error.path:
+            keys.append(str(error.path[0]))
+        elif error.validator == "required":
+            keys += [key for key in error.validator_value if key not in annotations]
+    messages = [
+        f"metadata schema: {error.json_path}: "
+        + (error.message if len(error.message) <= 300 else error.message[:300] + "…")
+        for error in errors[:_MAX_ERRORS]
+    ]
+    if len(errors) > _MAX_ERRORS:
+        messages.append(f"and {len(errors) - _MAX_ERRORS} more errors")
+    return {"missingMetadata": list(dict.fromkeys(keys)), "message": "; ".join(messages)}
 
 
 def _synapse(secret_arn: str) -> synapseclient.Synapse:

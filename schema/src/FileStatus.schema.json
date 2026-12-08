@@ -36,7 +36,7 @@
     {
       "const": "METADATA_MISSING",
       "title": "Metadata missing",
-      "description": "The sidecar's row when no `submittedBy` is known: `missingMetadata` is `[\"submittedBy\"]`."
+      "description": "The sidecar's row when no `submittedBy` is known (`missingMetadata` is `[\"submittedBy\"]`), or a file whose annotations do not follow the project's `metadata_schema`: `missingMetadata` lists the keys that fail, and `message` the errors. Not registered."
     },
     {
       "const": "ERROR",

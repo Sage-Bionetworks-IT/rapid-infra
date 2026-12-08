@@ -86,11 +86,12 @@ def handler(event, _context):
 def report_rows(event: dict) -> list:
     """
     The receipt's rows, each that qualified (status None) completed with its file's Map
-    result: REGISTERED or ERROR, its message, fileHandleId and entityId. A file without a result
-    (its batch never ran, or the Map did not) is ERROR "not processed". When WaitForSubmitter
-    found no uploader, the sidecar's row comes first, METADATA_MISSING, missing submittedBy,
-    its message the cause (NO_SUBMITTER): a batch that WaitForSubmitter ran for was not
-    rejected, so Prepare wrote no row for it.
+    result: REGISTERED, METADATA_MISSING or ERROR, its message, fileHandleId and entityId,
+    and a METADATA_MISSING file's missingMetadata. A file without a result (its batch never
+    ran, or the Map did not) is ERROR "not processed". When WaitForSubmitter found no uploader,
+    the sidecar's row comes first, METADATA_MISSING, missing submittedBy, its message the cause
+    (NO_SUBMITTER): a batch that WaitForSubmitter ran for was not rejected, so Prepare wrote no
+    row for it.
     A batch that ResolveStorage rejected registers nothing: each row that qualified is ERROR
     not registered, as Prepare marks a batch it rejects (_reject).
     """

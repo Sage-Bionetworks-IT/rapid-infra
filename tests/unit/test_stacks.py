@@ -510,6 +510,7 @@ def test_state_machine_maps_over_the_items_in_batches(pipeline_template):
             "sidecarVersion.$": "$.sidecarVersion",
             "submittedBy.$": "$.submitter.submittedBy",
             "annotationKeys.$": "$.annotationKeys",
+            "metadataSchema.$": "$.metadataSchema",
             # Each batch's span is a child of Prepare's
             "traceparent.$": "$.traceparent",
         },

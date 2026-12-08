@@ -415,6 +415,8 @@ class SyncPipelineStack(cdk.Stack):
                     "submittedBy.$": "$.submitter.submittedBy",
                     # The annotations the run owns, which it compares and replaces
                     "annotationKeys.$": "$.annotationKeys",
+                    # Each file's annotations must follow it, when the project names one
+                    "metadataSchema.$": "$.metadataSchema",
                     # Prepare's span, the parent of each batch's (src/telemetry.py)
                     "traceparent.$": "$.traceparent",
                 },

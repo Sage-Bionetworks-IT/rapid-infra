@@ -18,6 +18,7 @@ _spec.loader.exec_module(setup)
 SERVICE_ACCOUNT = "1234567"
 ADMIN = ["READ", "DOWNLOAD", "CREATE", "UPDATE", "DELETE", "CHANGE_PERMISSIONS", "CHANGE_SETTINGS"]
 DEFAULT_SYNAPSE_STORAGE = 1
+SCHEMA_ID, REPORT_SCHEMA_ID = "org.example-intake.files-0.1.0", "org.example-intake.report-0.1.0"
 
 
 def _http_error(status):
@@ -46,6 +47,7 @@ class FakeSynapse:
         self.uncertified = set()
         self.teams = {3629180, 3412395}  # Synapse's teams; every other ID in a test is a user
         self.unmessageable = set()  # teams the user may not message
+        self.registered_schemas = {SCHEMA_ID, REPORT_SCHEMA_ID}
         self.views = {}  # (parent id, name) -> (id, the kwargs it was created with)
         self.tasks = []  # each FakeCurationTask stored
         self._next = 100
@@ -56,6 +58,10 @@ class FakeSynapse:
 
     def restGET(self, uri):
         path, _, ids = uri.partition("?ids=")
+        if path.startswith("/schema/type/registered/"):
+            if path.rpartition("/")[2] not in self.registered_schemas:
+                raise _http_error(404)
+            return {}
         if path.endswith("/membershipStatus"):
             team = int(path.split("/")[2])
             return {"canSendEmail": team not in self.unmessageable}
@@ -298,6 +304,23 @@ def test_finds_an_existing_intake_reports_folder(syn):
     result = setup.setup_project(syn, SERVICE_ACCOUNT, PROJECT, BUCKET)
     assert result["report_folder_id"] == report_folder_id
     assert set(syn.children(project_id)) == {"sts", "intake-reports"}
+
+
+def test_the_projects_schemas_are_checked_and_bound_nowhere(syn):
+    # The fake folder has no bind_schema: a binding would fail
+    project = {**PROJECT, "metadata_schema": SCHEMA_ID, "report_schema": REPORT_SCHEMA_ID}
+    setup.setup_project(syn, SERVICE_ACCOUNT, project, BUCKET)
+    assert "RAPID A" in syn.projects
+
+
+@pytest.mark.parametrize("field", ["metadata_schema", "report_schema"])
+def test_an_unregistered_schema_is_a_setup_error_before_any_change(syn, field):
+    project = {**PROJECT, field: "org.example-none-1.0.0"}
+    with pytest.raises(
+        setup.SetupError, match=rf"{field}: .* not a registered Synapse JSON Schema"
+    ):
+        setup.setup_project(syn, SERVICE_ACCOUNT, project, BUCKET)
+    assert syn.projects == {}
 
 
 def test_custom_sts_folder_name(syn):

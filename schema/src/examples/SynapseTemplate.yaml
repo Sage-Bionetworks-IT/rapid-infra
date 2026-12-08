@@ -15,6 +15,9 @@ projects:
         team_ids: [3629181]
       files:                         # assigned each batch's files task
         team_ids: [3629182]
+    metadata_schema: org.example-intake.files-0.1.0  # optional: a Synapse JSON Schema $id
+                                     # each file's annotations follow
+    report_schema: org.example-intake.report-0.1.0   # optional: one each report row follows
     notify:                          # optional: messaged after each run, at most 50
       contributors:                  # distinct IDs in all
         user_ids: [7000001]
