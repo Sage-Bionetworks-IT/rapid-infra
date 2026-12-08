@@ -176,6 +176,21 @@ def test_outcome(statuses, rejected, failed, outcome):
     assert finalize.outcome(rows, rejected=rejected, failed=failed) == outcome
 
 
+def test_a_file_that_fails_the_metadata_schema_is_a_finding(s3):
+    _receipt(s3, None, None)
+    failed = {
+        "relativePath": "f1",
+        "status": "METADATA_MISSING",
+        "missingMetadata": ["recordCount"],
+        "message": "metadata schema: $: 'recordCount' is a required property",
+        "fileHandleId": None,
+        "entityId": None,
+    }
+    _map_run(s3, SUCCEEDED=[_succeeded(_registered("f0"), failed)])
+    assert finalize.report_rows(_state()) == [_registered("f0"), failed]
+    assert finalize.handler(_state(), None) == {"outcome": "SUCCEEDED_WITH_FINDINGS"}
+
+
 def test_returns_the_outcome_and_releases_its_own_lock(s3):
     _receipt(s3, None, "MISSING")
     _map_run(s3, SUCCEEDED=[_succeeded(_registered("f0"))])

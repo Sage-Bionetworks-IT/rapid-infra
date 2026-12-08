@@ -7,10 +7,13 @@ take another's output. A project's bucket, $ref.BucketName.<bucket_name>, also n
 that gives the service account.
 
 Never create a provider's project by hand: until its upload destination is set, a new project
-stores uploads in Synapse's default S3 bucket, where RAPID data must not go. For each project,
-idempotently, as its bucket's service account, once verify_principals() has checked in Synapse
-that each of its team IDs is a team and each user ID a user, and that the service account may
-message each notify team, before any change:
+stores uploads in Synapse's default S3 bucket, where RAPID data must not go.
+
+Before it changes a project, the script checks in Synapse that each of the project's team IDs is
+a team, each user ID a user, and that the service account may message each notify team
+(verify_principals()), and that its metadata_schema and report_schema are registered
+(verify_schemas()). Then it sets up, idempotently and as the service account of the project's
+bucket:
 
 1. The project, found by name or created (the service account becomes its administrator).
    Renaming it in the template makes a new project: rename it in Synapse first. A project
@@ -77,7 +80,9 @@ from src import telemetry  # noqa: E402, F401
 from src.synapse_template import (  # noqa: E402
     DEFAULT_STS_FOLDER,
     PERMISSIONS,
+    SCHEMA_FIELDS,
     assignee_id,
+    ids,
     load_template,
     parse_ref,
     principals,
@@ -199,6 +204,7 @@ def setup_project(syn, current_user: str, project: dict, bucket: dict) -> dict:
             "could not use the storage location"
         )
     verify_principals(syn, project, current_user)
+    verify_schemas(syn, project)
     try:
         project_id = ensure_project(syn, name, current_user)
         # Set straight after creation, so nothing is uploaded to the project before the bucket is
@@ -267,7 +273,7 @@ def setup_project(syn, current_user: str, project: dict, bucket: dict) -> dict:
         "sts_sharing": [
             f"{principal}: {level}"
             for level, members in sts_acl.items()
-            for principal in members.get("team_ids", []) + members.get("user_ids", [])
+            for principal in ids(members)
         ],
         "report_folder_id": report_folder_id,
         "upload_task_id": upload_task_id,
@@ -329,6 +335,26 @@ def _upload_instructions(sts_folder_id: str, bucket: dict) -> str:
         "STS credentials, the sidecar last; the sidecar's arrival starts indexing the folder "
         f"into the project at <s3-folder>/. Each batch's report is in {REPORT_FOLDER}."
     )
+
+
+def verify_schemas(syn, project: dict) -> None:
+    """
+    Check that each JSON Schema $id the project names (SCHEMA_FIELDS) is registered in Synapse
+    (GET /schema/type/registered/{id}). Raises one SetupError naming every one that is not.
+    """
+    missing = []
+    for field in SCHEMA_FIELDS:
+        schema_id = project.get(field)
+        if schema_id is None:
+            continue
+        try:
+            syn.restGET(f"/schema/type/registered/{schema_id}")
+        except SynapseHTTPError as e:
+            if _status(e) != 404:
+                raise
+            missing.append(f"{field}: {schema_id} is not a registered Synapse JSON Schema")
+    if missing:
+        raise SetupError(f"'{project['name']}' was not changed: {'; '.join(missing)}")
 
 
 def verify_principals(syn, project: dict, current_user: str) -> None:
@@ -429,7 +455,7 @@ def ensure_acl(syn, entity, acl: dict, current_user: str) -> list:
     wanted = {
         str(principal): PERMISSIONS[level]
         for level, members in acl.items()
-        for principal in members.get("team_ids", []) + members.get("user_ids", [])
+        for principal in ids(members)
     }
     if current_user in wanted:
         raise SetupError(

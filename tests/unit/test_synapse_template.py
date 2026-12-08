@@ -178,6 +178,8 @@ def test_project_settings_by_bucket_name():
                 "bucket": B,
                 "project_acl": {},
                 "assignees": {"files": {"user_id": 3629182}},
+                "metadata_schema": "org.example-intake.files-0.1.0",
+                "report_schema": "org.example-intake.report-0.1.0",
             },
         ]
     }
@@ -192,6 +194,8 @@ def test_project_settings_by_bucket_name():
         "rapid-test-b": {
             "project_name": "RAPID B",
             "files_assignee_id": "3629182",
+            "metadata_schema": "org.example-intake.files-0.1.0",
+            "report_schema": "org.example-intake.report-0.1.0",
             "notify": {"contributors": [], "failure": [], "success": []},
         },
     }
@@ -287,3 +291,25 @@ def test_every_bucket_needs_a_project():
             {"projects": [{"name": "RAPID A", "bucket": A}]},
             [{"bucket_name": "rapid-test-a"}, {"bucket_name": "rapid-test-b"}],
         )
+
+
+@pytest.mark.parametrize(
+    "schema",
+    [
+        "org.example-intake.files",  # no version
+        "org.example-intake-files-0.1",
+        "1org-files-0.1.0",
+        "https://repo-prod.prod.sagebase.org/repo/v1/schema/type/registered/org-files-0.1.0",
+        7,
+    ],
+)
+@pytest.mark.parametrize("field", ["metadata_schema", "report_schema"])
+def test_a_schema_must_be_a_versioned_schema_id(field, schema):
+    with pytest.raises(ValueError, match=rf"projects\[0\].{field}: "):
+        validate_template({"projects": [{"name": "RAPID A", "bucket": A, field: schema}]})
+
+
+@pytest.mark.parametrize("field", ["metadata_schema", "report_schema"])
+def test_a_schema_id_accepted(field):
+    schema = "org.example.rapid-intake.Files2-1.0.10"
+    validate_template({"projects": [{"name": "RAPID A", "bucket": A, field: schema}]})

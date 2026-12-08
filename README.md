@@ -368,10 +368,34 @@ under the folder) gets a row. Only a file without a finding is listed for regist
 | `CHECKSUM_MISSING` | The file has no `md5`, or one that is not 32 lowercase hex digits (MD5s are never verified) |
 | `UNEXPECTED` | The file is in S3, not in the sidecar (or is another sidecar) |
 
-Each listed file's row gets its result from the Map: `REGISTERED` (`created`, `new version`, `metadata updated`,
-`annotations updated` or `unchanged`), or `ERROR` with the reason; a file the Map did not process is `ERROR`
-`not processed`. Finalize then publishes the run's [report](#the-report), and gives the run its
-outcome.
+Each listed file's row gets its result from the Map: `REGISTERED` (`created`, `new version`,
+`metadata updated`, `annotations updated`, `provenance linked` or `unchanged`), `METADATA_MISSING`
+([Metadata schema](#metadata-schema)), or `ERROR` with the reason. A file with no result from
+the Map (its Map batch or the whole Map never ran) is `ERROR` `not processed`. Finalize then
+publishes the run's [report](#the-report), and gives the run its outcome.
+
+#### Metadata schema
+
+A project's `metadata_schema` and `report_schema` (both optional, in
+`config/synapse/{env}.yaml`) are registered Synapse JSON Schemas' `$id`s with their versions,
+`<organization>-<schema>-<x.y.z>`. The setup script checks, before it changes anything, that
+each is registered (`GET /schema/type/registered/{id}`).
+
+- `metadata_schema`: before it writes a file, the sync Lambda checks the
+  [annotations](#synapse-metadata) that come from the file's sidecar item (not the run-level
+  ones, `sourceId` to `submittedBy`) against the schema's validation form (every `$ref`
+  resolved), which it reads from Synapse once per Lambda container. A file that does not follow
+  the schema is `METADATA_MISSING` and is not written. Its `missingMetadata` lists the keys that
+  fail, and its message lists the errors (at most 50). A schema that cannot be read fails the
+  file's Map batch. The pipeline binds the metadata schema to no entity, so the schema may
+  reject other properties (`"additionalProperties": false`).
+- `report_schema`: Finalize binds it to each batch's RecordSet when it publishes the report, so
+  a curation grid opened on the RecordSet validates every row against it. A report row has the
+  [report's columns](#the-report), then one per annotation key
+  ([`ReportRow`](schema/README.md#reportrow)). A RecordSet keeps the schema bound to it until a
+  run binds another.
+
+Without `metadata_schema` or `report_schema`, the pipeline checks or binds no schema.
 
 ### The report
 
@@ -400,11 +424,11 @@ empty.
 
 | Status | Meaning |
 |---|---|
-| `REGISTERED` | a file in Synapse now; `message` is `created`, `new version`, `metadata updated`, `annotations updated`, `provenance linked` or `unchanged` |
-| `MISSING`, `SIZE_MISMATCH`, `CHECKSUM_MISSING`, `UNEXPECTED` | a file Prepare did not register ([Checks](#checks)) |
-| `METADATA_MISSING` | the sidecar's row when no `submittedBy` is known |
-| `ERROR` | the sidecar's row of a rejected batch (every issue in `message`), a file not registered because of it, or a file that failed or was not processed |
-| `ORPHANED` | a file under the batch's Synapse folder that is in neither the sidecar nor S3. It is not deleted |
+| `REGISTERED` | The row is a file registered in Synapse; its `message` is `created`, `new version`, `metadata updated`, `annotations updated`, `provenance linked` or `unchanged` |
+| `MISSING`, `SIZE_MISMATCH`, `CHECKSUM_MISSING`, `UNEXPECTED` | The row is a file that Prepare did not list for registering ([Checks](#checks)) |
+| `METADATA_MISSING` | The row is the sidecar's own row when no `submittedBy` is known, or a file that is not registered because its annotations do not follow the project's [`metadata_schema`](#metadata-schema) |
+| `ERROR` | The row is the sidecar's own row of a rejected batch (every issue in `message`), a file not registered because the batch was rejected, or a file that failed to index or got no result from the Map |
+| `ORPHANED` | The row is a file under the batch's Synapse folder that is in neither the sidecar nor S3. The pipeline does not delete the file |
 
 A run's outcome is `SUCCEEDED` (every row `REGISTERED`), `SUCCEEDED_WITH_FINDINGS` (a rejected
 sidecar or any other status; the execution succeeds) or `FAILED` (a step failed, a file is
@@ -421,10 +445,9 @@ null until it exists; null when it published nothing), the run's provenance acti
 `submittedBy` with how it was decided (`submitter`: a Synapse upload session, other
 credentials, no CloudTrail record in time, or not checked for a rejected batch).
 
-The project and each batch get a Synapse curation task, the skeleton of a curation workflow
-that does no validation yet. Synapse allows one task per `dataType` in a project, so a batch's
-task is named for the batch. Each is created once and never updated (an update would clear a
-due date a curator set):
+The project and each batch get a Synapse curation task, the skeleton of a curation workflow.
+Synapse allows one task per `dataType` in a project, so a batch's task is named for the batch.
+Each is created once and never updated (an update would clear a due date set in Synapse):
 
 - `upload` is the project's file-based task, created by the
   [setup script](#the-providers-synapse-project). Its instructions say how to upload a batch,

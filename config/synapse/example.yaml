@@ -9,21 +9,23 @@ projects:
       view:                          # a permission level: view, download, edit, edit_delete or admin
         team_ids: [1000001]          # Synapse team IDs
         user_ids: [2000001]          # Synapse user IDs
-    sts_acl:                         # optional: the sts folder's sharing settings, exactly
-      edit_delete:                   # upload credentials need it; none: only the service account
-        team_ids: [1000001]
+    sts_acl:                         # optional: the sts folder's exact sharing settings
+      edit_delete:                   # the level Synapse requires for upload credentials
+        team_ids: [1000001]          # Synapse team IDs
     report_acl:                      # optional: more principals with access to the reports only
       download:                      # the level that opens and downloads a report
-        team_ids: [1000002]
-    assignees:                       # optional: one team or user each
-      upload:                        # assigned the project's upload task
+        team_ids: [1000002]          # Synapse team IDs
+    assignees:                       # optional: the one team or user each task is assigned to
+      upload:                        # the principal assigned the project's upload task
         team_id: 1000003             # a Synapse team ID, or user_id: a user ID
-      files:                         # assigned each batch's files task
+      files:                         # the principal assigned each batch's files task
         team_id: 1000004             # a Synapse team ID, or user_id: a user ID
-    notify:                          # optional: messaged after each run, at most 50
-      contributors:                  # distinct IDs in all
-        user_ids: [2000001]
-      failure:
-        team_ids: [1000005]
-      success:
-        user_ids: [2000002]
+    metadata_schema: org.example-intake.files-0.1.0  # optional: the JSON Schema of file annotations
+    report_schema: org.example-intake.report-0.1.0   # optional: the JSON Schema of report rows
+    notify:                          # optional: who is messaged after each run, 50 distinct IDs at most
+      contributors:                  # messaged when a batch has findings
+        user_ids: [2000001]          # Synapse user IDs
+      failure:                       # messaged when a batch has findings or a run fails
+        team_ids: [1000005]          # Synapse team IDs
+      success:                       # messaged when a batch has findings or a run registers every file
+        user_ids: [2000002]          # Synapse user IDs

@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 import report
+from tests.unit.fakes import FakeCurationTask, FakeEntityView, FakeRecordSet
 
 FILE = "org.sagebionetworks.repo.model.FileEntity"
 FOLDER = "org.sagebionetworks.repo.model.Folder"
@@ -25,6 +26,7 @@ class FakeSynapse:
         self.tasks = []  # each FakeCurationTask stored
         self.views = {}  # ID → the kwargs it was created with
         self.messages = []  # (body, retry_policy) of each POST /message
+        self.bindings = {}  # entity ID → the JSON Schema $id bound to it
         self._next = 100
 
     def rest_post_async(self, uri, *, body, retry_policy):
@@ -80,51 +82,6 @@ def fake_upload(syn, text, **kwargs):
     return f"fh{len(syn.uploads)}"
 
 
-class FakeRecordSet:
-    def __init__(self, **kwargs):
-        self.kwargs = kwargs
-
-    def store(self, *, synapse_client):
-        # Like RecordSet.store() with create_or_update: find by parent and name, then add a version
-        syn, kwargs = synapse_client, self.kwargs
-        key = (kwargs["parent_id"], kwargs["name"])
-        if key not in syn.entities:
-            syn.entities[key] = {"id": syn.new_id(), "type": "RecordSet", "version": 0}
-        entity = syn.entities[key]
-        entity["version"] += 1
-        syn.record_sets.setdefault(entity["id"], []).append(kwargs)
-        self.id, self.version_number = entity["id"], entity["version"]
-        return self
-
-
-class FakeCurationTask:
-    def __init__(self, **kwargs):
-        self.kwargs, self.data_type = kwargs, kwargs["data_type"]
-        self.task_properties = kwargs["task_properties"]
-
-    @classmethod
-    def list(cls, *, project_id, synapse_client):
-        return (t for t in synapse_client.tasks if t.kwargs["project_id"] == project_id)
-
-    def store(self, *, synapse_client):
-        # Only ever created: an update would clear the task's due date
-        assert self.data_type not in {t.data_type for t in synapse_client.tasks}
-        self.task_id = 10 + len(synapse_client.tasks)
-        synapse_client.tasks.append(self)
-        return self
-
-
-class FakeEntityView:
-    def __init__(self, **kwargs):
-        self.kwargs = kwargs
-
-    def store(self, *, synapse_client):
-        syn = synapse_client
-        self.id = syn.put(self.kwargs["name"], self.kwargs["parent_id"], kind="EntityView")
-        syn.views[self.id] = self.kwargs
-        return self
-
-
 @pytest.fixture
 def syn(monkeypatch):
     monkeypatch.setattr(report, "find_entity_id", fake_find_entity_id)
@@ -148,6 +105,7 @@ RUN = {
     "batchId": "fx-01",
     "rejected": False,
     "filesAssigneeId": None,
+    "reportSchema": None,
     "notify": {"contributors": [], "failure": [], "success": []},
     "storage": {"projectId": "syn1", "reportFolderId": "syn101"},
 }
@@ -310,6 +268,13 @@ def test_each_run_stores_a_new_version_of_the_batchs_record_set(syn):
         assert stored["csv_descriptor"].is_first_line_header is True
         assert stored["csv_descriptor"].escape_character == "\\"
         assert stored["csv_descriptor"].line_end == "\n"
+
+
+@pytest.mark.parametrize("schema_id", ["org.example-intake.report-0.1.0", None])
+def test_the_report_schema_is_bound_to_the_record_set(syn, schema_id):
+    report.publish(syn, {**RUN, "reportSchema": schema_id}, [_row("a.csv")], None, FINDINGS)
+    record_set_id = syn.entities[("syn101", "intake-report src-01 fx-01")]["id"]
+    assert syn.bindings == ({record_set_id: schema_id} if schema_id else {})
 
 
 FILES_TASK = "files:src-01:fx-01"

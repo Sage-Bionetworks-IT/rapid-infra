@@ -120,6 +120,9 @@ NOTIFY_LISTS = ("contributors", "failure", "success")
 # The most recipients Synapse accepts on one message (MessageManagerImpl), counting a team as one
 # before it expands the team into its members. Each run sends one message.
 MAX_RECIPIENTS = 50
+# A project's registered Synapse JSON Schema $ids: metadata_schema for each file's annotations,
+# report_schema for each report row
+SCHEMA_FIELDS = ("metadata_schema", "report_schema")
 
 
 def principals(project: Dict[str, Any]) -> Iterator[Tuple[str, str, int]]:
@@ -166,9 +169,9 @@ def _validate_principals(where: str, project: Dict[str, Any]) -> None:
 def project_settings(template: Dict[str, Any], buckets: list) -> Dict[str, Dict[str, Any]]:
     """
     {BUCKETS bucket_name: its project's settings} for the CDK app, whose pipeline indexes each
-    bucket's sidecars into its project: every bucket must have one. Settings: project_name,
-    files_assignee_id when set, and notify with every list, each its principals' IDs: IDs are
-    strings.
+    bucket's sidecars into the bucket's project: every bucket must have a project. Settings:
+    project_name; files_assignee_id, metadata_schema and report_schema when set; and notify,
+    which maps every notify list to its principals' IDs, as strings.
     """
     projects = {parse_ref(p["bucket"]).bucket: p for p in template["projects"]}
     missing = [b["bucket_name"] for b in buckets if b["bucket_name"] not in projects]
@@ -193,10 +196,11 @@ def _settings(project: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "project_name": project["name"],
         **({"files_assignee_id": files_assignee} if files_assignee else {}),
-        "notify": {field: [str(p) for p in _ids(notify.get(field, {}))] for field in NOTIFY_LISTS},
+        **{field: project[field] for field in SCHEMA_FIELDS if project.get(field) is not None},
+        "notify": {field: [str(p) for p in ids(notify.get(field, {}))] for field in NOTIFY_LISTS},
     }
 
 
-def _ids(principals: Dict[str, list]) -> list:
+def ids(principals: Dict[str, list]) -> list:
     """A Principals' IDs, its teams' then its users'."""
     return principals.get("team_ids", []) + principals.get("user_ids", [])

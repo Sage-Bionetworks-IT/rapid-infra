@@ -50,6 +50,8 @@ SOURCES = {
         "service_account_id": "7654321",
         "pat_secret_arn": SECRET_A.replace("1234567", "7654321"),
         "files_assignee_id": "3629182",
+        "metadata_schema": "org.example-intake.files-0.1.0",
+        "report_schema": "org.example-intake.report-0.1.0",
         "notify": {"contributors": ["7000001"], "failure": ["3412395"], "success": []},
     },
 }
@@ -153,6 +155,8 @@ def test_good_batch(s3):
         "runAsPrincipalId": "1234567",
         "patSecretArn": SECRET_A,
         "filesAssigneeId": None,
+        "metadataSchema": None,
+        "reportSchema": None,
         "notify": {},
         "annotationKeys": receipt.ANNOTATION_KEYS,
         "receiptKey": "runs/run-1/receipt.json",
@@ -566,6 +570,9 @@ def test_settings_come_from_the_events_bucket(s3):
     assert context["patSecretArn"] == SOURCES["provider-b"]["pat_secret_arn"]
     # The assignee of the batch's files task
     assert context["filesAssigneeId"] == "3629182"
+    # The schemas each file's annotations and each report row must follow
+    assert context["metadataSchema"] == "org.example-intake.files-0.1.0"
+    assert context["reportSchema"] == "org.example-intake.report-0.1.0"
     assert context["notify"] == SOURCES["provider-b"]["notify"]
     # provider-b's source is src-02: the sidecar is for src-01
     assert context["sourceId"] == "src-02"

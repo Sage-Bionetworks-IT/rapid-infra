@@ -408,7 +408,7 @@
         {
           "const": "METADATA_MISSING",
           "title": "Metadata missing",
-          "description": "The sidecar's row when no `submittedBy` is known: `missingMetadata` is `[\"submittedBy\"]`."
+          "description": "The sidecar's row when no `submittedBy` is known (`missingMetadata` is `[\"submittedBy\"]`), or a file whose annotations do not follow the project's `metadata_schema`: `missingMetadata` lists the keys that fail, and `message` the errors. Not registered."
         },
         {
           "const": "ERROR",
@@ -617,6 +617,24 @@
           "title": "Curation task assignees",
           "description": "The principal each of the project's curation tasks is assigned to. None: the tasks are unassigned."
         },
+        "metadata_schema": {
+          "title": "Metadata schema",
+          "description": "A registered Synapse JSON Schema `$id` with its version, `<organization>-<schema>-<x.y.z>`. Before it writes a file, the sync Lambda checks the file's annotations from its sidecar item (FileAnnotations, without the run's attribution annotations) against the schema: a file that does not follow it is `METADATA_MISSING` and not registered. The schema is bound to no entity, so it may reject properties it does not define. The setup script checks it is registered. None: nothing is checked.",
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9]*(\\.[A-Za-z][A-Za-z0-9]*)*-[A-Za-z][A-Za-z0-9]*(\\.[A-Za-z][A-Za-z0-9]*)*-[0-9]+\\.[0-9]+\\.[0-9]+$",
+          "examples": [
+            "org.example-intake.files-0.1.0"
+          ]
+        },
+        "report_schema": {
+          "title": "Report schema",
+          "description": "A registered Synapse JSON Schema `$id` with its version, which Finalize binds to each batch's RecordSet when it publishes the report, so that a grid opened on the RecordSet validates every row (ReportRow: the report's columns, then one per annotation key). The setup script checks it is registered. None: nothing is bound.",
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9]*(\\.[A-Za-z][A-Za-z0-9]*)*-[A-Za-z][A-Za-z0-9]*(\\.[A-Za-z][A-Za-z0-9]*)*-[0-9]+\\.[0-9]+\\.[0-9]+$",
+          "examples": [
+            "org.example-intake.report-0.1.0"
+          ]
+        },
         "notify": {
           "$ref": "#/definitions/Notify",
           "title": "Run notifications",
@@ -680,7 +698,7 @@
         },
         "missingMetadata": {
           "title": "Missing metadata",
-          "description": "The metadata keys the file lacks.",
+          "description": "The metadata keys the file lacks, or that fail the project's `metadata_schema`.",
           "type": "array",
           "items": {
             "title": "Key",
@@ -834,6 +852,22 @@
             "null"
           ]
         },
+        "metadataSchema": {
+          "title": "Metadata schema",
+          "description": "The project's `metadata_schema`, which each file's annotations must follow; null: none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reportSchema": {
+          "title": "Report schema",
+          "description": "The project's `report_schema`, which Finalize binds to the batch's RecordSet; null: none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "notify": {
           "title": "Notify",
           "description": "The project's `notify`, every list with its principals' IDs, teams and users alike.",
@@ -913,6 +947,8 @@
         "runAsPrincipalId",
         "patSecretArn",
         "filesAssigneeId",
+        "metadataSchema",
+        "reportSchema",
         "notify",
         "annotationKeys",
         "receiptKey",

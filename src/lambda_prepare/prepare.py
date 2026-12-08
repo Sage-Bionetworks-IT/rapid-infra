@@ -8,13 +8,14 @@ Input (the state machine's payload):
      "runId", "executionArn",
      "sources": {<bucket>: {"project_name", "source_id", "contributor_id",
                             "service_account_id", "pat_secret_arn", "files_assignee_id"?,
+                            "metadata_schema"?, "report_schema"?,
                             "notify": {"contributors", "failure", "success"}}}}
 Output, the run context:
     {"runId", "executionArn", "bucket", "prefix", "sidecarKey", "sidecarRequestId",
      "sidecarVersionId", "sourceId", "contributorId", "batchId", "sidecarId",
-     "sidecarVersion", "projectName", "runAsPrincipalId", "patSecretArn", "filesAssigneeId",
-     "notify", "annotationKeys", "receiptKey", "itemsKey", "mapResultsPrefix", "itemCount",
-     "rejected", "busy", "traceparent"}
+     "sidecarVersion", "projectName", "runAsPrincipalId", "patSecretArn",
+     "filesAssigneeId", "metadataSchema", "reportSchema", "notify", "annotationKeys", "receiptKey",
+     "itemsKey", "mapResultsPrefix", "itemCount", "rejected", "busy", "traceparent"}
 
 1. Open the sidecar (its key, size and version; not yet its content) and take its folder's lock.
    If a running execution holds it, return busy: true and do nothing else.
@@ -118,6 +119,8 @@ def handler(event, _context):
         "runAsPrincipalId": source["service_account_id"],
         "patSecretArn": source["pat_secret_arn"],
         "filesAssigneeId": source.get("files_assignee_id"),
+        "metadataSchema": source.get("metadata_schema"),
+        "reportSchema": source.get("report_schema"),
         "notify": source.get("notify", {}),
         # The annotation keys Sync owns on each file; it also owns every key under
         # receipt.EXTENSION_PREFIX

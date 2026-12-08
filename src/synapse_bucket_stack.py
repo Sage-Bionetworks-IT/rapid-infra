@@ -4,6 +4,8 @@ from aws_cdk import aws_s3 as s3
 from aws_cdk import custom_resources as cr
 from constructs import Construct
 
+from src.synapse_template import ids
+
 # aws:userid of a Synapse STS session: "<role ID>:<session name>", the session name being
 # sts-<user ID>-<entity ID> (Synapse's StsManagerImpl). The pattern matches only the session
 # name because Synapse creates its temporary-credentials role per release, under a generated name
@@ -178,10 +180,7 @@ class SynapseBucketStack(cdk.Stack):
         # creator must be listed, and only the storage location's creator may create file
         # handles in it, so the bucket's service account is always included.
         service_account_id = str(bucket_config["service_account_id"])
-        synapse_owners = bucket_config.get("synapse_owners", {})
-        owners = [
-            str(o) for o in synapse_owners.get("team_ids", []) + synapse_owners.get("user_ids", [])
-        ]
+        owners = [str(o) for o in ids(bucket_config.get("synapse_owners", {}))]
         if service_account_id not in owners:
             owners.append(service_account_id)
         put_owner_file = cr.AwsSdkCall(

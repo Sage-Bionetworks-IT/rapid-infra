@@ -398,8 +398,9 @@ class SyncPipelineStack(cdk.Stack):
             lambda_function=self.sync_fn,
             payload_response_only=True,
         )
-        # A batch fails only when its login fails (Synapse 5xx, throttling) or its Lambda does
-        # (timeout, out of memory). Running it again is safe: a file indexed already is unchanged.
+        # A batch fails only when its login fails (Synapse 5xx, throttling), its metadata schema
+        # cannot be read, or its Lambda does (timeout, out of memory). Running it again is safe: a
+        # file indexed already is unchanged.
         sync_file.add_retry(
             errors=["States.TaskFailed"],
             interval=cdk.Duration.seconds(5),
@@ -434,6 +435,8 @@ class SyncPipelineStack(cdk.Stack):
                     "submittedBy.$": "$.submitter.submittedBy",
                     # The annotations the run owns, which it compares and replaces
                     "annotationKeys.$": "$.annotationKeys",
+                    # The project's metadata schema, if any: each file's annotations must follow it
+                    "metadataSchema.$": "$.metadataSchema",
                     # Prepare's span, the parent of each batch's (src/telemetry.py)
                     "traceparent.$": "$.traceparent",
                 },

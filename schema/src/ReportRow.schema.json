@@ -41,7 +41,7 @@
     },
     "missingMetadata": {
       "title": "Missing metadata",
-      "description": "The metadata keys the file lacks.",
+      "description": "The metadata keys the file lacks, or that fail the project's `metadata_schema`.",
       "type": "array",
       "items": {
         "title": "Key",

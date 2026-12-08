@@ -10,13 +10,15 @@ A run's report, published by Finalize (finalize.py) to the bucket's Synapse proj
   provider bucket, and stores it as a new version of the batch's RecordSet,
   `intake-report <sourceId> <batchId>` in the project's intake-reports folder, with one
   record per (batchId, relativePath): batchId is unique within the source, since a batch's
-  folder is <sourceId>/<batchId>/ (receipt.check_sidecar). Then, once a file is registered,
-  the FileView
-  `files <sourceId> <batchId>` of the batch folder with the batch's file-based curation task
-  `files:<sourceId>:<batchId>` on it, assigned to filesAssigneeId, which the sample-sheet
-  generator takes. The task is created once, and never updated. Last, one
-  Synapse message to the run's notify lists for its outcome: a notice, the report's link
-  and the run ID, never a path or a finding, since Synapse delivers it by email.
+  folder is <sourceId>/<batchId>/ (receipt.check_sidecar). The project's report_schema
+  (reportSchema), when it names one, is bound to the RecordSet, so that a grid opened on it
+  validates every record. Then, once a file is
+  registered, publish creates the FileView `files <sourceId> <batchId>` of the batch folder and
+  the batch's file-based curation task `files:<sourceId>:<batchId>` on it, assigned to
+  filesAssigneeId; the sample-sheet generator is started from that task. The task is created
+  once, and never updated. Last, publish sends one Synapse message to the run's notify lists
+  for its outcome: a notice, the report's link and the run ID, never a path or a finding, since
+  Synapse delivers it by email.
 
 Every call is made as the bucket's service account, which uploads the CSV and so may use it
 (Synapse lets only a file handle's creator put it in an entity).
@@ -276,6 +278,9 @@ def store_report(syn: Synapse, run: dict, rows: list) -> RecordSet:
             csv_descriptor=CsvTableDescriptor(line_end="\n", is_first_line_header=True),
         ).store(synapse_client=syn)
         span.set_attribute("rapid.entity.id", f"{record_set.id}.{record_set.version_number}")
+    if run["reportSchema"]:
+        with telemetry.tracer.start_as_current_span("bind report schema"):
+            record_set.bind_schema(json_schema_uri=run["reportSchema"], synapse_client=syn)
     return record_set
 
 
