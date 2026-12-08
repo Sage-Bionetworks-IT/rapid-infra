@@ -27,6 +27,9 @@ provider (contribute.py, STS credentials from <project>/sts)
         ResolveStorage  look up the project and its (non-STS) storage location on the bucket
                         (set up after each deploy by tools/setup_synapse_projects.py, never here),
                         and make the run's provenance activity
+        WaitForSubmitter
+                        wait up to SYNC.submitter_wait_seconds for who uploaded the sidecar
+                        (CloudTrail, below), else go on without it
         SyncFiles       Distributed Map over the files to register (not for a rejected batch),
                         SYNC.files_per_batch at a time
                           → sync Lambda per batch, for each file: Synapse folders for the key's
@@ -51,7 +54,7 @@ before deployment; Sage IT bootstraps every account in the AWS Organization when
 | Stack | Purpose |
 |---|---|
 | `rapid-{env}-bucket-{bucket_name}` | One per `BUCKETS` entry: the provider's bucket, with Synapse's AWS account and the provider's ARNs in its bucket policy, `owner.txt`, CORS, EventBridge notifications and `DATA_STORE_TAGS`. Retained on stack deletion. Its Synapse project is set up after the deploy (below) |
-| `rapid-{env}-pipeline` | The sidecar rule, state machine, Prepare, Sync and Finalize Lambdas, a Synapse PAT secret per service account, results bucket and alarms. Shared by all buckets |
+| `rapid-{env}-pipeline` | The sidecar rule, state machine, Prepare, Sync and Finalize Lambdas, a Synapse PAT secret per service account, results bucket, the sidecar trail (CloudTrail) with its log bucket and the uploader recorder, and alarms. Shared by all buckets |
 
 Adding a provider is a config change: a `BUCKETS` entry in `config/aws/{env}.yaml` and its
 project in `config/synapse/{env}.yaml`.
@@ -113,6 +116,7 @@ Every alarm emails `ALARM_EMAIL` (set in config; confirm the SNS subscription em
 | Failed sync | A sync execution fails, times out or is aborted | – |
 | Sidecar DLQ: message count | EventBridge couldn't start a sync, so the event went to the DLQ | – |
 | Sidecar DLQ: message age | That event is still in the DLQ an hour later | Messaging queue message age monitored |
+| Submitter DLQ: message age | A sidecar's CloudTrail event could not be recorded, and is still in its DLQ an hour later (the recorder's own errors email at once) | Messaging queue message age monitored |
 | Lambda `Errors` (one per function) | A function errors (threshold: `LAMBDA_ERROR_ALARMS.errors_per_5_minutes`, default 1 in 5 minutes). Emails again when it recovers | Serverless function error rate monitored (AWS) |
 
 Things to know when changing them:
@@ -260,9 +264,11 @@ uploaded.
   the same MD5, size, content type and annotations is left alone (`unchanged`, no write), a file
   with another MD5 or size becomes a new version of its Synapse entity (`new version`), one
   with another content type gets a new file handle without a new version (`metadata updated`),
-  one with other annotations gets them without a new version (`annotations updated`), and a
-  new one is `created`. So a run that failed partway keeps what it registered, and the same
-  sidecar uploaded again finishes it.
+  one with other annotations gets them without a new version (`annotations updated`), one with
+  no provenance activity is linked to the run's (`provenance linked`), and a new one is
+  `created`. The sidecar's values replace the pipeline's annotations on every file it lists.
+  So a run that failed partway keeps what it registered, and the same sidecar uploaded again
+  finishes it.
 - Deleting from S3 does **not** delete from Synapse.
 
 ### Checks
@@ -320,6 +326,7 @@ same as its row's annotations in the receipt. A key with no value is left out.
 | `sourceId`, `batchId`, `contributorId` | the batch's | all |
 | `sidecarId` | the sidecar's `@id` | all |
 | `sidecarVersion` | the sidecar version (`0.1.0`) | all |
+| `submittedBy` | the Synapse user who uploaded the sidecar (below), when known | all |
 
 A file's `subjectIds`, `description`, objects (`wasDerivedFrom`, `identifier`, ...) and file
 handle fields (`contentUrl`, `md5`, `sha256`, ...) are not copied, nor the sidecar's own fields
@@ -334,10 +341,30 @@ Each run that is not rejected has one Synapse provenance activity, `intake <sour
 <batchId>`. It used the sidecar's URL, `https://<bucket>.s3.amazonaws.com/<key>` (Synapse
 rejects `s3://`), named with its `sidecarId`, with no MD5 or S3 version: once the sidecar is
 uploaded again, an older activity points at the newer sidecar. Each file the run writes
-(`created`, `new version`, `metadata updated`, `annotations updated`) is linked to it, as its current version's
-`generatedBy` (no new version); an `unchanged` file keeps the activity it had. A run of the
-same sidecar again (e.g. after a failed run) gets its own activity: the run reads each file's
-state from Synapse, not from an earlier run.
+(`created`, `new version`, `metadata updated`, `annotations updated`) is linked to it, as its
+current version's `generatedBy` (no new version), and so is a file whose current version has
+none (`provenance linked`, e.g. after a link failed); an `unchanged` file keeps the activity it
+had. A run of the same sidecar again (e.g. after a failed run) gets its own activity: the run
+reads each file's state from Synapse, not from an earlier run.
+
+### Who uploaded the sidecar (`submittedBy`)
+
+The S3 event that starts a run names no user, so the pipeline stack has a CloudTrail trail that
+records one thing: the S3 data events of writes (`PutObject`, `CompleteMultipartUpload`) of keys
+ending in `_sidecar.json`, in any bucket of the account and Region (an EventBridge rule then
+keeps only the configured buckets). It records no management events and no other object, so
+it costs next to nothing: CloudTrail bills $0.10 per 100,000 data events, one per sidecar
+upload. Its logs, with log file validation, are in a private, retained SSE-S3 bucket (the
+`SidecarTrailBucketName` output) and expire after `SYNC.trail_retention_days` (365).
+
+For each such event, a recorder Lambda writes
+`submitters/<bucket>/<key>/<version>.json` in the results bucket: the Synapse user ID in the
+Synapse STS session's name (`sts-<user ID>-<entity ID>`), or none for a write with other
+credentials. Before the Map, `WaitForSubmitter` waits up to `SYNC.submitter_wait_seconds` (300;
+at most 840) for the record of the sidecar version the run read; CloudTrail usually delivers
+within 5 minutes. Without it the run goes on: no file it lists has a `submittedBy` (one an
+earlier run set is removed), and the sidecar's row is `METADATA_MISSING` with `submittedBy`
+in its `missingMetadata`.
 
 ### One sync per batch
 

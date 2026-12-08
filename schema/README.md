@@ -72,6 +72,8 @@ projects:
 | `finalize_memory_mb` (required) | integer<br>128 to 10240 | `1024` | **Finalize memory.** Memory (MB) of the Finalize Lambda: Lambda's range. |
 | `run_timeout_hours` (required) | integer<br>1 to 8760 | `24` | **Run timeout.** Hours a run may take before the state machine times it out: up to a year. |
 | `results_retention_days` | integer<br>at least 1 | `90` | **Results retention.** Days the per-run result files are kept in the results bucket. |
+| `submitter_wait_seconds` (required) | integer<br>0 to 840 | `300` | **Submitter wait.** Seconds a run waits for CloudTrail's record of who uploaded its sidecar (`submittedBy`) before it goes on without it, with a warning. CloudTrail usually delivers within 5 minutes. At most 840: the waiting Lambda's timeout is a minute more, within Lambda's 15 minutes. |
+| `trail_retention_days` | integer<br>at least 1 | `365` | **Trail retention.** Days the sidecar trail's CloudTrail logs are kept. |
 
 ## Bucket
 
@@ -169,6 +171,7 @@ edit_delete:
 | `contributorId` | string |  | **Contributor.** The batch's `contributorId`. |
 | `sidecarId` | string |  | **Sidecar.** The sidecar's `@id`. |
 | `sidecarVersion` | string |  | **Sidecar version.** The sidecar's RDDC version, `0.1.0`. |
+| `submittedBy` | string |  | **Submitted by.** The Synapse user who uploaded the sidecar with Synapse STS credentials, from the upload's CloudTrail record (the STS session name), when known. |
 
 ## FileStatus
 
@@ -177,11 +180,12 @@ edit_delete:
 | Value | Description |
 |---|---|
 | `null` | **Qualifies.** In the receipt only: the file has no finding, so it is listed for registering. |
-| `REGISTERED` | **Registered.** The file is in Synapse: `message` is `created`, `new version`, `metadata updated`, `annotations updated` or `unchanged`. |
+| `REGISTERED` | **Registered.** The file is in Synapse: `message` is `created`, `new version`, `metadata updated`, `annotations updated`, `provenance linked` or `unchanged`. |
 | `MISSING` | **Missing.** The file is in the sidecar, not in S3. Not registered. |
 | `SIZE_MISMATCH` | **Size mismatch.** The file has an S3 size other than its `contentSize`, or a `contentSize` that is not `<n> B`. Not registered. |
 | `CHECKSUM_MISSING` | **Checksum missing.** The file has no `md5`, or one that is not 32 lowercase hex digits. Not registered. |
 | `UNEXPECTED` | **Unexpected.** The file is in S3, not in the sidecar, or is another sidecar. Not registered. |
+| `METADATA_MISSING` | **Metadata missing.** The sidecar's row when no `submittedBy` is known: `missingMetadata` is `["submittedBy"]`. |
 | `ERROR` | **Error.** The sidecar's row of a rejected batch, with every issue in `message`, a file not registered because the batch was rejected, or a file that failed (`indexing failed`) or was not processed (`not processed`). |
 
 ## Outcome
@@ -224,7 +228,6 @@ edit_delete:
 | `bucket` (required) | string |  | **Bucket.** The sidecar's bucket, a `BUCKETS` `bucket_name`. |
 | `prefix` (required) | string |  | **Batch folder.** The sidecar's folder, which is the batch, ending in `/`; empty for a sidecar at the bucket's root, which is rejected. |
 | `sidecarKey` (required) | string |  | **Sidecar key.** The sidecar's S3 key. |
-| `sidecarETag` (required) | string |  | **Sidecar ETag.** The sidecar's S3 ETag, without quotes. |
 | `sidecarVersionId` (required) | string or null |  | **Sidecar version.** The sidecar's S3 version ID; null when the bucket is not versioned. |
 | `sourceId` (required) | string |  | **Source.** The bucket's `source_id`. |
 | `contributorId` (required) | string |  | **Contributor.** The bucket's `contributor_id`. |

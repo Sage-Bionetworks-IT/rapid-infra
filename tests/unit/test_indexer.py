@@ -393,6 +393,25 @@ def test_only_the_pipelines_annotations_are_compared_and_replaced(syn):
     assert entity["versions"] == 1
 
 
+def test_a_run_that_does_not_know_the_submitter_removes_the_files(syn):
+    first = _index(syn, annotations={**ANNOTATIONS, "submittedBy": "7000001"})
+    entity = syn.by_id(first["entityId"].split(".")[0])
+
+    # A known one is compared and replaces it
+    assert _index(syn, annotations={**ANNOTATIONS, "submittedBy": "7000001"})["message"] == (
+        "unchanged"
+    )
+    assert _index(syn, annotations={**ANNOTATIONS, "submittedBy": "7000003"})["message"] == (
+        "annotations updated"
+    )
+    assert entity["annotations"]["submittedBy"] == ["7000003"]
+
+    # A run whose CloudTrail record came late leaves no earlier uploader on the file
+    assert _index(syn)["message"] == "annotations updated"
+    assert "submittedBy" not in entity["annotations"]
+    assert entity["versions"] == 1
+
+
 def test_each_file_written_is_linked_to_the_activity_and_no_other(syn):
     entity_id = _index(syn)["entityId"].split(".")[0]
     assert syn.links == [(entity_id, "act-1")]  # created
@@ -417,6 +436,16 @@ def test_an_update_in_place_names_the_activity_its_version_had(syn):
     updated = _index(syn, key="b/data.csv", annotations={**ANNOTATIONS, "recordCount": 4})
     assert (updated["message"], updated["previousActivityId"]) == ("annotations updated", "act-0")
     assert "previousActivityId" not in _index(syn, key="b/data.csv", size=6)
+
+
+def test_a_file_whose_link_failed_is_linked_by_the_next_run(syn):
+    entity_id = _index(syn)["entityId"].split(".")[0]
+    syn.generated_by.clear()  # the store succeeded, the PUT generatedBy did not
+
+    assert _index(syn)["message"] == "provenance linked"
+    assert syn.links[-1] == (entity_id, "act-1")
+    assert syn.by_id(entity_id)["versions"] == 1
+    assert _index(syn)["message"] == "unchanged"
 
 
 def test_create_activity_uses_the_url():

@@ -95,6 +95,7 @@ def _batch(*paths, secret_arn=SECRET_A):
             "contributorId": "org-01",
             "sidecarId": "urn:uuid:5f0c6a1e-2b7d-4c39-9a51-0d2e8f4b7c10",
             "sidecarVersion": "0.1.0",
+            "submittedBy": "7000001",
             "annotationKeys": ["modality", "recordCount"],
         },
     }
@@ -188,6 +189,7 @@ def test_indexes_each_file_with_the_batch_input(env):
                     "contributorId": "org-01",
                     "sidecarId": "urn:uuid:5f0c6a1e-2b7d-4c39-9a51-0d2e8f4b7c10",
                     "sidecarVersion": "0.1.0",
+                    "submittedBy": "7000001",
                 },
                 # The run context's annotationKeys and the attribution
                 "owned": {"modality", "recordCount", *sync._ATTRIBUTION},
@@ -203,11 +205,12 @@ def test_indexes_each_file_with_the_batch_input(env):
 
 def test_attribution_without_a_value_is_left_out(env):
     batch = _batch("data.csv")
-    batch["BatchInput"]["sidecarId"] = None
+    batch["BatchInput"].update(sidecarId=None, submittedBy=None)  # CloudTrail was late
     del batch["Items"][0]["contentType"]
     sync.handler(batch, None)
     ((_, kwargs),) = env["index"]
     assert "sidecarId" not in kwargs["annotations"]
+    assert "submittedBy" not in kwargs["annotations"]
     assert kwargs["content_type"] is None
 
 

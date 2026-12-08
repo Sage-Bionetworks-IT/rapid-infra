@@ -29,6 +29,8 @@ SYNC = {
     "finalize_memory_mb": 2560,
     "run_timeout_hours": 6,
     "results_retention_days": 30,
+    "submitter_wait_seconds": 120,
+    "trail_retention_days": 60,
 }
 
 
@@ -69,6 +71,7 @@ def pipeline_template(app):
             "rapid-test-c": "RAPID C",
         },
         sync_config=SYNC,
+        synapse_aws_account_id="325565585839",
         alarm_email="alerts@example.org",
     )
     cdk.Aspects.of(app).add(LambdaErrorAlarms(alarm_topic=stack.alarm_topic))
@@ -116,6 +119,13 @@ def _function(template, handler):
     return function["Properties"]
 
 
+def _function_id(template, handler):
+    (logical_id,) = template.find_resources(
+        "AWS::Lambda::Function", {"Properties": {"Handler": handler}}
+    )
+    return logical_id
+
+
 def _role(template, handler):
     return _function(template, handler)["Role"]["Fn::GetAtt"][0]
 
@@ -148,6 +158,12 @@ def _role_grants(template, role, service="s3"):
                 if action.startswith(f"{service}:")
             }
     return grants
+
+
+def _results(template):
+    """The results bucket's logical ID (the other bucket is the trail's)."""
+    (logical_id,) = [k for k in template.find_resources("AWS::S3::Bucket") if "Results" in k]
+    return logical_id
 
 
 def _logical_id(template, resource_type):
@@ -304,12 +320,12 @@ def test_prepare_function(pipeline_template):
     # SYNC.prepare_memory_mb: the sidecar is parsed whole
     assert prepare_fn["MemorySize"] == 3008
     assert prepare_fn["Timeout"] == 900
-    results = _logical_id(pipeline_template, "AWS::S3::Bucket")
+    results = _results(pipeline_template)
     assert prepare_fn["Environment"]["Variables"] == {"RESULTS_BUCKET": {"Ref": results}}
 
 
 def test_prepare_reads_only_sidecars_and_writes_only_locks_and_runs(pipeline_template):
-    results = _logical_id(pipeline_template, "AWS::S3::Bucket")
+    results = _results(pipeline_template)
     buckets = [f"arn:aws:s3:::rapid-test-{b}" for b in "abc"]
     assert _grants(pipeline_template, "prepare.handler") == {
         # The only object it reads in a provider bucket is a sidecar
@@ -348,7 +364,7 @@ def test_prepare_can_describe_executions_through_its_own_policy(pipeline_templat
 
 
 def test_finalize_reads_runs_and_releases_locks(pipeline_template):
-    results = _logical_id(pipeline_template, "AWS::S3::Bucket")
+    results = _results(pipeline_template)
     assert _grants(pipeline_template, "finalize.handler") == {
         ("s3:GetObject", f"{results}/locks/*"),
         ("s3:DeleteObject", f"{results}/locks/*"),
@@ -378,7 +394,7 @@ def test_synapse_lambdas_have_no_access_to_provider_buckets(pipeline_template, h
 
 
 def test_state_machine_maps_over_the_items_in_batches(pipeline_template):
-    results = _logical_id(pipeline_template, "AWS::S3::Bucket")
+    results = _results(pipeline_template)
     definition = _definition(pipeline_template)
     states = definition["States"]
     assert states["ResolveStorage"]["ResultPath"] == "$.storage"
@@ -410,6 +426,7 @@ def test_state_machine_maps_over_the_items_in_batches(pipeline_template):
             "contributorId.$": "$.contributorId",
             "sidecarId.$": "$.sidecarId",
             "sidecarVersion.$": "$.sidecarVersion",
+            "submittedBy.$": "$.submitter.submittedBy",
             "annotationKeys.$": "$.annotationKeys",
         },
     }
@@ -441,10 +458,12 @@ def test_state_machine_flow(pipeline_template):
     assert states["CheckRejected"] == {
         "Type": "Choice",
         "Choices": [{"Variable": "$.rejected", "BooleanEquals": True, "Next": "Finalize"}],
-        "Default": "SyncFiles",
+        "Default": "WaitForSubmitter",
     }
+    assert states["WaitForSubmitter"]["ResultPath"] == "$.submitter"
+    assert states["WaitForSubmitter"]["Next"] == "SyncFiles"
     assert states["SyncFiles"]["Next"] == "Finalize"
-    for name in ("ResolveStorage", "SyncFiles"):
+    for name in ("ResolveStorage", "WaitForSubmitter", "SyncFiles"):
         assert states[name]["Catch"] == [
             {"ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "Finalize"}
         ]
@@ -464,13 +483,124 @@ def test_state_machine_flow(pipeline_template):
 
 def test_state_machine_touches_only_the_results_bucket(pipeline_template):
     # It reads items.json and writes the Map's results; it lists no provider bucket
-    results = _logical_id(pipeline_template, "AWS::S3::Bucket")
+    results = _results(pipeline_template)
     (sm,) = pipeline_template.find_resources("AWS::StepFunctions::StateMachine").values()
     role = sm["Properties"]["RoleArn"]["Fn::GetAtt"][0]
     grants = _role_grants(pipeline_template, role)
     assert {"s3:GetObject", "s3:PutObject"} <= {action for action, _ in grants}
     assert all(results in resource for _, resource in grants)
     assert "rapid-test-" not in json.dumps(_policies(pipeline_template, role))
+
+
+def test_sidecar_trail_records_only_sidecar_writes(pipeline_template):
+    (trail,) = pipeline_template.find_resources("AWS::CloudTrail::Trail").values()
+    props = trail["Properties"]
+    # One selector, every condition on its own field; the rule picks the buckets
+    assert props["AdvancedEventSelectors"] == [
+        {
+            "Name": "Sidecar writes",
+            "FieldSelectors": [
+                {"Field": "eventCategory", "Equals": ["Data"]},
+                {"Field": "resources.type", "Equals": ["AWS::S3::Object"]},
+                {"Field": "resources.ARN", "EndsWith": ["_sidecar.json"]},
+                {"Field": "eventSource", "Equals": ["s3.amazonaws.com"]},
+                {"Field": "eventName", "Equals": ["PutObject", "CompleteMultipartUpload"]},
+                {"Field": "readOnly", "Equals": ["false"]},
+            ],
+        }
+    ]
+    # No basic selectors, so no management events
+    assert "EventSelectors" not in props
+    assert props["IsMultiRegionTrail"] is False
+    assert props["IncludeGlobalServiceEvents"] is False
+    assert props["EnableLogFileValidation"] is True
+    assert "KMSKeyId" not in props
+    assert not pipeline_template.find_resources("AWS::KMS::Key")
+
+
+def test_sidecar_trail_logs_to_a_private_retained_bucket(pipeline_template):
+    (trail,) = pipeline_template.find_resources("AWS::CloudTrail::Trail").values()
+    log_bucket = trail["Properties"]["S3BucketName"]["Ref"]
+    bucket = pipeline_template.find_resources("AWS::S3::Bucket")[log_bucket]
+    assert bucket["DeletionPolicy"] == "Retain"
+    props = bucket["Properties"]
+    assert props["BucketEncryption"] == {
+        "ServerSideEncryptionConfiguration": [
+            {"ServerSideEncryptionByDefault": {"SSEAlgorithm": "AES256"}}
+        ]
+    }
+    assert props["PublicAccessBlockConfiguration"] == {
+        "BlockPublicAcls": True,
+        "BlockPublicPolicy": True,
+        "IgnorePublicAcls": True,
+        "RestrictPublicBuckets": True,
+    }
+    assert props["OwnershipControls"] == {"Rules": [{"ObjectOwnership": "BucketOwnerEnforced"}]}
+    assert props["LifecycleConfiguration"]["Rules"][0]["ExpirationInDays"] == 60
+    (policy,) = [
+        p["Properties"]["PolicyDocument"]["Statement"]
+        for p in pipeline_template.find_resources("AWS::S3::BucketPolicy").values()
+        if p["Properties"]["Bucket"] == {"Ref": log_bucket}
+    ]
+    principals = json.dumps([s["Principal"] for s in policy])
+    assert "cloudtrail.amazonaws.com" in principals
+    assert any(s["Effect"] == "Deny" and "aws:SecureTransport" in json.dumps(s) for s in policy)
+    outputs = pipeline_template.find_outputs("SidecarTrailBucketName")
+    assert outputs["SidecarTrailBucketName"]["Value"] == {"Ref": log_bucket}
+
+
+def test_submitter_rule_sends_configured_buckets_sidecar_writes_to_the_recorder(
+    pipeline_template,
+):
+    recorder = _function_id(pipeline_template, "submitter.record")
+    rules = pipeline_template.find_resources(
+        "AWS::Events::Rule",
+        {"Properties": {"EventPattern": {"detail-type": ["AWS API Call via CloudTrail"]}}},
+    )
+    (rule,) = rules.values()
+    assert rule["Properties"]["EventPattern"] == {
+        "source": ["aws.s3"],
+        "detail-type": ["AWS API Call via CloudTrail"],
+        "detail": {
+            "eventSource": ["s3.amazonaws.com"],
+            "eventName": ["PutObject", "CompleteMultipartUpload"],
+            "errorCode": [{"exists": False}],
+            "requestParameters": {
+                "bucketName": ["rapid-test-a", "rapid-test-b", "rapid-test-c"],
+                "key": [{"suffix": "_sidecar.json"}],
+            },
+        },
+    }
+    (target,) = rule["Properties"]["Targets"]
+    assert target["Arn"] == {"Fn::GetAtt": [recorder, "Arn"]}
+    assert "SubmitterRuleDLQ" in json.dumps(target["DeadLetterConfig"])
+    assert target["RetryPolicy"]["MaximumRetryAttempts"] == 3
+
+
+def test_the_recorder_writes_and_the_waiter_reads_only_submitters(pipeline_template):
+    results = _results(pipeline_template)
+    assert _grants(pipeline_template, "submitter.record") == {
+        ("s3:PutObject", f"{results}/submitters/*")
+    }
+    assert _grants(pipeline_template, "submitter.wait") == {
+        ("s3:GetObject", f"{results}/submitters/*"),
+        # So that a record not there yet is 404, not 403
+        ("s3:ListBucket", results),
+    }
+    for handler in ("submitter.record", "submitter.wait"):
+        assert "rapid-test-" not in json.dumps(
+            _policies(pipeline_template, _role(pipeline_template, handler))
+        )
+
+
+def test_the_waiter_waits_submitter_wait_seconds(pipeline_template):
+    waiter = _function(pipeline_template, "submitter.wait")
+    assert waiter["Environment"]["Variables"]["SUBMITTER_WAIT_SECONDS"] == "120"
+    assert waiter["Timeout"] == 180
+    # The state machine invokes it
+    (sm,) = pipeline_template.find_resources("AWS::StepFunctions::StateMachine").values()
+    waiter_arn = {"Fn::GetAtt": [_function_id(pipeline_template, "submitter.wait"), "Arn"]}
+    assert waiter_arn in sm["Properties"]["DefinitionString"]["Fn::Join"][1]
 
 
 def test_failure_email(pipeline_template):
@@ -530,7 +660,7 @@ def test_every_pipeline_lambda_has_errors_alarm(pipeline_template):
     functions = pipeline_template.find_resources("AWS::Lambda::Function")
     alarms = _alarms(pipeline_template, "Errors").values()
     assert {a["Dimensions"][0]["Value"]["Ref"] for a in alarms} == set(functions)
-    assert len(alarms) == len(functions) == 4
+    assert len(alarms) == len(functions) == 6
     for props in alarms:
         _assert_plain_lambda_errors_alarm(props, props["Dimensions"][0]["Value"]["Ref"])
         assert props["AlarmActions"][0]["Ref"].startswith("AlarmTopic")
@@ -539,17 +669,23 @@ def test_every_pipeline_lambda_has_errors_alarm(pipeline_template):
         "test-pipeline-SyncFunction-errors",
         "test-pipeline-ResolveStorageFunction-errors",
         "test-pipeline-FinalizeFunction-errors",
+        "test-pipeline-WaitForSubmitterFunction-errors",
+        "test-pipeline-SubmitterRecorderFunction-errors",
     }
 
 
-def test_rule_dlq_age_alarm(pipeline_template):
+def test_rule_dlq_age_alarms(pipeline_template):
     # Vanta requires an age alarm on every queue, at 5000 s or less
-    (props,) = _alarms(pipeline_template, "ApproximateAgeOfOldestMessage").values()
-    assert props["Dimensions"][0]["Name"] == "QueueName"
-    assert "SidecarRuleDLQ" in json.dumps(props["Dimensions"])
-    assert props["Statistic"] == "Maximum"
-    assert props["Threshold"] == 3600
-    assert props["AlarmActions"][0]["Ref"].startswith("AlarmTopic")
+    alarms = _alarms(pipeline_template, "ApproximateAgeOfOldestMessage").values()
+    queues = pipeline_template.find_resources("AWS::SQS::Queue")
+    assert len(alarms) == len(queues) == 2
+    for props in alarms:
+        assert props["Dimensions"][0]["Name"] == "QueueName"
+        assert props["Statistic"] == "Maximum"
+        assert props["Threshold"] == 3600
+        assert props["AlarmActions"][0]["Ref"].startswith("AlarmTopic")
+    dimensions = json.dumps([a["Dimensions"] for a in alarms])
+    assert "SidecarRuleDLQ" in dimensions and "SubmitterRuleDLQ" in dimensions
 
 
 @pytest.mark.parametrize("env", ["dev", "prod", "sandbox"])
@@ -572,5 +708,6 @@ def test_repo_configs_synthesize(app, env):
                 load_template(f"config/synapse/{env}.yaml"), config["BUCKETS"]
             ),
             sync_config=config["SYNC"],
+            synapse_aws_account_id=config["SYNAPSE"]["aws_account_id"],
         )
     app.synth()

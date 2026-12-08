@@ -8,7 +8,7 @@ Input (the state machine's payload):
      "sources": {<bucket>: {"project_name", "source_id", "contributor_id",
                             "service_account_id", "pat_secret_arn"}}}
 Output, the run context:
-    {"runId", "executionArn", "bucket", "prefix", "sidecarKey", "sidecarETag",
+    {"runId", "executionArn", "bucket", "prefix", "sidecarKey",
      "sidecarVersionId", "sourceId", "contributorId", "batchId", "sidecarId", "sidecarVersion",
      "projectName", "runAsPrincipalId", "patSecretArn", "filesAssigneeId", "notify",
      "annotationKeys", "receiptKey", "itemsKey", "mapResultsPrefix", "itemCount", "rejected",
@@ -21,7 +21,8 @@ Output, the run context:
    collected, and any issue rejects the batch: no file is registered.
 3. List the folder's latest object versions and compare them with the sidecar's files: one
    report row per file, with the file's annotations.
-4. Write runs/<runId>/receipt.json (the run context, issues, warnings and rows) and
+4. Write runs/<runId>/receipt.json (the run context, issues, rows and the sidecar's row, which
+   is in rows only when it has an issue) and
    runs/<runId>/items.json (the files to register, with their contentType and annotations;
    empty when rejected) to the results bucket.
 
@@ -88,7 +89,6 @@ def handler(event, _context):
         "bucket": bucket,
         "prefix": prefix,
         "sidecarKey": key,
-        "sidecarETag": sidecar["ETag"].strip('"'),
         "sidecarVersionId": sidecar.get("VersionId"),
         "sourceId": source["source_id"],
         "contributorId": source["contributor_id"],
@@ -148,18 +148,16 @@ def handler(event, _context):
         for row in rows:
             if row["status"] is None:
                 row.update(status="ERROR", message=REJECTED)
+    # Also in the receipt on its own: Finalize adds it to the rows for a warning of its own
+    sidecar_row = receipt.row(
+        batchId=batch_id,
+        relativePath=key[len(prefix) :],
+        observedSize=sidecar["ContentLength"],
+        s3VersionId=context["sidecarVersionId"],
+    )
     if rejected:
-        rows.insert(
-            0,
-            receipt.row(
-                batchId=batch_id,
-                relativePath=key[len(prefix) :],
-                status="ERROR",
-                observedSize=sidecar["ContentLength"],
-                s3VersionId=context["sidecarVersionId"],
-                message="; ".join(issues),
-            ),
-        )
+        sidecar_row.update(status="ERROR", message="; ".join(issues))
+        rows.insert(0, sidecar_row)
 
     context.update(batchId=batch_id, itemCount=len(items), rejected=rejected)
     if not rejected:
@@ -176,6 +174,7 @@ def handler(event, _context):
             "runContext": context,
             "issues": issues,
             "rows": rows,
+            "sidecarRow": sidecar_row,
         },
     )
     logger.info(

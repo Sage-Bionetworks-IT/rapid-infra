@@ -37,6 +37,12 @@ SYNC:
   run_timeout_hours: 24
   # Days the per-run result files are kept in the results bucket
   results_retention_days: 90
+  # Seconds a run waits for CloudTrail's record of who uploaded its sidecar (submittedBy) before
+  # it goes on without it, with a warning. CloudTrail usually delivers within 5 minutes. At most
+  # 840: the waiting Lambda's timeout is a minute more, within Lambda's 15-minute limit
+  submitter_wait_seconds: 300
+  # Days the sidecar trail's CloudTrail logs are kept
+  trail_retention_days: 365
 
 # Where alarms are emailed (failed syncs, the sidecar DLQ, Lambda errors). Confirm the SNS
 # subscription email once. Leave empty for no email.

@@ -230,3 +230,44 @@ def test_the_lock_is_released_even_if_the_receipt_cannot_be_read(s3):
     with pytest.raises(ClientError):
         finalize.handler(_state(), None)
     assert LOCK not in s3.objects
+
+
+SIDECAR_ROW = {
+    "batchId": "fx-01",
+    "relativePath": "_sidecar.json",
+    "status": None,
+    "missingMetadata": [],
+    "message": None,
+}
+
+
+def _receipt_with_sidecar(s3, *rows):
+    """A receipt with these rows, and the sidecar's row as Prepare saves it."""
+    s3.objects[RECEIPT] = json.dumps({"rows": list(rows), "sidecarRow": SIDECAR_ROW}).encode()
+
+
+def test_no_submitter_puts_the_sidecars_row_first_with_a_warning(s3):
+    _receipt_with_sidecar(s3, {"relativePath": "f0", "status": None})
+    _map_run(s3, SUCCEEDED=[_succeeded(_registered("f0"))])
+    state = _state(submitter={"submittedBy": None})
+
+    rows = finalize.report_rows(state)
+
+    assert rows[0] == {
+        **SIDECAR_ROW,
+        "status": "METADATA_MISSING",
+        "missingMetadata": ["submittedBy"],
+        "message": finalize.NO_SUBMITTER,
+    }
+    assert rows[1:] == [_registered("f0")]
+    assert finalize.handler(state, None) == {"outcome": "SUCCEEDED_WITH_FINDINGS"}
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [{"submitter": {"submittedBy": "7000001"}}, {"rejected": True}],
+    ids=["known", "rejected: not waited for"],
+)
+def test_no_warning_unless_the_wait_found_no_submitter(s3, changes):
+    _receipt_with_sidecar(s3, {"relativePath": "f0", "status": "REGISTERED"})
+    assert [row["relativePath"] for row in finalize.report_rows(_state(**changes))] == ["f0"]

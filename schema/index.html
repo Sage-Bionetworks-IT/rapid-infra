@@ -402,6 +402,8 @@ projects:
 <tr id="Sync.finalize_memory_mb"><td><code>finalize_memory_mb</code><br>required</td><td>integer<br>128 to 10240</td><td><code>1024</code></td><td><b>Finalize memory.</b> Memory (MB) of the Finalize Lambda: Lambda's range.</td></tr>
 <tr id="Sync.run_timeout_hours"><td><code>run_timeout_hours</code><br>required</td><td>integer<br>1 to 8760</td><td><code>24</code></td><td><b>Run timeout.</b> Hours a run may take before the state machine times it out: up to a year.</td></tr>
 <tr id="Sync.results_retention_days"><td><code>results_retention_days</code></td><td>integer<br>at least 1</td><td><code>90</code></td><td><b>Results retention.</b> Days the per-run result files are kept in the results bucket.</td></tr>
+<tr id="Sync.submitter_wait_seconds"><td><code>submitter_wait_seconds</code><br>required</td><td>integer<br>0 to 840</td><td><code>300</code></td><td><b>Submitter wait.</b> Seconds a run waits for CloudTrail's record of who uploaded its sidecar (<code>submittedBy</code>) before it goes on without it, with a warning. CloudTrail usually delivers within 5 minutes. At most 840: the waiting Lambda's timeout is a minute more, within Lambda's 15 minutes.</td></tr>
+<tr id="Sync.trail_retention_days"><td><code>trail_retention_days</code></td><td>integer<br>at least 1</td><td><code>365</code></td><td><b>Trail retention.</b> Days the sidecar trail's CloudTrail logs are kept.</td></tr>
 </table>
 </section>
 <section id="Bucket">
@@ -506,6 +508,7 @@ edit_delete:
 <tr id="FileAnnotations.contributorId"><td><code>contributorId</code></td><td>string</td><td></td><td><b>Contributor.</b> The batch's <code>contributorId</code>.</td></tr>
 <tr id="FileAnnotations.sidecarId"><td><code>sidecarId</code></td><td>string</td><td></td><td><b>Sidecar.</b> The sidecar's <code>@id</code>.</td></tr>
 <tr id="FileAnnotations.sidecarVersion"><td><code>sidecarVersion</code></td><td>string</td><td></td><td><b>Sidecar version.</b> The sidecar's RDDC version, <code>0.1.0</code>.</td></tr>
+<tr id="FileAnnotations.submittedBy"><td><code>submittedBy</code></td><td>string</td><td></td><td><b>Submitted by.</b> The Synapse user who uploaded the sidecar with Synapse STS credentials, from the upload's CloudTrail record (the STS session name), when known.</td></tr>
 </table>
 </section>
 <section id="FileStatus">
@@ -516,11 +519,12 @@ edit_delete:
 <table>
 <tr><th>Value</th><th>Description</th></tr>
 <tr id="FileStatus.null"><td><code>null</code></td><td><b>Qualifies.</b> In the receipt only: the file has no finding, so it is listed for registering.</td></tr>
-<tr id="FileStatus.REGISTERED"><td><code>REGISTERED</code></td><td><b>Registered.</b> The file is in Synapse: <code>message</code> is <code>created</code>, <code>new version</code>, <code>metadata updated</code>, <code>annotations updated</code> or <code>unchanged</code>.</td></tr>
+<tr id="FileStatus.REGISTERED"><td><code>REGISTERED</code></td><td><b>Registered.</b> The file is in Synapse: <code>message</code> is <code>created</code>, <code>new version</code>, <code>metadata updated</code>, <code>annotations updated</code>, <code>provenance linked</code> or <code>unchanged</code>.</td></tr>
 <tr id="FileStatus.MISSING"><td><code>MISSING</code></td><td><b>Missing.</b> The file is in the sidecar, not in S3. Not registered.</td></tr>
 <tr id="FileStatus.SIZE_MISMATCH"><td><code>SIZE_MISMATCH</code></td><td><b>Size mismatch.</b> The file has an S3 size other than its <code>contentSize</code>, or a <code>contentSize</code> that is not <code>&lt;n&gt; B</code>. Not registered.</td></tr>
 <tr id="FileStatus.CHECKSUM_MISSING"><td><code>CHECKSUM_MISSING</code></td><td><b>Checksum missing.</b> The file has no <code>md5</code>, or one that is not 32 lowercase hex digits. Not registered.</td></tr>
 <tr id="FileStatus.UNEXPECTED"><td><code>UNEXPECTED</code></td><td><b>Unexpected.</b> The file is in S3, not in the sidecar, or is another sidecar. Not registered.</td></tr>
+<tr id="FileStatus.METADATA_MISSING"><td><code>METADATA_MISSING</code></td><td><b>Metadata missing.</b> The sidecar's row when no <code>submittedBy</code> is known: <code>missingMetadata</code> is <code>["submittedBy"]</code>.</td></tr>
 <tr id="FileStatus.ERROR"><td><code>ERROR</code></td><td><b>Error.</b> The sidecar's row of a rejected batch, with every issue in <code>message</code>, a file not registered because the batch was rejected, or a file that failed (<code>indexing failed</code>) or was not processed (<code>not processed</code>).</td></tr>
 </table>
 </section>
@@ -569,7 +573,6 @@ edit_delete:
 <tr id="RunContext.bucket"><td><code>bucket</code><br>required</td><td>string</td><td></td><td><b>Bucket.</b> The sidecar's bucket, a <code>BUCKETS</code> <code>bucket_name</code>.</td></tr>
 <tr id="RunContext.prefix"><td><code>prefix</code><br>required</td><td>string</td><td></td><td><b>Batch folder.</b> The sidecar's folder, which is the batch, ending in <code>/</code>; empty for a sidecar at the bucket's root, which is rejected.</td></tr>
 <tr id="RunContext.sidecarKey"><td><code>sidecarKey</code><br>required</td><td>string</td><td></td><td><b>Sidecar key.</b> The sidecar's S3 key.</td></tr>
-<tr id="RunContext.sidecarETag"><td><code>sidecarETag</code><br>required</td><td>string</td><td></td><td><b>Sidecar ETag.</b> The sidecar's S3 ETag, without quotes.</td></tr>
 <tr id="RunContext.sidecarVersionId"><td><code>sidecarVersionId</code><br>required</td><td>string or null</td><td></td><td><b>Sidecar version.</b> The sidecar's S3 version ID; null when the bucket is not versioned.</td></tr>
 <tr id="RunContext.sourceId"><td><code>sourceId</code><br>required</td><td>string</td><td></td><td><b>Source.</b> The bucket's <code>source_id</code>.</td></tr>
 <tr id="RunContext.contributorId"><td><code>contributorId</code><br>required</td><td>string</td><td></td><td><b>Contributor.</b> The bucket's <code>contributor_id</code>.</td></tr>
