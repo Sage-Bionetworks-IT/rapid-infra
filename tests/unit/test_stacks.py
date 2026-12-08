@@ -1,4 +1,5 @@
 import json
+from fnmatch import fnmatchcase
 
 import aws_cdk as cdk
 import pytest
@@ -213,6 +214,131 @@ def test_bucket_policy_grants_synapse(bucket_template):
     rendered = json.dumps(principals)
     assert "325565585839" in rendered
     assert sorted(statements["WriteAccess"]["Action"]) == ["s3:*MultipartUpload*", "s3:*Object*"]
+
+
+STS_SESSIONS = {
+    "StringEquals": {"aws:PrincipalAccount": "325565585839"},
+    "StringLike": {"aws:userid": "*:sts-*"},
+}
+
+
+# Synapse's account only, not this one: the stack's custom resource still writes the root owner.txt
+SYNAPSE_ACCOUNT = {"StringEquals": {"aws:PrincipalAccount": "325565585839"}}
+
+
+@pytest.mark.parametrize(
+    "sid, actions, objects, condition",
+    [
+        # Upload credentials never read data
+        ("DenyStsRead", ["s3:GetObject*"], "*", STS_SESSIONS),
+        # Synapse never needs to write or delete an owner.txt, at the root or under any prefix
+        (
+            "DenySynapseOwnerFileWrite",
+            ["s3:DeleteObject*", "s3:PutObject*"],
+            "*owner.txt",
+            SYNAPSE_ACCOUNT,
+        ),
+    ],
+)
+def test_bucket_policy_narrows_synapse(bucket_template, sid, actions, objects, condition):
+    statement = _statements(bucket_template, "AWS::S3::BucketPolicy")[sid]
+    bucket = _logical_id(bucket_template, "AWS::S3::Bucket")
+    assert statement["Effect"] == "Deny"
+    assert statement["Principal"] == {"AWS": "*"}
+    action = statement["Action"]
+    assert sorted(action if isinstance(action, list) else [action]) == actions
+    assert _render(statement["Resource"]) == f"{bucket}/{objects}"
+    assert statement["Condition"] == condition
+
+
+def _as_list(value):
+    return value if isinstance(value, list) else [value]
+
+
+def _holds(operator, key, value, request):
+    """One IAM condition, for the operators the bucket policy uses."""
+    actual = request.get(key)
+    if operator == "Null":
+        return (actual is None) == (value == "true")
+    if operator in ("StringEquals", "Bool"):
+        return actual == value
+    if operator == "StringLike":
+        return actual is not None and fnmatchcase(actual, value)
+    raise AssertionError(f"no model of the {operator} operator")
+
+
+def _denied(template, action, key, **request):
+    """
+    Whether a Deny statement for every principal ("*") matches the request: a Deny wins over any
+    Allow. A Synapse STS session unless the request says otherwise.
+    """
+    bucket = _logical_id(template, "AWS::S3::Bucket")
+    request = {"aws:PrincipalAccount": "325565585839", "aws:userid": STS_USERID, **request}
+    resource = f"{bucket}/{key}"
+    for statement in _statements(template, "AWS::S3::BucketPolicy").values():
+        if statement["Effect"] != "Deny" or statement["Principal"] != {"AWS": "*"}:
+            continue
+        if not any(fnmatchcase(action, a) for a in _as_list(statement["Action"])):
+            continue
+        if "Resource" in statement and not any(
+            fnmatchcase(resource, _render(r)) for r in _as_list(statement["Resource"])
+        ):
+            continue
+        if "NotResource" in statement and any(
+            fnmatchcase(resource, _render(r)) for r in _as_list(statement["NotResource"])
+        ):
+            continue
+        if all(
+            _holds(operator, k, v, request)
+            for operator, conditions in statement.get("Condition", {}).items()
+            for k, v in conditions.items()
+        ):
+            return True
+    return False
+
+
+# A Synapse STS session's aws:userid: <role ID>:sts-<user ID>-<STS folder ID>
+STS_USERID = "AROAEXAMPLEROLEID:sts-3489192-syn78979950"
+# PutObject and CompleteMultipartUpload create the object; CreateMultipartUpload and UploadPart,
+# which take no conditional header, do not
+CREATE_IF_ABSENT = {"s3:if-none-match": "*", "s3:ObjectCreationOperation": "true"}
+CREATE = {"s3:ObjectCreationOperation": "true"}
+PART = {"s3:ObjectCreationOperation": "false"}
+
+
+@pytest.mark.parametrize(
+    "action, key, request_, denied",
+    [
+        # A file is uploaded only where none is (S3 answers 412 where one is)
+        ("s3:PutObject", "src-01/b1/person.csv", CREATE_IF_ABSENT, False),
+        # and never replaces one: a write without If-None-Match is refused
+        ("s3:PutObject", "src-01/b1/person.csv", CREATE, True),
+        # A large file's parts go up without the header; its completion carries it
+        ("s3:PutObject", "src-01/b1/scan.dcm", PART, False),
+        # The same sidecar sent again resumes its batch (Prepare rejects a changed one)
+        ("s3:PutObject", "src-01/b1/_sidecar.json", CREATE, False),
+        # Nothing is deleted, the sidecar included, and no version is removed
+        ("s3:DeleteObject", "src-01/b1/person.csv", {}, True),
+        ("s3:DeleteObject", "src-01/b1/_sidecar.json", {}, True),
+        ("s3:DeleteObjectVersion", "src-01/b1/person.csv", {}, True),
+        # A failed multipart upload is still abandoned, which deletes no object
+        ("s3:AbortMultipartUpload", "src-01/b1/scan.dcm", {}, False),
+        # Upload credentials never read data
+        ("s3:GetObject", "src-01/b1/person.csv", {}, True),
+        # No owner.txt is written, at the root or under a prefix
+        ("s3:PutObject", "owner.txt", CREATE_IF_ABSENT, True),
+        ("s3:PutObject", "src-01/owner.txt", CREATE_IF_ABSENT, True),
+    ],
+)
+def test_what_upload_credentials_can_do(bucket_template, action, key, request_, denied):
+    assert _denied(bucket_template, action, key, **request_) == denied
+
+
+def test_synapses_own_sessions_are_not_narrowed_like_upload_credentials(bucket_template):
+    # Synapse's servers write and read through its own roles, not STS sessions
+    server = {"aws:userid": "AROAEXAMPLEROLEID:i-0123456789abcdef0"}
+    assert not _denied(bucket_template, "s3:PutObject", "src-01/b1/person.csv", **CREATE, **server)
+    assert not _denied(bucket_template, "s3:GetObject", "src-01/b1/person.csv", **server)
 
 
 def test_owner_file_includes_service_account(bucket_template):
