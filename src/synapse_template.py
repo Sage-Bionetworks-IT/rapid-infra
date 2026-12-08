@@ -112,7 +112,7 @@ def validate_template(template: Dict[str, Any]) -> None:
 
 
 # A project's sharing settings: each maps PERMISSIONS levels to Principals
-ACL_FIELDS = ("project_acl",)
+ACL_FIELDS = ("project_acl", "sts_acl", "report_acl")
 # Synapse assigns a curation task to one principal
 ASSIGNEES = ("upload", "files")
 # A project's notify lists; each is a Principals

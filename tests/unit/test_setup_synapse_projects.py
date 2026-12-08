@@ -10,6 +10,8 @@ import yaml
 from synapseclient.core.exceptions import SynapseHTTPError
 from synapseclient.models import CurationTask, EntityView, StorageLocation
 
+from src.synapse_template import PERMISSIONS
+
 ROOT = Path(__file__).parents[2]
 _spec = importlib.util.spec_from_file_location("setup", ROOT / "tools/setup_synapse_projects.py")
 setup = importlib.util.module_from_spec(_spec)
@@ -32,6 +34,7 @@ class FakeSynapse:
 
     def __init__(self):
         self.projects = {}  # name -> id
+        self.creators = {}  # project id -> the user who created it
         self.folders = {}  # (parent id, name) -> id
         self.settings = {}  # project or folder id -> upload locations (absent: none set)
         self.locations = {}  # (bucket, sts) -> id
@@ -77,6 +80,7 @@ class FakeSynapse:
             raise _http_error(409)
         self._next += 1
         self.projects[name] = f"syn{self._next}"
+        self.creators[self.projects[name]] = self.user
         # Synapse makes the creator an administrator
         self.acls[self.projects[name]] = {self.user: ADMIN}
         return self.projects[name]
@@ -94,6 +98,9 @@ class FakeSynapse:
     def is_sts(self, location_id):
         return next(sts for (_, sts), i in self.locations.items() if i == location_id)
 
+    def parent(self, entity_id):
+        return next(p for (p, _), i in self.folders.items() if i == entity_id)
+
 
 # The fakes get the FakeSynapse as synapse_client, as main() passes its Synapse() client (the
 # fixture makes that the FakeSynapse too)
@@ -101,30 +108,19 @@ class FakeSynapse:
 
 def fake_find_entity_id(name, parent=None, *, synapse_client):
     if parent is None:
+        if name in synapse_client.invisible_projects:
+            # Synapse refuses to look up a project the caller cannot read
+            raise _http_error(403)
         return synapse_client.projects.get(name)
     view = synapse_client.views.get((parent, name))
     return view[0] if view else synapse_client.folders.get((parent, name))
 
 
-class FakeProject:
-    def __init__(self, id=None, name=None, create_or_update=True):
-        assert create_or_update is False or id is not None, "creates must not update"
-        self.id, self.name = id, name
-
-    def store(self, *, synapse_client):
-        self.id = synapse_client.create_project(self.name)
-        return self
-
-    def get_project_setting(self, *, setting_type, synapse_client):
-        locations = synapse_client.settings.get(self.id)
-        return None if locations is None else SimpleNamespace(locations=locations)
-
-    def set_storage_location(self, *, storage_location_id, synapse_client):
-        if synapse_client.is_sts(storage_location_id):
-            raise _http_error(400)  # "Can only enable STS on a folder"
-        synapse_client.settings[self.id] = [storage_location_id]
+class FakeAcl:
+    """Sharing settings. A folder without its own (absent from acls) inherits its project's."""
 
     def list_acl(self, *, synapse_client):
+        # Only the entity's own ACL, as synapseclient lists it
         acl = synapse_client.acls.get(self.id, {})
         return SimpleNamespace(
             entity_acl=[
@@ -138,14 +134,46 @@ class FakeProject:
         if principal_id in synapse_client.unknown_principals:
             raise _http_error(404)
         synapse_client.acl_writes += 1
-        acl = synapse_client.acls.setdefault(self.id, {})
+        if self.id not in synapse_client.acls:
+            # synapseclient starts an inheriting entity's ACL as a copy of its benefactor's
+            benefactor = synapse_client.acls[synapse_client.parent(self.id)]
+            synapse_client.acls[self.id] = dict(benefactor)
+        acl = synapse_client.acls[self.id]
         if access_type:
             acl[str(principal_id)] = list(access_type)
         else:  # an empty access_type removes the principal
             acl.pop(str(principal_id), None)
 
+    def delete_permissions(self, *, show_acl_details, show_files_in_containers, synapse_client):
+        # An entity without its own ACL inherits its parent's
+        synapse_client.acl_writes += 1
+        del synapse_client.acls[self.id]
 
-class FakeFolder:
+
+class FakeProject(FakeAcl):
+    def __init__(self, id=None, name=None, create_or_update=True):
+        assert create_or_update is False or id is not None, "creates must not update"
+        self.id, self.name = id, name
+
+    def store(self, *, synapse_client):
+        self.id = synapse_client.create_project(self.name)
+        return self
+
+    def get(self, *, synapse_client):
+        self.created_by = synapse_client.creators[self.id]
+        return self
+
+    def get_project_setting(self, *, setting_type, synapse_client):
+        locations = synapse_client.settings.get(self.id)
+        return None if locations is None else SimpleNamespace(locations=locations)
+
+    def set_storage_location(self, *, storage_location_id, synapse_client):
+        if synapse_client.is_sts(storage_location_id):
+            raise _http_error(400)  # "Can only enable STS on a folder"
+        synapse_client.settings[self.id] = [storage_location_id]
+
+
+class FakeFolder(FakeAcl):
     def __init__(self, id=None, name=None, parent_id=None, create_or_update=True):
         assert create_or_update is False or id is not None, "creates must not update"
         self.id, self.name, self.parent_id = id, name, parent_id
@@ -272,6 +300,7 @@ def test_creates_the_project_on_the_deployed_bucket_with_the_sts_shim(syn):
         "storage_location_id": location_id,
         "sts_folder_id": sts_folder_id,
         "sts_location_id": sts_location_id,
+        "sts_sharing": [],
         "report_folder_id": report_folder_id,
         "upload_task_id": syn.tasks[0].task_id,
     }
@@ -380,8 +409,9 @@ def test_shares_the_project(syn):
 
 def test_rerun_leaves_the_acl_alone(syn):
     setup.setup_project(syn, SERVICE_ACCOUNT, SHARED, BUCKET)
+    syn.acl_writes = 0
     setup.setup_project(syn, SERVICE_ACCOUNT, SHARED, BUCKET)
-    assert syn.acl_writes == 1
+    assert syn.acl_writes == 0
 
 
 def test_acl_is_made_to_match_the_template(syn):
@@ -411,7 +441,7 @@ def test_acl_must_not_list_the_service_account(syn):
     project = {**PROJECT, "project_acl": {"view": {"user_ids": [int(SERVICE_ACCOUNT)]}}}
     with pytest.raises(setup.SetupError, match="lists the service account"):
         setup.setup_project(syn, SERVICE_ACCOUNT, project, BUCKET)
-    assert syn.acl_writes == 0
+    assert syn.acls[syn.projects["RAPID A"]] == {SERVICE_ACCOUNT: ADMIN}
 
 
 def test_a_notify_team_the_service_account_cannot_message_is_a_setup_error(syn):
@@ -440,8 +470,186 @@ def test_principals_of_the_wrong_kind_are_a_setup_error_before_any_change(syn):
 
 def test_acl_unknown_principal(syn):
     syn.unknown_principals.add(TEAM)
-    with pytest.raises(setup.SetupError, match="share the project with 3629180"):
+    with pytest.raises(setup.SetupError, match=r"share syn\d+ with 3629180"):
         setup.setup_project(syn, SERVICE_ACCOUNT, SHARED, BUCKET)
+
+
+# An sts_acl: only the principals in it get upload credentials
+FOLDER_ADMIN = PERMISSIONS["admin"]
+EDIT_DELETE = PERMISSIONS["edit_delete"]
+UPLOADER = {**PROJECT, "sts_acl": {"edit_delete": {"team_ids": [TEAM]}}}
+
+
+def _sts_acl(syn):
+    return syn.acls[syn.folders[(syn.projects["RAPID A"], "sts")]]
+
+
+def test_sts_folder_is_shared_with_only_the_service_account(syn):
+    # The project's edit_delete is not inherited: no one can get upload credentials
+    project = {**PROJECT, "project_acl": {"edit_delete": {"team_ids": [TEAM]}}}
+    setup.setup_project(syn, SERVICE_ACCOUNT, project, BUCKET)
+    assert _sts_acl(syn) == {SERVICE_ACCOUNT: FOLDER_ADMIN}
+    assert syn.acls[syn.projects["RAPID A"]] == {SERVICE_ACCOUNT: ADMIN, "3629180": EDIT_DELETE}
+
+
+def test_sts_acl_gives_each_principal_exactly_its_level(syn):
+    result = setup.setup_project(syn, SERVICE_ACCOUNT, UPLOADER, BUCKET)
+    assert _sts_acl(syn) == {SERVICE_ACCOUNT: FOLDER_ADMIN, "3629180": EDIT_DELETE}
+    # The project's own sharing is unchanged
+    assert syn.acls[syn.projects["RAPID A"]] == {SERVICE_ACCOUNT: ADMIN}
+    assert result["sts_sharing"] == ["3629180: edit_delete"]
+
+
+def test_sts_folder_that_inherits_the_projects_sharing_gets_its_own(syn, caplog):
+    # An sts folder that inherits the project's sharing, which gives two principals edit_delete
+    caplog.set_level(logging.INFO)
+    project_id = syn.create_project("RAPID A")
+    syn.create_folder("sts", project_id)
+    syn.acls[project_id].update({"3629180": EDIT_DELETE, "42": EDIT_DELETE})
+
+    setup.setup_project(syn, SERVICE_ACCOUNT, UPLOADER, BUCKET)
+
+    assert _sts_acl(syn) == {SERVICE_ACCOUNT: FOLDER_ADMIN, "3629180": EDIT_DELETE}
+    assert "sts sharing its own, no longer the project's" in caplog.text
+    assert "sts sharing 42: removed" in caplog.text
+
+
+def test_sts_folder_has_its_own_sharing_before_its_sts_location(syn, monkeypatch):
+    # An sts folder that inherits the project's sharing, which gives two principals edit_delete
+    project_id = syn.create_project("RAPID A")
+    syn.create_folder("sts", project_id)
+    syn.acls[project_id].update({"3629180": EDIT_DELETE, "42": EDIT_DELETE})
+    shared_at_sts = []
+    set_storage_location = FakeFolder.set_storage_location
+
+    def record(self, *, storage_location_id, synapse_client):
+        if synapse_client.is_sts(storage_location_id):
+            shared_at_sts.append(dict(synapse_client.acls.get(self.id, {})))
+        set_storage_location(
+            self, storage_location_id=storage_location_id, synapse_client=synapse_client
+        )
+
+    monkeypatch.setattr(FakeFolder, "set_storage_location", record)
+
+    setup.setup_project(syn, SERVICE_ACCOUNT, UPLOADER, BUCKET)
+
+    assert shared_at_sts == [{SERVICE_ACCOUNT: FOLDER_ADMIN, "3629180": EDIT_DELETE}]
+
+
+def test_sharing_removes_before_it_adds(syn, monkeypatch):
+    project_id = syn.create_project("RAPID A")
+    syn.acls[project_id]["42"] = ["READ"]
+    writes = []
+    set_permissions = FakeAcl.set_permissions
+
+    def record(self, *, principal_id, access_type, overwrite, synapse_client):
+        writes.append((principal_id, access_type))
+        set_permissions(
+            self,
+            principal_id=principal_id,
+            access_type=access_type,
+            overwrite=overwrite,
+            synapse_client=synapse_client,
+        )
+
+    monkeypatch.setattr(FakeAcl, "set_permissions", record)
+
+    setup.ensure_acl(syn, FakeProject(id=project_id), SHARED["project_acl"], SERVICE_ACCOUNT)
+
+    assert writes == [(42, []), (TEAM, EDIT)]
+
+
+def test_sts_folder_sharing_is_made_to_match_sts_acl(syn):
+    setup.setup_project(syn, SERVICE_ACCOUNT, UPLOADER, BUCKET)
+    # Shared by hand: the team with less than its sts_acl level, someone else with edit_delete
+    _sts_acl(syn).update({"3629180": ["READ"], "42": EDIT_DELETE})
+
+    setup.setup_project(syn, SERVICE_ACCOUNT, UPLOADER, BUCKET)
+
+    assert _sts_acl(syn) == {SERVICE_ACCOUNT: FOLDER_ADMIN, "3629180": EDIT_DELETE}
+
+
+def test_entry_taken_off_sts_acl_is_removed(syn):
+    setup.setup_project(syn, SERVICE_ACCOUNT, UPLOADER, BUCKET)
+    setup.setup_project(syn, SERVICE_ACCOUNT, PROJECT, BUCKET)  # no sts_acl
+    assert _sts_acl(syn) == {SERVICE_ACCOUNT: FOLDER_ADMIN}
+
+
+def test_rerun_leaves_the_sts_folder_sharing_alone(syn):
+    setup.setup_project(syn, SERVICE_ACCOUNT, UPLOADER, BUCKET)
+    syn.acl_writes = 0
+    setup.setup_project(syn, SERVICE_ACCOUNT, UPLOADER, BUCKET)
+    assert syn.acl_writes == 0
+
+
+def test_sts_acl_must_not_list_the_service_account(syn):
+    project = {**PROJECT, "sts_acl": {"admin": {"user_ids": [int(SERVICE_ACCOUNT)]}}}
+    with pytest.raises(setup.SetupError, match="lists the service account"):
+        setup.setup_project(syn, SERVICE_ACCOUNT, project, BUCKET)
+
+
+# A report_acl: the intake-reports folder is shared with the project's project_acl and its principals
+READER = 7000001
+DOWNLOAD = PERMISSIONS["download"]
+REPORT_READER = {**SHARED, "report_acl": {"download": {"user_ids": [READER]}}}
+
+
+def _report_acl(syn):
+    """The intake-reports folder's own sharing settings; None while it inherits the project's."""
+    return syn.acls.get(syn.folders[(syn.projects["RAPID A"], "intake-reports")])
+
+
+def test_report_folder_has_the_projects_sharing_without_a_report_acl(syn):
+    setup.setup_project(syn, SERVICE_ACCOUNT, SHARED, BUCKET)
+    assert _report_acl(syn) is None
+
+
+def test_report_acl_shares_the_reports_and_not_the_files(syn):
+    setup.setup_project(syn, SERVICE_ACCOUNT, REPORT_READER, BUCKET)
+    assert _report_acl(syn) == {SERVICE_ACCOUNT: FOLDER_ADMIN, "3629180": EDIT, "7000001": DOWNLOAD}
+    # The registered files have the project's sharing settings, which leave the reader out
+    assert syn.acls[syn.projects["RAPID A"]] == {SERVICE_ACCOUNT: ADMIN, "3629180": EDIT}
+
+
+@pytest.mark.parametrize(
+    "acl_level, report_level, expected",
+    [("view", "download", DOWNLOAD), ("edit", "view", EDIT)],
+)
+def test_principal_in_acl_and_report_acl_gets_the_higher_level(
+    syn, acl_level, report_level, expected
+):
+    project = {
+        **PROJECT,
+        "project_acl": {acl_level: {"team_ids": [TEAM]}},
+        "report_acl": {report_level: {"team_ids": [TEAM]}},
+    }
+    setup.setup_project(syn, SERVICE_ACCOUNT, project, BUCKET)
+    assert _report_acl(syn) == {SERVICE_ACCOUNT: FOLDER_ADMIN, "3629180": expected}
+
+
+def test_principal_added_to_the_projects_acl_gets_the_reports_too(syn):
+    setup.setup_project(syn, SERVICE_ACCOUNT, REPORT_READER, BUCKET)
+    project = {
+        **REPORT_READER,
+        "project_acl": {**SHARED["project_acl"], "view": {"user_ids": [42]}},
+    }
+    setup.setup_project(syn, SERVICE_ACCOUNT, project, BUCKET)
+    assert _report_acl(syn)["42"] == ["READ"]
+
+
+def test_report_folder_has_the_projects_sharing_again_once_report_acl_is_gone(syn, caplog):
+    caplog.set_level(logging.INFO)
+    setup.setup_project(syn, SERVICE_ACCOUNT, REPORT_READER, BUCKET)
+    setup.setup_project(syn, SERVICE_ACCOUNT, SHARED, BUCKET)
+    assert _report_acl(syn) is None
+    assert "intake-reports sharing the project's, no longer its own" in caplog.text
+
+
+def test_rerun_leaves_the_report_folder_sharing_alone(syn):
+    setup.setup_project(syn, SERVICE_ACCOUNT, REPORT_READER, BUCKET)
+    syn.acl_writes = 0
+    setup.setup_project(syn, SERVICE_ACCOUNT, REPORT_READER, BUCKET)
+    assert syn.acl_writes == 0
 
 
 def test_name_taken_by_an_invisible_project(syn):
@@ -449,6 +657,16 @@ def test_name_taken_by_an_invisible_project(syn):
     with pytest.raises(setup.SetupError, match="cannot see it"):
         setup.setup_project(syn, SERVICE_ACCOUNT, PROJECT, BUCKET)
     assert syn.projects == {}
+
+
+def test_a_project_the_service_account_did_not_create_is_not_set_up(syn):
+    # Made by hand, then shared with the service account
+    project_id = syn.create_project("RAPID A")
+    syn.creators[project_id] = "7000003"
+    with pytest.raises(setup.SetupError, match="not created by the service account 1234567"):
+        setup.setup_project(syn, SERVICE_ACCOUNT, PROJECT, BUCKET)
+    assert project_id not in syn.settings
+    assert syn.children(project_id) == {}
 
 
 def test_must_run_as_the_bucket_stacks_service_account(syn):
@@ -544,6 +762,7 @@ def test_main_sets_up_every_project_and_writes_the_job_summary(syn, monkeypatch,
     assert "`rapid-test-a`" in summary.read_text()
     assert "`rapid-test-b`" in summary.read_text()
     assert syn.folders[(syn.projects["RAPID A"], "intake-reports")] in summary.read_text()
+    assert "| service account only |" in summary.read_text()
     # Both buckets have the same service account: one login
     assert syn.logins == [f"pat-{SERVICE_ACCOUNT}"]
 

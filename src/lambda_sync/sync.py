@@ -4,12 +4,14 @@ and report.py (Finalize logs in with _synapse() too).
 
 resolve_storage  once per execution, before the Map:
     Input:  the run context (prepare.py): {"bucket", "prefix", "sidecarKey", "sourceId",
-            "batchId", "projectName", "patSecretArn", "rejected", ...}
+            "batchId", "projectName", "runAsPrincipalId", "patSecretArn", "rejected", ...}
     Output: {"projectId", "dataStorageLocationId", "reportFolderId", "activityId"}
     The bucket's project and its storage location on the bucket (indexer.resolve_storage),
     looked up once rather than per file, and the project's intake-reports folder, where
-    Finalize puts the run's report. Never created here: tools/setup_synapse_projects.py sets
-    them up after every deploy; missing, it raises IndexingError (not retried).
+    Finalize puts the run's report. None of them is created here:
+    tools/setup_synapse_projects.py sets them up after every deploy. If one is missing, or the
+    service account (runAsPrincipalId) did not create the project, it raises IndexingError (not
+    retried).
     activityId is the run's own new provenance activity, which used the sidecar's https
     URL; None for a rejected batch.
 
@@ -81,7 +83,9 @@ def resolve_storage(event, _context):
     secret_arn = event["patSecretArn"]
     try:
         syn = _synapse(secret_arn)
-        project_id, location_id = resolve_synapse_storage(syn, project_name, bucket)
+        project_id, location_id = resolve_synapse_storage(
+            syn, project_name, bucket, event["runAsPrincipalId"]
+        )
         report_folder_id = _report_folder(syn, project_id)
         activity_id = None if event["rejected"] else _activity(syn, event)
     except Exception:

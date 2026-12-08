@@ -9,6 +9,9 @@ projects:
         team_ids: [3629180]  # ARPA-H RAPID FDNA mock data admins
       edit_delete:
         team_ids: [3453016]  # DPE (Sage Bionetworks Data Processing & Engineering)
+    sts_acl:
+      edit_delete:
+        team_ids: [3453016]  # DPE (Sage Bionetworks Data Processing & Engineering)
     assignees: {}
     notify:
       contributors: {}

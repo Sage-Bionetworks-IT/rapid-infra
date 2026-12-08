@@ -5,6 +5,9 @@ projects:
     project_acl:
       edit:
         team_ids: [3629180]
+    # Optional: the sts folder's sharing (see config/synapse/example.yaml). Empty: only the service
+    # account, the tester here, can get upload credentials
+    sts_acl: {}
     # Optional: the principals assigned the project's upload task and each batch's files task
     assignees: {}
     # Optional: the Synapse teams and users messaged after each run (at most 50 in all)
