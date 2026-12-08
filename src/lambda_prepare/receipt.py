@@ -1,13 +1,15 @@
 """
-The receipt checks: every sidecar-level and folder-level check, and one report
-row per file. Pure functions of the sidecar, its folder's listing and the bucket's config;
-prepare.py makes the S3 calls.
+The receipt checks: every sidecar-level and folder-level check, one report row per file, and
+each file's Synapse metadata. Pure functions of the sidecar, its folder's listing and the
+bucket's config; prepare.py makes the S3 calls.
 
 The schema is rddc-model's generated JSON Schema, copied unchanged (rddc_sidecar.schema.json,
 pinned in prepare.py), checked with Draft201909Validator: the sidecar with an empty distribution
 against the root schema, then each distribution item against the class its additionalType
 names. That finds the same errors as the root schema's anyOf over every class, much faster, and
 says what is wrong with an item instead of "is not valid under any of the given schemas".
+What the schema leaves out (each file class's modality and sensitivity) is in rddc_classes.json,
+from the same rddc-model commit.
 """
 
 import json
@@ -22,6 +24,20 @@ SIDECAR_SUFFIX = "_sidecar.json"
 SCHEMA = json.loads((Path(__file__).parent / "rddc_sidecar.schema.json").read_text())
 # Only the pinned schema's own version is accepted
 SUPPORTED_VERSION = SCHEMA["version"]
+# additionalType → {"modality", "fixedSensitivity", "defaultSensitivity", "fileSetClass"}
+CLASSES = json.loads((Path(__file__).parent / "rddc_classes.json").read_text())["fileClasses"]
+
+# Each sensitivity flag's value when neither the class, the file nor the batch sets it: the
+# value that claims less. A file may contain dates; it is not known to be synthetic or
+# de-identified.
+_UNKNOWN_SENSITIVITY = {
+    "directIdentifiersRemoved": False,
+    "synthetic": False,
+    "containsDates": True,
+    "containsSubStateGeography": True,
+    "containsFreeText": True,
+    "containsBiometricIdentifiers": True,
+}
 
 
 def _additional_type(ref: dict) -> str:
@@ -38,6 +54,67 @@ _CLASSES = {
     )
     for ref in SCHEMA["properties"]["distribution"]["items"]["anyOf"]
 }
+
+# A file's fields that are not annotations of their own name: its file handle's, the two
+# annotated under another name (rddcFileId, rddcClass), free text, and subjectIds, which can
+# outnumber Synapse's 1000 values per annotation
+_NOT_ANNOTATED = {
+    "@id",
+    "@type",
+    "additionalType",
+    "contentUrl",
+    "contentSize",
+    "md5",
+    "sha256",
+    "encodingFormat",
+    "name",
+    "description",
+    "subjectIds",
+}
+_KINDS = {"string": str, "integer": int, "number": float, "boolean": bool}
+
+
+def _kind(field: dict):
+    """A schema field's annotation type: str, int, float, bool, list (of strings), or None."""
+    if "$ref" in field:
+        field = SCHEMA["$defs"][field["$ref"].rsplit("/", 1)[1]]
+    types = field.get("type", [])
+    types = [t for t in (types if isinstance(types, list) else [types]) if t != "null"]
+    if types == ["array"]:
+        return list if _kind(field.get("items", {})) is str else None
+    return _KINDS.get(types[0]) if len(types) == 1 else None
+
+
+# additionalType → {field: its annotation type}: each file class's fields that are annotations
+# of their own name, every one that holds a string, number, boolean or list of strings
+_FIELDS = {}
+for _ref in SCHEMA["properties"]["distribution"]["items"]["anyOf"]:
+    _properties = SCHEMA["$defs"][_ref["$ref"].rsplit("/", 1)[1]]["properties"]
+    if _properties["@type"]["const"] == "cr:FileObject":
+        _FIELDS[_additional_type(_ref)] = {
+            name: kind
+            for name, field in _properties.items()
+            if name not in _NOT_ANNOTATED and (kind := _kind(field))
+        }
+
+# A file's additionalProperty ext:<namespace>:<key> is its annotation ext.<namespace>.<key>:
+# Synapse allows only letters, digits, _ and . in an annotation's name
+EXTENSION_PREFIX = "ext."
+_EXTENSION = re.compile(SCHEMA["$defs"]["Extension"]["properties"]["propertyID"]["pattern"])
+
+# The annotations a run owns, but those that start with EXTENSION_PREFIX and the run's own
+# (sync.py): what file_metadata() can set on any file
+ANNOTATION_KEYS = sorted(
+    {
+        "modality",
+        "rddcFileId",
+        "rddcClass",
+        "fileSetId",
+        "conformsTo",
+        *_UNKNOWN_SENSITIVITY,
+        *(name for fields in _FIELDS.values() for name in fields),
+    }
+)
 
 # Every pattern is matched with re.fullmatch: re.match's $ also matches before a final newline
 _VERSION = re.compile(r"https://w3id\.org/rddc/sidecar/([0-9]+\.[0-9]+\.[0-9]+)")
@@ -70,11 +147,15 @@ _COLUMNS = [
 
 
 def row(**fields) -> dict:
-    """A report row, with every column; None unless given. The MD5 is never verified."""
+    """
+    A report row, with every column; None unless given. The MD5 is never verified. Its
+    annotations become more columns.
+    """
     return {
         **dict.fromkeys(_COLUMNS),
         "checksumVerification": "UNVERIFIED",
         "missingMetadata": [],
+        "annotations": {},
         **fields,
     }
 
@@ -255,20 +336,110 @@ def declared_files(doc: dict) -> dict:
     }
 
 
-def file_rows(files, listing: dict, *, prefix: str, batch_id: str):
+def file_sets(doc: dict) -> dict:
+    """{file @id: the cr:FileSet items whose hasPart lists it}. hasPart is the only membership."""
+    sets = {}
+    for s in _items(doc):
+        if s.get("@type") == "cr:FileSet" and isinstance(s.get("hasPart"), list):
+            for part in s["hasPart"]:
+                ref = part.get("@id") if isinstance(part, dict) else None
+                if isinstance(ref, str):
+                    sets.setdefault(ref, []).append(s)
+    return sets
+
+
+def _take(value, kind):
+    """The value, or None if it is not of the kind. A float may be given as an integer."""
+    if kind is list:
+        typed = isinstance(value, list) and all(isinstance(v, str) for v in value)
+    elif kind is float:
+        return float(value) if type(value) in (int, float) else None
+    else:
+        # type(), not isinstance(): true is not an integer here
+        typed = type(value) is kind
+    return value if typed else None
+
+
+def _one_or_list(values: list):
+    """None for no value, the value for one, else the distinct values."""
+    values = list(dict.fromkeys(v for v in values if v is not None))
+    return values[0] if len(values) == 1 else values or None
+
+
+def file_metadata(item: dict, doc: dict, sets: dict):
+    """
+    A file's Synapse metadata: (its contentType or None, its annotations). From its sidecar
+    item, its class in rddc_classes.json, the file sets whose hasPart lists it (file_sets()) and
+    the batch. Each of its class's _FIELDS is an annotation of the same name, and each
+    additionalProperty one under EXTENSION_PREFIX, a list when it has several values. A key
+    without a value is left out, never sent empty. A value of the wrong type is not used: it is
+    a schema error, which rejects the batch. A sensitivity flag is always set:
+    what the class fixes, else the file's, else the batch's, else the class default, else
+    _UNKNOWN_SENSITIVITY.
+    """
+    content_type = _take(item.get("encodingFormat"), str)
+    additional_type = _take(item.get("additionalType"), str)
+    cls = CLASSES.get(additional_type, {})
+    file_id = _take(item.get("@id"), str)
+    set_ids, standards = [], []
+    for s in sets.get(file_id, []) if file_id else []:
+        set_ids.append(_take(s.get("@id"), str))
+        standards += _take(s.get("conformsTo"), list) or []
+    values = {
+        "modality": cls.get("modality"),
+        "rddcFileId": file_id,
+        "rddcClass": additional_type and additional_type.removeprefix("rddc:"),
+        "fileSetId": _one_or_list(set_ids),
+        "conformsTo": _one_or_list(standards),
+        **{
+            name: _take(item.get(name), kind)
+            for name, kind in _FIELDS.get(additional_type, {}).items()
+        },
+    }
+    extensions = {}
+    for extension in item.get("additionalProperty") or []:
+        if not isinstance(extension, dict):
+            continue
+        property_id, value = extension.get("propertyID"), extension.get("value")
+        if isinstance(property_id, str) and _EXTENSION.fullmatch(property_id):
+            extensions.setdefault(property_id.replace(":", "."), []).append(_take(value, str))
+    values |= {key: _one_or_list(found) for key, found in extensions.items()}
+    sources = [
+        source
+        for source in (item.get("sensitivity"), doc.get("sensitivity"))
+        if isinstance(source, dict)
+    ]
+    for flag, unknown in _UNKNOWN_SENSITIVITY.items():
+        value = cls.get("fixedSensitivity", {}).get(flag)
+        for source in sources:
+            if value is None:
+                value = _take(source.get(flag), bool)
+        if value is None:
+            value = cls.get("defaultSensitivity", {}).get(flag, unknown)
+        values[flag] = value
+    # Synapse drops an empty string or list, so the next run would see it as a change
+    annotations = {k: v for k, v in values.items() if v not in (None, "", [])}
+    return content_type or None, annotations
+
+
+def file_rows(files, listing: dict, *, prefix: str, batch_id: str, doc=None):
     """
     One report row per declared file and per object in the folder, sorted by relative path,
     and the items.json entry of each file that qualifies: its row's status is None.
+    A declared file's row has its annotations (file_metadata()).
 
     files: declared_files(), or None when the sidecar could not be read; then no object is
     compared with it, and none qualifies.
     listing: {relative path: {"size", "versionId"}} of the folder's objects, not the sidecar.
+    doc: the sidecar, when files is not None.
     """
     declared = files or {}
+    sets = file_sets(doc) if doc else {}
     rows, items = [], []
     for path in sorted(declared.keys() | listing.keys()):
         item, obj = declared.get(path), listing.get(path)
         findings = []
+        content_type, annotations = None, {}
         if item is None:
             if path.endswith(SIDECAR_SUFFIX):
                 findings.append(("UNEXPECTED", "another sidecar"))
@@ -276,6 +447,7 @@ def file_rows(files, listing: dict, *, prefix: str, batch_id: str):
                 findings.append(("UNEXPECTED", "not in the sidecar"))
             size = md5 = None
         else:
+            content_type, annotations = file_metadata(item, doc, sets)
             size, md5 = _size(item.get("contentSize")), item.get("md5")
             if obj is None:
                 findings.append(("MISSING", "not in S3"))
@@ -299,7 +471,8 @@ def file_rows(files, listing: dict, *, prefix: str, batch_id: str):
                 observedSize=obj["size"] if obj else None,
                 expectedMd5=md5 if isinstance(md5, str) else None,
                 s3VersionId=obj["versionId"] if obj else None,
-                message="; ".join(message for _, message in findings) or None,
+                message="; ".join(m for _, m in findings) or None,
+                annotations=annotations,
             )
         )
         if item is not None and not findings:
@@ -310,6 +483,8 @@ def file_rows(files, listing: dict, *, prefix: str, batch_id: str):
                     "size": obj["size"],
                     "md5": md5,
                     "versionId": obj["versionId"],
+                    **({"contentType": content_type} if content_type else {}),
+                    "annotations": annotations,
                 }
             )
     return rows, items

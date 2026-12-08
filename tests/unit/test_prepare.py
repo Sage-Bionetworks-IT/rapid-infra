@@ -10,6 +10,7 @@ import pytest
 from botocore.exceptions import ClientError
 
 import finalize
+import indexer
 import prepare
 import receipt
 from src.config_schema import check
@@ -25,6 +26,8 @@ LOCK = f"locks/{BUCKET}/{PREFIX}lock.json"
 ARN = "arn:aws:states:us-east-1:111111111111:execution:sync:run-1"
 OTHER = "arn:aws:states:us-east-1:111111111111:execution:sync:run-0"
 VISITS = "registry/visits.csv"
+PATIENTS = "fhir/Patient.ndjson"
+README = "docs/README.txt"
 
 SECRET_A = "arn:aws:secretsmanager:us-east-1:111111111111:secret:pipeline/synapse-pat/1234567"
 SOURCES = {
@@ -222,11 +225,14 @@ def test_good_batch(s3):
         "sourceId": SOURCE,
         "contributorId": CONTRIBUTOR,
         "batchId": BATCH,
+        "sidecarId": sidecar["@id"],
+        "sidecarVersion": "0.1.0",
         "projectName": "RAPID A",
         "runAsPrincipalId": "1234567",
         "patSecretArn": SECRET_A,
         "filesAssigneeId": None,
         "notify": {},
+        "annotationKeys": receipt.ANNOTATION_KEYS,
         "receiptKey": "runs/run-1/receipt.json",
         "itemsKey": "runs/run-1/items.json",
         "mapResultsPrefix": "runs/run-1/map",
@@ -234,6 +240,7 @@ def test_good_batch(s3):
         "rejected": False,
         "busy": False,
     }
+    found = rows(s3)
     assert written(s3, "items.json") == [
         {
             "relativePath": path,
@@ -241,6 +248,9 @@ def test_good_batch(s3):
             "size": len(files[path]),
             "md5": hashlib.md5(files[path]).hexdigest(),
             "versionId": s3.objects[(BUCKET, PREFIX + path)]["version"],
+            "contentType": item(sidecar, path)["encodingFormat"],
+            # Their values: test_each_class_gets_its_annotations and the tests below it
+            "annotations": found[path]["annotations"],
         }
         for path in sorted(files)
     ]
@@ -257,11 +267,12 @@ def test_good_batch(s3):
             observedSize=len(files[path]),
             expectedMd5=hashlib.md5(files[path]).hexdigest(),
             s3VersionId=s3.objects[(BUCKET, PREFIX + path)]["version"],
+            annotations=found[path]["annotations"],
         )
         for path in files
     }
-    # The report's columns, in order
-    assert list(rows(s3)[VISITS]) == receipt._COLUMNS
+    # The report's columns, in order, then the annotations (more columns)
+    assert list(rows(s3)[VISITS]) == [*receipt._COLUMNS, "annotations"]
     assert lock_holder(s3) == ARN
 
 
@@ -271,6 +282,271 @@ def test_the_run_context_and_rows_follow_their_schemas(s3):
     check("RunContext", run())
     for row in written(s3, "receipt.json")["rows"]:
         check("ReportRow", row)
+
+
+def test_a_fhir_patient_file_gets_its_metadata(s3):
+    sidecar, files = good()
+    upload(s3, sidecar, files)
+
+    run()
+
+    (patients,) = [i for i in written(s3, "items.json") if i["relativePath"] == PATIENTS]
+    assert patients["contentType"] == "application/fhir+ndjson"
+    assert patients["annotations"] == {
+        "modality": "clinical_fhir",
+        "resourceType": "Patient",
+        "recordCount": 30,
+        "rddcFileId": item(sidecar, PATIENTS)["@id"],
+        "rddcClass": "FhirNdjsonFile",
+        "fileSetId": "fhir_bulk_export",
+        "conformsTo": "http://hl7.org/fhir/R4",
+        # The batch's
+        "directIdentifiersRemoved": True,
+        "synthetic": True,
+        "containsDates": True,
+        "containsSubStateGeography": False,
+        "containsFreeText": False,
+        "containsBiometricIdentifiers": False,
+    }
+    assert rows(s3)[PATIENTS]["annotations"] == patients["annotations"]
+    assert rows(s3)[PATIENTS]["missingMetadata"] == []
+
+
+def _metadata(fields, batch=None, sets=None):
+    """file_metadata() of a file with these fields, in a batch with this sensitivity."""
+    doc = {"sensitivity": {} if batch is None else batch}
+    return receipt.file_metadata(fields, doc, sets or {})
+
+
+@pytest.mark.parametrize(
+    "fields, expected",
+    [
+        (
+            {"additionalType": "rddc:FhirNdjsonFile", "resourceType": "Observation"},
+            {
+                "modality": "clinical_fhir",
+                "rddcClass": "FhirNdjsonFile",
+                "resourceType": "Observation",
+            },
+        ),
+        # A FHIR bundle has a bundleType, not one resourceType
+        (
+            {"additionalType": "rddc:FhirBundleFile", "bundleType": "collection"},
+            {
+                "modality": "clinical_fhir",
+                "rddcClass": "FhirBundleFile",
+                "bundleType": "collection",
+            },
+        ),
+        # Each of the class's fields that holds a string, number, boolean or list of strings,
+        # but its file handle's, free text and subject IDs
+        (
+            {
+                "additionalType": "rddc:BamFile",
+                "measurementTechnique": "wgs",
+                "referenceGenome": "GRCh38",
+                "sequencingPlatform": "illumina",
+                "platform": "Illumina NovaSeq X",
+                "name": "a.bam",
+                "description": "Reads",
+                "subjectIds": ["p1"],
+                "sha256": "0" * 64,
+                "wasDerivedFrom": [{"@id": "f"}],
+            },
+            {
+                "modality": "genomics",
+                "rddcClass": "BamFile",
+                "measurementTechnique": "wgs",
+                "referenceGenome": "GRCh38",
+                "sequencingPlatform": "illumina",
+                "platform": "Illumina NovaSeq X",
+            },
+        ),
+        # A number is a float, whether or not the sidecar wrote it as one
+        (
+            {"additionalType": "rddc:WfdbSignalFile", "samplingRate": 250},
+            {"modality": "sensor", "rddcClass": "WfdbSignalFile", "samplingRate": 250.0},
+        ),
+        (
+            {"additionalType": "rddc:TabularFile", "recordCount": 0},
+            {"modality": "clinical_tabular", "rddcClass": "TabularFile", "recordCount": 0},
+        ),
+        # Not a FHIR class: its resourceType is not copied
+        (
+            {"additionalType": "rddc:TabularFile", "resourceType": "Patient"},
+            {"modality": "clinical_tabular", "rddcClass": "TabularFile"},
+        ),
+        (
+            {"additionalType": "rddc:DocumentationFile", "recordCount": None},
+            {"modality": "metadata", "rddcClass": "DocumentationFile"},
+        ),
+        ({"additionalType": "rddc:BamFile"}, {"modality": "genomics", "rddcClass": "BamFile"}),
+        # Unknown class (a schema error): no modality
+        ({"additionalType": "rddc:Nothing"}, {"rddcClass": "Nothing"}),
+    ],
+)
+def test_each_class_gets_its_annotations(fields, expected):
+    item_ = {"@id": "urn:uuid:x", "encodingFormat": "text/csv", **fields}
+    content_type, annotations = _metadata(item_)
+    assert content_type == "text/csv"
+    for flag in receipt._UNKNOWN_SENSITIVITY:  # every file gets each flag
+        del annotations[flag]
+    assert annotations == {"rddcFileId": "urn:uuid:x", **expected}
+
+
+@pytest.mark.parametrize(
+    "additional_type, file, batch, flag, expected",
+    [
+        # What the class fixes, whatever the file and the batch say
+        ("rddc:BamFile", None, {"containsDates": True}, "containsDates", False),
+        ("rddc:ClinicalDocumentFile", None, {"containsFreeText": False}, "containsFreeText", True),
+        (
+            "rddc:FacialImagingFile",
+            None,
+            {"containsBiometricIdentifiers": False},
+            "containsBiometricIdentifiers",
+            True,
+        ),
+        # Else the file's, else the batch's
+        (
+            "rddc:TabularFile",
+            {"containsDates": False},
+            {"containsDates": True},
+            "containsDates",
+            False,
+        ),
+        (
+            "rddc:TabularFile",
+            {"containsDates": None},
+            {"containsDates": False},
+            "containsDates",
+            False,
+        ),
+        ("rddc:TabularFile", None, {"synthetic": True}, "synthetic", True),
+        # The batch's comes before the class default
+        ("rddc:DocumentationFile", None, {"containsDates": True}, "containsDates", True),
+        ("rddc:DocumentationFile", None, {}, "containsDates", False),
+        # Nothing sets it: the value that claims less
+        ("rddc:TabularFile", None, {}, "containsDates", True),
+        ("rddc:TabularFile", None, {}, "containsBiometricIdentifiers", True),
+        ("rddc:Nothing", None, {}, "containsFreeText", True),
+        ("rddc:TabularFile", None, {}, "synthetic", False),
+        ("rddc:TabularFile", None, {}, "directIdentifiersRemoved", False),
+    ],
+)
+def test_sensitivity_resolution(additional_type, file, batch, flag, expected):
+    fields = {"additionalType": additional_type}
+    if file is not None:
+        fields["sensitivity"] = file
+    _, annotations = _metadata(fields, batch)
+    assert annotations[flag] is expected
+
+
+def test_a_file_in_two_sets_gets_lists_and_globs_are_not_membership():
+    doc = {
+        "sensitivity": {},
+        "distribution": [
+            {
+                "@id": "a",
+                "@type": "cr:FileSet",
+                "conformsTo": ["http://hl7.org/fhir/R4"],
+                "hasPart": [{"@id": "f"}],
+            },
+            {
+                "@id": "b",
+                "@type": "cr:FileSet",
+                "conformsTo": ["http://hl7.org/fhir/R4", "http://hl7.org/fhir/us/core/STU6.1"],
+                "hasPart": [{"@id": "f"}],
+            },
+            {"@id": "c", "@type": "cr:FileSet", "includes": ["*.ndjson"]},
+        ],
+    }
+    item_ = {"@id": "f", "additionalType": "rddc:FhirNdjsonFile", "resourceType": "Patient"}
+    _, annotations = receipt.file_metadata(item_, doc, receipt.file_sets(doc))
+    assert annotations["fileSetId"] == ["a", "b"]
+    assert annotations["conformsTo"] == [
+        "http://hl7.org/fhir/R4",
+        "http://hl7.org/fhir/us/core/STU6.1",
+    ]
+
+
+@pytest.mark.parametrize(
+    "fields, batch, key, value",
+    [
+        ({"recordCount": "30"}, {}, "recordCount", None),
+        ({"compression": ["gzip"]}, {}, "compression", None),
+        ({"recordCount": True}, {}, "recordCount", None),
+        # A flag goes on to the next source: the batch's, else the value that claims less
+        (
+            {"sensitivity": {"containsDates": "yes"}},
+            {"containsDates": False},
+            "containsDates",
+            False,
+        ),
+        ({}, {"containsFreeText": 1}, "containsFreeText", True),
+    ],
+)
+def test_a_value_of_the_wrong_type_is_not_used(fields, batch, key, value):
+    item_ = {"additionalType": "rddc:TabularFile", **fields}
+    _, annotations = _metadata(item_, batch)
+    assert annotations.get(key) is value
+
+
+def test_each_extension_is_an_annotation_under_ext():
+    item_ = {
+        "additionalType": "rddc:TabularFile",
+        "additionalProperty": [
+            {"propertyID": "ext:ta2_fdna:cohort", "value": "a"},
+            # One given twice is a list
+            {"propertyID": "ext:ta2_fdna:site", "value": "x"},
+            {"propertyID": "ext:ta2_fdna:site", "value": "y"},
+            {"propertyID": "ext:ta2_fdna:visit.day", "value": "3"},
+            # Not of the schema's form, or not a string: a schema error, not used
+            {"propertyID": "cohort", "value": "b"},
+            {"propertyID": "ext:ta2_fdna:n", "value": 3},
+            "not an extension",
+        ],
+    }
+    _, annotations = _metadata(item_)
+    assert {k: v for k, v in annotations.items() if k.startswith("ext.")} == {
+        "ext.ta2_fdna.cohort": "a",
+        "ext.ta2_fdna.site": ["x", "y"],
+        "ext.ta2_fdna.visit.day": "3",
+    }
+    assert receipt.EXTENSION_PREFIX == indexer.EXTENSION_PREFIX
+
+
+def test_the_run_owns_every_annotation_a_file_can_get():
+    for additional_type, fields in receipt._FIELDS.items():
+        assert receipt.CLASSES[additional_type]  # a file class, with its modality
+        item_ = {"@id": "f", "additionalType": additional_type}
+        _, annotations = _metadata({**item_, "recordCount": 1})
+        assert set(fields) <= set(receipt.ANNOTATION_KEYS)
+        assert set(annotations) <= set(receipt.ANNOTATION_KEYS)
+
+
+def test_each_sensitivity_flag_of_the_schema_has_its_unknown_value():
+    # A new flag needs its value that claims less, in _UNKNOWN_SENSITIVITY: the schema cannot
+    # say which value claims less
+    flags = receipt.SCHEMA["$defs"]["SensitivityDeclaration"]["properties"].keys() - {"notes"}
+    assert flags == receipt._UNKNOWN_SENSITIVITY.keys()
+
+
+def test_a_content_type_of_the_wrong_type_is_left_out():
+    content_type, _ = _metadata({"additionalType": "rddc:TabularFile", "encodingFormat": 5})
+    assert content_type is None
+
+
+def test_a_value_of_the_wrong_type_rejects_the_batch(s3):
+    sidecar, files = good()
+    item(sidecar, VISITS)["recordCount"] = "3"
+    upload(s3, sidecar, files)
+
+    assert run()["rejected"] is True
+    found = rows(s3)
+    assert "schema: $.distribution[2].recordCount: " in found["_sidecar.json"]["message"]
+    assert "recordCount" not in found[VISITS]["annotations"]
+    assert written(s3, "items.json") == []
 
 
 def test_settings_are_the_events_buckets(s3):

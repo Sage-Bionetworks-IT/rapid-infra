@@ -42,16 +42,18 @@ class SyncPipelineStack(cdk.Stack):
                 ResolveStorage  the project's ID and its storage location on the bucket, looked
                                 up, never created: tools/setup_synapse_projects.py sets them up
                                 after every deploy. A rejected batch goes on to Finalize
-                SyncFiles       Distributed Map over the files to register (items.json), in
-                                batches of SYNC.files_per_batch → one sync Lambda per batch
-                                (indexer.index_file), which reads no S3 object
+                SyncFiles       Distributed Map over the files to register (items.json, with
+                                each file's content type and annotations), in batches of
+                                SYNC.files_per_batch → one sync Lambda per batch
+                                (indexer.index_file), which reads no S3 object and adds the
+                                run's attribution annotations
                 Finalize        the outcome from the receipt and the Map's results; releases
                                 the lock. FAILED: Fail (also after a caught ResolveStorage or
                                 SyncFiles error)
 
-    Re-uploading a sidecar re-runs the batch: a file whose Synapse file has the same MD5 and size
-    is left alone, so a run that failed partway is resumed. Deleting from S3 does not delete from
-    Synapse.
+    Re-uploading a sidecar re-runs the batch: a file whose Synapse file has the same MD5, size,
+    content type and annotations is left alone, so a run that failed partway is resumed.
+    Deleting from S3 does not delete from Synapse.
     """
 
     def __init__(
@@ -317,6 +319,13 @@ class SyncPipelineStack(cdk.Stack):
                     "projectId.$": "$.storage.projectId",
                     "dataStorageLocationId.$": "$.storage.dataStorageLocationId",
                     "patSecretArn.$": "$.patSecretArn",
+                    # Every file's attribution annotations
+                    "sourceId.$": "$.sourceId",
+                    "contributorId.$": "$.contributorId",
+                    "sidecarId.$": "$.sidecarId",
+                    "sidecarVersion.$": "$.sidecarVersion",
+                    # The annotations the run owns, which it compares and replaces
+                    "annotationKeys.$": "$.annotationKeys",
                 },
             ),
             max_concurrency=sync_config["max_concurrency"],

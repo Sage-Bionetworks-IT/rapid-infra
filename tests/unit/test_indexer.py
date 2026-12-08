@@ -1,3 +1,4 @@
+import copy
 import hashlib
 import inspect
 import json
@@ -33,6 +34,7 @@ class FakeSynapse:
         self.readable = set()  # location ids this user created (the only ones it can get)
         self.folder_stores = []  # (name, create_or_update)
         self.file_stores = 0
+        self.annotation_stores = 0
         self._next = 100
 
     def new_id(self):
@@ -45,6 +47,8 @@ class FakeSynapse:
     async def rest_post_async(self, uri, body=None, endpoint=None):
         assert uri == "/externalFileHandle/s3" and endpoint == self.fileHandleEndpoint
         handle = {**json.loads(body), "id": str(len(self.handles) + 1)}
+        # As Synapse does for a handle created without one
+        handle["contentType"] = handle.get("contentType") or "NOT_SET"
         self.handles[handle["id"]] = handle
         return handle
 
@@ -123,21 +127,37 @@ class FakeFile:
         synapse_store=True,
         create_or_update=True,
         download_file=True,
+        annotations=None,
     ):
         assert download_file is False or id is None, "indexer must never download"
         self.id, self.parent_id, self.name = id, parent_id, name
         self.data_file_handle_id, self.synapse_store = data_file_handle_id, synapse_store
         self.create_or_update, self.file_handle, self.version_number = create_or_update, None, None
+        self.annotations, self.force_version = annotations or {}, True
 
     def get(self, *, synapse_client):
         w = client(synapse_client)
         entity = w.by_id(self.id)
+        if entity["type"] != "file":
+            # As synapseclient's File.get() of another entity type: no file handle
+            self.data_file_handle_id = self.file_handle = None
+            return self
         self.data_file_handle_id, self.version_number = entity["handle_id"], entity["versions"]
         handle = w.handles[entity["handle_id"]]
         self.file_handle = SimpleNamespace(
-            content_md5=handle["contentMd5"], content_size=handle["contentSize"]
+            content_md5=handle["contentMd5"],
+            content_size=handle["contentSize"],
+            content_type=handle["contentType"],
         )
+        self.annotations = copy.deepcopy(entity.get("annotations", {}))
         return self
+
+    def _store_annotations(self, world, entity):
+        # As Synapse returns them: lists
+        stored = {k: v if isinstance(v, list) else [v] for k, v in self.annotations.items()}
+        if stored != entity.get("annotations", {}):
+            world.annotation_stores += 1
+            entity["annotations"] = stored
 
     def store(self, *, synapse_client):
         w = client(synapse_client)
@@ -146,7 +166,9 @@ class FakeFile:
         if self.id:
             entity = w.by_id(self.id)
             if entity["handle_id"] != self.data_file_handle_id:
+                assert self.force_version, "a new file handle is a new version"
                 entity.update(handle_id=self.data_file_handle_id, versions=entity["versions"] + 1)
+            self._store_annotations(w, entity)
             self.version_number = entity["versions"]
             return self
         if (self.parent_id, self.name) in w.entities and not self.create_or_update:
@@ -158,6 +180,7 @@ class FakeFile:
             "versions": 1,
         }
         w.entities[(self.parent_id, self.name)] = entity
+        self._store_annotations(w, entity)
         self.id, self.version_number = entity["id"], 1
         return self
 
@@ -181,15 +204,23 @@ def syn(monkeypatch):
 
 
 MD5 = hashlib.md5(b"hello").hexdigest()
+ANNOTATIONS = {"modality": "clinical_tabular", "recordCount": 3, "sourceId": "src-01"}
+# The annotations the run owns: the run context's annotationKeys and sync._ATTRIBUTION
+OWNED = {"modality", "recordCount", "sourceId", "submittedBy"}
 
 
-def _index(syn, key="batch1/sub/data.csv", size=5, md5=MD5):
+def _index(
+    syn, key="batch1/sub/data.csv", size=5, md5=MD5, content_type="text/csv", annotations=None
+):
     return indexer.index_file(
         syn,
         bucket="provider-a",
         key=key,
         size=size,
         md5=md5,
+        content_type=content_type,
+        annotations=ANNOTATIONS if annotations is None else annotations,
+        owned=OWNED,
         project_id="syn1",
         storage_location_id=42,
     )
@@ -216,6 +247,9 @@ def test_takes_no_s3_client():
         "key",
         "size",
         "md5",
+        "content_type",
+        "annotations",
+        "owned",
         "project_id",
         "storage_location_id",
     ]
@@ -240,6 +274,11 @@ def test_creates_folders_and_file(syn):
         "storageLocationId": 42,
         "id": "1",
     }
+    assert file["annotations"] == {
+        "modality": ["clinical_tabular"],
+        "recordCount": [3],
+        "sourceId": ["src-01"],
+    }
 
 
 def test_unchanged_file_gets_no_write(syn):
@@ -251,9 +290,11 @@ def test_unchanged_file_gets_no_write(syn):
 
 
 @pytest.mark.parametrize(
-    "change", [{"md5": hashlib.md5(b"v2").hexdigest()}, {"size": 6}], ids=["md5", "size"]
+    "change",
+    [{"md5": hashlib.md5(b"v2").hexdigest()}, {"size": 6}, {"content_type": "text/plain"}],
+    ids=["md5", "size", "content_type"],
 )
-def test_new_md5_or_size_adds_a_version(syn, change):
+def test_new_md5_size_or_content_type_adds_a_version(syn, change):
     first = _index(syn)
     entity_id = first["entityId"].split(".")[0]
 
@@ -263,10 +304,44 @@ def test_new_md5_or_size_adds_a_version(syn, change):
     entity = syn.by_id(entity_id)
     assert entity["versions"] == 2
     handle = syn.handles[entity["handle_id"]]
-    assert (handle["contentMd5"], handle["contentSize"]) == (
+    assert (handle["contentMd5"], handle["contentSize"], handle["contentType"]) == (
         change.get("md5", MD5),
         change.get("size", 5),
+        change.get("content_type", "text/csv"),
     )
+
+
+def test_new_annotations_are_stored_without_a_new_version(syn):
+    first = _index(syn)
+    entity_id = first["entityId"].split(".")[0]
+
+    second = _index(syn, annotations={**ANNOTATIONS, "recordCount": 4})
+
+    assert second == {**first, "message": "annotations updated"}
+    entity = syn.by_id(entity_id)
+    assert entity["versions"] == 1
+    assert len(syn.handles) == 1
+    assert entity["annotations"]["recordCount"] == [4]
+
+
+def test_only_the_pipelines_annotations_are_compared_and_replaced(syn):
+    extended = {**ANNOTATIONS, "ext.ta2_fdna.cohort": "a"}
+    first = _index(syn, annotations=extended)
+    entity = syn.by_id(first["entityId"].split(".")[0])
+    entity["annotations"]["assay"] = ["rnaSeq"]  # a curator's
+
+    assert _index(syn, annotations=extended)["message"] == "unchanged"
+
+    # One the sidecar no longer gives is removed, an extension's whatever its name; the
+    # curator's is kept
+    without_count = {k: v for k, v in ANNOTATIONS.items() if k != "recordCount"}
+    assert _index(syn, annotations=without_count)["message"] == "annotations updated"
+    assert entity["annotations"] == {
+        "assay": ["rnaSeq"],
+        "modality": ["clinical_tabular"],
+        "sourceId": ["src-01"],
+    }
+    assert entity["versions"] == 1
 
 
 def test_concurrent_create_of_the_same_file_conflicts(syn):
@@ -290,15 +365,29 @@ def test_concurrent_create_of_the_same_file_conflicts(syn):
         _index(syn, key="b/data.csv")
 
 
+def test_a_non_file_at_the_files_path_fails_it_without_a_write(syn):
+    # A folder of the file's name: storing a File over it would be Synapse's 500, retried
+    _index(syn, key="b/other.csv")
+    folder_b = syn.entities[("syn1", "b")]["id"]
+    syn.entities[(folder_b, "data.csv")] = {"id": syn.new_id(), "type": "folder"}
+    stores = syn.file_stores
+
+    with pytest.raises(ValueError, match="is not a file"):
+        _index(syn, key="b/data.csv")
+    assert syn.file_stores == stores
+
+
 def test_empty_path_segments_are_skipped(syn):
     _index(syn, key="batch1//data.csv")
     assert ("syn1", "") not in syn.entities
     assert syn.entities[(syn.entities[("syn1", "batch1")]["id"], "data.csv")]
 
 
-def test_unknown_extension_has_no_content_type(syn):
-    _index(syn, key="b/data.zzz-unknown")
-    assert next(iter(syn.handles.values()))["contentType"] is None
+def test_no_content_type_is_none_not_a_guess(syn):
+    _index(syn, key="b/data.csv", content_type=None)
+    assert next(iter(syn.handles.values()))["contentType"] == "NOT_SET"
+    # Synapse's NOT_SET is no content type, so a re-run changes nothing
+    assert _index(syn, key="b/data.csv", content_type=None)["message"] == "unchanged"
 
 
 def test_folder_key_rejected(syn):

@@ -7,7 +7,7 @@ The config files of rapid-infra (AwsConfig, SynapseTemplate) and the objects its
 The same, as one draft-07 document: [rapid-config.schema.json](rapid-config.schema.json); as OpenAPI 3.1 components: [openapi.json](openapi.json); as a page: [index.html](index.html).
 
 - Configuration: [AwsConfig](#awsconfig), [Sync](#sync), [Bucket](#bucket), [Principals](#principals), [SynapseTemplate](#synapsetemplate), [Project](#project), [Acl](#acl)
-- Pipeline objects: [FileStatus](#filestatus), [Outcome](#outcome), [ReportRow](#reportrow), [RunContext](#runcontext)
+- Pipeline objects: [FileAnnotations](#fileannotations), [FileStatus](#filestatus), [Outcome](#outcome), [ReportRow](#reportrow), [RunContext](#runcontext)
 
 ## Adding a provider
 
@@ -145,6 +145,31 @@ edit_delete:
   team_ids: [3453016]
 ```
 
+## FileAnnotations
+
+**File annotations.** The Synapse annotations the pipeline sets on each file it registers, the same as the file's row's `annotations` in the receipt. Besides these, each field of the file's class in the pinned sidecar schema that holds a string, number, boolean or list of strings is an annotation of the same name, but its file handle's fields, `description` and `subjectIds`. Each `additionalProperty` extension `ext:<namespace>:<key>` is the annotation `ext.<namespace>.<key>`, a list when the file gives it more than once. A key with no value is left out. Only the pipeline's keys are compared and replaced (the run context's `annotationKeys`, the run's own below, and every key that starts with `ext.`): an annotation a curator adds to a file is kept. A file's Synapse file handle also gets `contentType`, the file's `encodingFormat`.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `modality` | string |  | **Modality.** The file's class's modality, from `rddc_classes.json` (not a sidecar field). |
+| `resourceType` | string |  | **Resource type.** The sidecar's `resourceType`, for a `FhirNdjsonFile` or `FhirResourceFile`. |
+| `recordCount` | integer |  | **Record count.** The sidecar's `recordCount`, when given. |
+| `rddcFileId` | string |  | **RDDC file.** The file's `@id` in the sidecar. |
+| `rddcClass` | string |  | **RDDC class.** The file's `additionalType`, without `rddc:`. |
+| `fileSetId` | string or array |  | **File set.** The `@id` of each file set whose `hasPart` lists the file (globs do not count); a list when several. |
+| `conformsTo` | string or array |  | **Conforms to.** Those file sets' `conformsTo`; a list when several. |
+| `directIdentifiersRemoved` | boolean |  | **Direct identifiers removed.** Sensitivity: what the class fixes, else the file's, else the batch's, else the class default, else `false`. |
+| `synthetic` | boolean |  | **Synthetic.** Sensitivity: what the class fixes, else the file's, else the batch's, else the class default, else `false`. |
+| `containsDates` | boolean |  | **Contains dates.** Sensitivity: what the class fixes, else the file's, else the batch's, else the class default, else `true`. |
+| `containsSubStateGeography` | boolean |  | **Contains sub-state geography.** Sensitivity: what the class fixes, else the file's, else the batch's, else the class default, else `true`. |
+| `containsFreeText` | boolean |  | **Contains free text.** Sensitivity: what the class fixes, else the file's, else the batch's, else the class default, else `true`. |
+| `containsBiometricIdentifiers` | boolean |  | **Contains biometric identifiers.** Sensitivity: what the class fixes, else the file's, else the batch's, else the class default, else `true`. |
+| `sourceId` | string |  | **Source.** The batch's `sourceId`. |
+| `batchId` | string |  | **Batch.** The batch's `batchId`. |
+| `contributorId` | string |  | **Contributor.** The batch's `contributorId`. |
+| `sidecarId` | string |  | **Sidecar.** The sidecar's `@id`. |
+| `sidecarVersion` | string |  | **Sidecar version.** The sidecar's RDDC version, `0.1.0`. |
+
 ## FileStatus
 
 **File status.** A report row's `status`: what its file is after the run.
@@ -152,7 +177,7 @@ edit_delete:
 | Value | Description |
 |---|---|
 | `null` | **Qualifies.** In the receipt only: the file has no finding, so it is listed for registering. |
-| `REGISTERED` | **Registered.** The file is in Synapse: `message` is `created`, `new version` or `unchanged`. |
+| `REGISTERED` | **Registered.** The file is in Synapse: `message` is `created`, `new version`, `annotations updated` or `unchanged`. |
 | `MISSING` | **Missing.** The file is in the sidecar, not in S3. Not registered. |
 | `SIZE_MISMATCH` | **Size mismatch.** The file has an S3 size other than its `contentSize`, or a `contentSize` that is not `<n> B`. Not registered. |
 | `CHECKSUM_MISSING` | **Checksum missing.** The file has no `md5`, or one that is not 32 lowercase hex digits. Not registered. |
@@ -171,7 +196,7 @@ edit_delete:
 
 ## ReportRow
 
-**Report row.** One row of a run's report, in its receipt's `rows`: one per file in the sidecar or in S3, plus the sidecar's own row when the batch is rejected. Its columns are in this order. Open: a row may have more keys.
+**Report row.** One row of a run's report, in its receipt's `rows`: one per file in the sidecar or in S3, plus the sidecar's own row when the batch is rejected. Its columns are in this order, then its file's `annotations` (FileAnnotations). Open: a row may have more keys.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
@@ -204,11 +229,14 @@ edit_delete:
 | `sourceId` (required) | string |  | **Source.** The bucket's `source_id`. |
 | `contributorId` (required) | string |  | **Contributor.** The bucket's `contributor_id`. |
 | `batchId` (required) | string |  | **Batch.** The name of the batch's report and tasks: the sidecar's `batchId` if its `url` is its own folder, else a name made from the folder (`_root` for the bucket's root). |
+| `sidecarId` (required) | string or null |  | **Sidecar.** The sidecar's `@id`, which every file the run indexes is annotated with; null for a rejected batch. |
+| `sidecarVersion` (required) | string or null |  | **Sidecar version.** The sidecar's RDDC version, which every file the run indexes is annotated with; null for a rejected batch. |
 | `projectName` (required) | string |  | **Project.** The name of the bucket's Synapse project. |
 | `runAsPrincipalId` (required) | string |  | **Service account.** The bucket's `service_account_id`, which every Synapse call is made as. |
 | `patSecretArn` (required) | string |  | **PAT secret.** The ARN of the pipeline's secret holding the service account's Synapse PAT. |
 | `filesAssigneeId` (required) | string or null |  | **Files assignee.** The principal the batch's files task is assigned to; null: unassigned. |
 | `notify` (required) | map of array of string |  | **Notify.** The principals messaged after the run, by list. |
+| `annotationKeys` (required) | array of string |  | **Annotation keys.** The file annotations (FileAnnotations) the run owns, sorted: every one that `receipt.file_metadata` can set from a file's sidecar entry and class. Sync compares and replaces only these, those under `ext.` and the run's own attribution annotations. |
 | `receiptKey` (required) | string |  | **Receipt.** The run's receipt in the results bucket: `runs/<runId>/receipt.json`, with the run context, the issues and the report rows. |
 | `itemsKey` (required) | string |  | **Items.** The files to register, in the results bucket: `runs/<runId>/items.json`; empty when the batch is rejected. |
 | `mapResultsPrefix` (required) | string |  | **Map results.** Where the Distributed Map writes its results, for Finalize: `runs/<runId>/map` in the results bucket. |

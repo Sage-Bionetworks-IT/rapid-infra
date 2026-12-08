@@ -6,6 +6,7 @@ import yaml
 from jsonschema import Draft7Validator
 
 import receipt
+import sync
 from src.config_schema import bundle
 from src.synapse_template import PERMISSIONS, find_refs, load_template
 from src.utils import load_context_config
@@ -75,3 +76,11 @@ def test_the_acl_levels_are_the_permissions():
 
 def test_the_report_rows_columns_are_the_receipts():
     assert list(DEFINITIONS["ReportRow"]["properties"]) == receipt._COLUMNS
+
+
+def test_the_file_annotations_are_the_runs():
+    # Each one the run owns, but a class field's, is documented
+    documented = set(DEFINITIONS["FileAnnotations"]["properties"])
+    fields = {name for found in receipt._FIELDS.values() for name in found}
+    owned = {*receipt.ANNOTATION_KEYS, *sync._ATTRIBUTION}
+    assert owned - fields <= documented <= owned

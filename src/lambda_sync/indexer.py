@@ -6,12 +6,13 @@ s3_synapse_sync/lambda_function.py at d309a37), Copyright 2020 Institute for Sys
 licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0).
 
 Changes from upstream:
-- One entry point, index_file(), that takes a bucket/key with its MD5 and size instead of an S3
-  notification event, and reports whether it created the file, added a version or left it
-  unchanged
+- One entry point, index_file(), that takes a bucket/key with its MD5, size, content type and
+  annotations instead of an S3 notification event, and reports whether it created the file,
+  added a version, updated its annotations or left it unchanged
 - No object is read: the MD5 is the sidecar's and the size is Prepare's listing's (upstream
-  read the ETag, or the whole object). A file whose live Synapse file handle has another MD5 or
-  size gets a new version (upstream compared the MD5 only)
+  read the ETag, or the whole object). A file whose live Synapse file handle has another MD5,
+  size or content type gets a new version (upstream compared the MD5 only); one whose
+  annotations differ gets them, without a new version
 - The project and its storage location are resolved once per sync, and the location must be an
   external S3 location on this bucket (upstream took the project's first upload location,
   whatever it pointed at). Both are looked up, never created: tools/setup_synapse_projects.py
@@ -30,7 +31,6 @@ Creating the S3 file handle is still a REST call: no model creates external file
 """
 
 import json
-import mimetypes
 import posixpath
 
 from synapseclient import Synapse
@@ -38,6 +38,10 @@ from synapseclient.core.async_utils import wrap_async_to_sync
 from synapseclient.core.exceptions import SynapseHTTPError
 from synapseclient.models import File, Folder, Project, StorageLocation, StorageLocationType
 from synapseclient.operations import find_entity_id
+
+# A sidecar extension's annotation starts with this (receipt.EXTENSION_PREFIX), and the pipeline
+# owns every one, whatever its name
+EXTENSION_PREFIX = "ext."
 
 
 class IndexingError(Exception):
@@ -98,17 +102,24 @@ def index_file(
     key: str,
     size: int,
     md5: str,
+    content_type: str | None,
+    annotations: dict,
+    owned: set,
     project_id: str,
     storage_location_id: int,
 ) -> dict:
     """
     Make s3://bucket/key the file {dirname(key)}/{basename(key)} under the project, creating
-    folders as needed, with the given MD5 and size: S3 is never called. Compared with the file in
-    live Synapse: none is created; one whose file handle has another MD5 or size gets a
-    new version; any other is left unchanged, with no write.
+    folders as needed, with the given MD5, size, content type and annotations: S3 is never
+    called. Compared with the file in live Synapse: none is created; one whose file
+    handle has another MD5, size or content type gets a new file handle, a new version; one
+    whose annotations differ gets them, with no new version; any other is left unchanged, with
+    no write. Only the owned keys, and those that start with EXTENSION_PREFIX, are compared and
+    replaced: one of them that is not in annotations is removed. Any other annotation on the
+    file is someone else's, and is kept.
 
-    Returns {"message": "created" | "new version" | "unchanged", "fileHandleId", "entityId"},
-    entityId versioned ("syn123.4").
+    Returns {"message": "created" | "new version" | "annotations updated" | "unchanged",
+    "fileHandleId", "entityId"}, entityId versioned ("syn123.4").
     """
     filename = posixpath.basename(key)
     if not filename:
@@ -116,48 +127,68 @@ def index_file(
 
     parent_id = ensure_folders(syn, project_id, posixpath.dirname(key))
 
-    existing = None
-    existing_id = find_entity_id(filename, parent_id, synapse_client=syn)
-    if existing_id is not None:
-        existing = File(id=existing_id, download_file=False).get(synapse_client=syn)
-        handle = existing.file_handle
-        if handle and handle.content_md5 == md5 and handle.content_size == size:
-            return _indexed("unchanged", existing)
-
-    file_handle = wrap_async_to_sync(
-        syn.rest_post_async(
-            "/externalFileHandle/s3",
-            body=json.dumps(
-                {
-                    "concreteType": "org.sagebionetworks.repo.model.file.S3FileHandle",
-                    "fileName": filename,
-                    "contentSize": size,
-                    "contentType": mimetypes.guess_type(filename, strict=False)[0],
-                    "contentMd5": md5,
-                    "bucketName": bucket,
-                    "key": key,
-                    "storageLocationId": storage_location_id,
-                }
-            ),
-            endpoint=syn.fileHandleEndpoint,
+    def new_file_handle() -> str:
+        handle = wrap_async_to_sync(
+            syn.rest_post_async(
+                "/externalFileHandle/s3",
+                body=json.dumps(
+                    {
+                        "concreteType": "org.sagebionetworks.repo.model.file.S3FileHandle",
+                        "fileName": filename,
+                        "contentSize": size,
+                        "contentType": content_type,
+                        "contentMd5": md5,
+                        "bucketName": bucket,
+                        "key": key,
+                        "storageLocationId": storage_location_id,
+                    }
+                ),
+                endpoint=syn.fileHandleEndpoint,
+            )
         )
-    )
+        return handle["id"]
 
-    if existing is not None:
-        # Point the existing entity at the new handle: a new version of the same file
-        existing.data_file_handle_id = file_handle["id"]
-        return _indexed("new version", existing.store(synapse_client=syn))
+    existing_id = find_entity_id(filename, parent_id, synapse_client=syn)
+    if existing_id is None:
+        # With a data file handle the model stores metadata only and uploads nothing. A conflict
+        # (409) fails the file, and the next run finds it.
+        entity = File(
+            parent_id=parent_id,
+            name=filename,
+            data_file_handle_id=new_file_handle(),
+            synapse_store=False,
+            create_or_update=False,
+            annotations=annotations,
+        ).store(synapse_client=syn)
+        return _indexed("created", entity)
 
-    # With a data file handle the model stores metadata only and uploads nothing. A conflict
-    # (409) fails the file, and the next run finds it.
-    entity = File(
-        parent_id=parent_id,
-        name=filename,
-        data_file_handle_id=file_handle["id"],
-        synapse_store=False,
-        create_or_update=False,
-    ).store(synapse_client=syn)
-    return _indexed("created", entity)
+    entity = File(id=existing_id, download_file=False).get(synapse_client=syn)
+    if entity.data_file_handle_id is None:
+        # Another entity type of the file's name, e.g. a folder: storing a File over it is a 500
+        # that synapseclient retries until the Lambda times out
+        raise ValueError(f"Synapse's {existing_id} at '{key}' is not a file")
+    handle = entity.file_handle
+    same_data = handle is not None and (
+        handle.content_md5,
+        handle.content_size,
+        # Synapse stores a file handle created without a content type as "NOT_SET"
+        None if handle.content_type == "NOT_SET" else handle.content_type,
+    ) == (md5, size, content_type)
+    current = entity.annotations or {}
+    ours = {k for k in current if k in owned or k.startswith(EXTENSION_PREFIX)}
+    # Synapse returns every annotation as a list
+    wanted = {k: v if isinstance(v, list) else [v] for k, v in annotations.items()}
+    if same_data and {k: current[k] for k in ours} == wanted:
+        return _indexed("unchanged", entity)
+
+    entity.annotations = {k: v for k, v in current.items() if k not in ours} | annotations
+    if same_data:
+        # Only the annotations are stored (no entity update), and never as a new version
+        entity.force_version = False
+        return _indexed("annotations updated", entity.store(synapse_client=syn))
+    # Point the existing entity at the new handle: a new version of the same file
+    entity.data_file_handle_id = new_file_handle()
+    return _indexed("new version", entity.store(synapse_client=syn))
 
 
 def _indexed(message: str, entity: File) -> dict:
