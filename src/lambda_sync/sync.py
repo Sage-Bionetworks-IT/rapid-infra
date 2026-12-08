@@ -9,15 +9,20 @@ resolve_storage  once per execution, before the Map:
     sets them up after every deploy; missing, it raises IndexingError (not retried).
 
 handler          one batch of the Distributed Map (SYNC.files_per_batch files of items.json):
-    Input:  {"Items": [{"relativePath", "key", "size", "md5", ...}],
-             "BatchInput": {"bucket", "prefix", "batchId", "projectId",
-                            "dataStorageLocationId", "patSecretArn"}}
+    Input:  {"Items": [{"relativePath", "key", "size", "md5", "contentType"?, "annotations",
+                        ...}],
+             "BatchInput": {"bucket", "prefix", "projectId", "dataStorageLocationId",
+                            "patSecretArn", "sourceId", "batchId", "contributorId",
+                            "sidecarId", "sidecarVersion", "annotationKeys"}}
     Output: {"results": [{"relativePath", "status": "REGISTERED" | "ERROR", "message",
                           "fileHandleId", "entityId"}]}, in the order of Items
-    Each file is indexed on its own (indexer.index_file), with the MD5 and size in its item: no
-    S3 object is read. A file's error is its ERROR result, and the other files go on. A failed
-    login, or a Lambda timeout, fails the batch: Step Functions retries it (indexing is
-    idempotent), then counts it against the map's tolerated failure percentage.
+    Each file is indexed on its own (indexer.index_file), with the MD5, size, content type and
+    annotations in its item, and the batch's attribution annotations: no S3 object is
+    read. Only the annotations the run owns are compared and replaced: annotationKeys, the
+    attribution annotations and the extensions' (indexer.py). A file's error is its ERROR
+    result, and the other files go on. A failed login, or a Lambda timeout, fails the batch:
+    Step Functions retries it (indexing is idempotent), then counts it against the map's
+    tolerated failure percentage.
 
 Both log in as the bucket's service account, with the PAT in the secret patSecretArn.
 """
@@ -35,6 +40,9 @@ logger = logging.getLogger()
 logger.setLevel(logging.INFO)
 
 secrets = boto3.client("secretsmanager")
+
+# The run's own annotations on every file it indexes; one with no value is left out
+_ATTRIBUTION = ("sourceId", "batchId", "contributorId", "sidecarId", "sidecarVersion")
 
 # A Synapse call that keeps failing (5xx, 429, connection errors) is retried for about a minute,
 # not synapseclient's 20-30 minutes, so it fails that file rather than its batch's whole Lambda.
@@ -84,6 +92,12 @@ def _sync(batch: dict, item: dict) -> dict:
                 key=item["key"],
                 size=item["size"],
                 md5=item["md5"],
+                content_type=item.get("contentType"),
+                annotations={
+                    **item["annotations"],
+                    **{k: batch[k] for k in _ATTRIBUTION if batch.get(k)},
+                },
+                owned={*batch["annotationKeys"], *_ATTRIBUTION},
                 project_id=batch["projectId"],
                 storage_location_id=batch["dataStorageLocationId"],
             ),

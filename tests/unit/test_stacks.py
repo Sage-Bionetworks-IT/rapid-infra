@@ -407,6 +407,11 @@ def test_state_machine_maps_over_the_items_in_batches(pipeline_template):
             "projectId.$": "$.storage.projectId",
             "dataStorageLocationId.$": "$.storage.dataStorageLocationId",
             "patSecretArn.$": "$.patSecretArn",
+            "sourceId.$": "$.sourceId",
+            "contributorId.$": "$.contributorId",
+            "sidecarId.$": "$.sidecarId",
+            "sidecarVersion.$": "$.sidecarVersion",
+            "annotationKeys.$": "$.annotationKeys",
         },
     }
     assert sync_files["MaxConcurrency"] == 7
