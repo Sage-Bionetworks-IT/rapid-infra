@@ -299,6 +299,7 @@ failure:
 | `prefix` (required) | string |  | **Batch folder.** The sidecar's folder, which is the batch, ending in `/`; empty for a sidecar at the bucket's root, which is rejected. |
 | `sidecarKey` (required) | string |  | **Sidecar key.** The sidecar's S3 key. |
 | `sidecarVersionId` (required) | string |  | **Sidecar version.** The sidecar's S3 version ID. |
+| `sidecarRequestId` (required) | string |  | **Sidecar upload request.** The S3 request ID of the sidecar's upload, which its CloudTrail record has too: WaitForSubmitter finds the uploader by it. |
 | `sourceId` (required) | string |  | **Source.** The bucket's `source_id`. |
 | `contributorId` (required) | string |  | **Contributor.** The bucket's `contributor_id`. |
 | `batchId` (required) | string |  | **Batch.** The name of the batch's report and tasks: the sidecar's `batchId`, or, for a rejected sidecar, a name made from its folder (`_root` for the bucket's root). |

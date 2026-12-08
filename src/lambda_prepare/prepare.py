@@ -3,13 +3,14 @@ First step of a sync execution: check a sidecar and its folder, and turn the sid
 "Object Created" event into the run context, the only input that later states read.
 
 Input (the state machine's payload):
-    {"detail": <the EventBridge event's detail: {"bucket": {"name"}, "object": {"key"}, ...}>,
+    {"detail": <the EventBridge event's detail: {"bucket": {"name"}, "object": {"key"},
+                "request-id", ...}>,
      "runId", "executionArn",
      "sources": {<bucket>: {"project_name", "source_id", "contributor_id",
                             "service_account_id", "pat_secret_arn", "files_assignee_id"?,
                             "notify": {"contributors", "failure", "success"}}}}
 Output, the run context:
-    {"runId", "executionArn", "bucket", "prefix", "sidecarKey",
+    {"runId", "executionArn", "bucket", "prefix", "sidecarKey", "sidecarRequestId",
      "sidecarVersionId", "sourceId", "contributorId", "batchId", "sidecarId",
      "sidecarVersion", "projectName", "runAsPrincipalId", "patSecretArn", "filesAssigneeId",
      "notify", "annotationKeys", "receiptKey", "itemsKey", "mapResultsPrefix", "itemCount",
@@ -77,12 +78,7 @@ class InvalidSidecarError(Exception):
 
 
 def handler(event, _context):
-    bucket, key = event["detail"]["bucket"]["name"], event["detail"]["object"]["key"]
-    source = event["sources"].get(bucket)
-    if source is None:
-        raise InvalidSidecarError(f"Bucket '{bucket}' has no Synapse project configured")
-    if not key.endswith(SIDECAR_SUFFIX):
-        raise InvalidSidecarError(f"'{key}' is not a *{SIDECAR_SUFFIX}")
+    bucket, key, source = _source(event)
 
     key, sidecar = _open(bucket, key)
     prefix = key[: key.rfind("/") + 1]
@@ -94,6 +90,8 @@ def handler(event, _context):
         "prefix": prefix,
         "sidecarKey": key,
         "sidecarVersionId": sidecar.get("VersionId"),
+        # The upload's S3 request ID, which its CloudTrail record has too (submitter.py)
+        "sidecarRequestId": event["detail"]["request-id"],
         "sourceId": source["source_id"],
         "contributorId": source["contributor_id"],
         "batchId": None,
@@ -140,7 +138,8 @@ def handler(event, _context):
             for path in listing
             if path.endswith(SIDECAR_SUFFIX)
         ]
-        issues += [CHANGED] if _changed_since_received(bucket, key, body) else []
+        if _changed_since_received(bucket, key, body):
+            issues.append(CHANGED)
         if doc is not None:
             files = receipt.declared_files(doc)
 
@@ -198,6 +197,17 @@ def handler(event, _context):
         )
     )
     return context
+
+
+def _source(event):
+    """The event's bucket and sidecar key, and the bucket's source config."""
+    bucket, key = event["detail"]["bucket"]["name"], event["detail"]["object"]["key"]
+    source = event["sources"].get(bucket)
+    if source is None:
+        raise InvalidSidecarError(f"Bucket '{bucket}' has no Synapse project configured")
+    if not key.endswith(SIDECAR_SUFFIX):
+        raise InvalidSidecarError(f"'{key}' is not a *{SIDECAR_SUFFIX}")
+    return bucket, key, source
 
 
 def lock_key(bucket: str, prefix: str) -> str:
@@ -316,7 +326,8 @@ def _list_folder(bucket: str, prefix: str, sidecar_key: str) -> dict:
                 continue
             objects[key[len(prefix) :]] = {
                 "size": version["Size"],
-                "versionId": version["VersionId"],
+                # S3 lists an object put before its bucket was versioned as version "null"
+                "versionId": None if version["VersionId"] == "null" else version["VersionId"],
             }
     return objects
 

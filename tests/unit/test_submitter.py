@@ -8,7 +8,7 @@ from botocore.exceptions import ClientError
 import submitter
 
 SIDECAR = "src-01/b-01/_sidecar.json"
-RECORD = f"submitters/provider-a/{SIDECAR}/v7.json"
+RECORD = f"submitters/provider-a/{SIDECAR}/req-7.json"
 SESSION = "sts-7000001-syn7000002"
 STS_ARN = f"arn:aws:sts::325565585839:assumed-role/SynapseTempCredentialsRole/{SESSION}"
 
@@ -64,18 +64,18 @@ def clock(monkeypatch):
     return fake
 
 
-def _event(identity, version="v7"):
+def _event(identity):
     """The EventBridge event of a sidecar PutObject's CloudTrail data event."""
     return {
         "source": "aws.s3",
         "detail-type": "AWS API Call via CloudTrail",
         "detail": {
+            "requestID": "req-7",
             "eventTime": "2026-12-08T00:00:00Z",
             "eventSource": "s3.amazonaws.com",
             "eventName": "PutObject",
             "userIdentity": identity,
             "requestParameters": {"bucketName": "provider-a", "key": SIDECAR},
-            "responseElements": {"x-amz-version-id": version},
         },
     }
 
@@ -175,13 +175,14 @@ def test_the_recorder_takes_the_user_from_the_sts_session_name(s3, identity, sub
     }
 
 
-def _run(version="v7"):
+def _run():
     """Part of the run context."""
-    return {"bucket": "provider-a", "sidecarKey": SIDECAR, "sidecarVersionId": version}
+    return {"bucket": "provider-a", "sidecarKey": SIDECAR, "sidecarRequestId": "req-7"}
 
 
-def test_the_waiter_returns_this_sidecar_versions_uploader(s3, clock):
-    s3.objects[f"submitters/provider-a/{SIDECAR}/v6.json"] = b'{"submittedBy": "1111111"}'
+def test_the_waiter_returns_the_uploader_of_the_upload_that_started_the_run(s3, clock):
+    # An earlier upload of the same key
+    s3.objects[f"submitters/provider-a/{SIDECAR}/req-6.json"] = b'{"submittedBy": "1111111"}'
     s3.objects[RECORD] = b'{"submittedBy": "7000001"}'
     assert submitter.wait(_run(), None) == {"submittedBy": "7000001", "recorded": True}
     assert clock.sleeps == []

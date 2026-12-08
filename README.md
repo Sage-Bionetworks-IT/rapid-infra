@@ -521,17 +521,18 @@ bills $0.10 per 100,000 data events, one per sidecar upload. The trail's logs, w
 validation, are in a private, retained bucket with S3-managed encryption (SSE-S3; the
 `SidecarTrailBucketName` output) and expire after `SYNC.trail_retention_days` (365).
 
-For each such event, a recorder Lambda writes
-`submitters/<bucket>/<key>/<version>.json` in the results bucket: the Synapse user ID in the
-Synapse STS session's name (`sts-<user ID>-<entity ID>`), or none for a write with other
-credentials. Before the Map, `WaitForSubmitter` waits up to `SYNC.submitter_wait_seconds` (300;
-at most 840) for the record of the sidecar version the run read; CloudTrail usually delivers
-within 5 minutes. A file keeps the first `submittedBy` it gets: a run gives it the run's uploader
-only if it has none. Without a user the run goes on: the files it registers get no
-`submittedBy` from it, and the sidecar's row is `METADATA_MISSING` with `submittedBy` in its
-`missingMetadata`. Its message gives the cause: a record that names no user means the sidecar
-was "not uploaded with Synapse STS credentials"; no record by then means "CloudTrail's record of
-the upload did not arrive in time".
+For each sidecar write event, a recorder Lambda writes
+`submitters/<bucket>/<key>/<request ID>.json` in the results bucket. The record holds the
+Synapse user ID from the Synapse STS session's name (`sts-<user ID>-<entity ID>`), or no user
+for a write with other credentials. Before the Map, `WaitForSubmitter` waits up to
+`SYNC.submitter_wait_seconds` (300; at most 840) for the record of the upload that started the
+run (the same S3 request ID); CloudTrail usually delivers within 5 minutes. A file keeps the
+first `submittedBy` it gets: a run gives it the run's uploader only if it has none, so whoever
+sends the same sidecar again, e.g. to resume the batch, does not replace the batch's uploader.
+When no user is known, the run goes on, and the files it registers get no `submittedBy` from it.
+The sidecar's row is `METADATA_MISSING`, with `submittedBy` in its `missingMetadata`. The row's message gives the cause: a record that names no user means
+the sidecar was "not uploaded with Synapse STS credentials"; no record by then means
+"CloudTrail's record of the upload did not arrive in time".
 
 ### One sync per batch
 
@@ -581,6 +582,20 @@ python tools/make_fixtures.py --bucket <bucket> --source-id <source_id> \
 `tools/make_fixtures.py` writes synthetic batches: valid ones, changed ones, and one for each
 rejection and each file finding. It also writes `./fixtures/EXPECTED.md`, which says how to
 upload each batch and what its report should show. `--files N` adds a batch of N files.
+
+## Limits
+
+| Limit | Value | |
+|---|---|---|
+| File size | 5 TB | S3's object limit. No file is read, so a file's size does not slow its indexing |
+| Run time | `SYNC.run_timeout_hours` (24) | the state machine's timeout. Uploading the same sidecar again starts a run that finishes the batch |
+| Notification recipients | 50 distinct team or user IDs per project | Synapse's limit per message, a team counting as one; config validation enforces it |
+| Messages | 10 a minute from one sender | Synapse's limit; a throttled message is retried for up to 2 minutes |
+| `submittedBy` wait | `SYNC.submitter_wait_seconds` (300, at most 840) | how long a run waits for CloudTrail's record of who uploaded the sidecar |
+
+Each limit is AWS's, Synapse's or a config value. A batch that outgrows Prepare's or Finalize's
+memory, or the run's time, fails or times out; raise those in config
+([Configuration](#configuration)).
 
 ## Indexing code
 
