@@ -5,12 +5,17 @@ import pytest
 from botocore.exceptions import ClientError
 
 import finalize
+import receipt
+from src.config_schema import check
 
 ARN = "arn:aws:states:us-east-1:111111111111:execution:sync:run-1"
 OTHER = "arn:aws:states:us-east-1:111111111111:execution:sync:run-2"
 LOCK = "locks/provider-a/src-01/fx-01/lock.json"
 RECEIPT = "runs/run-1/receipt.json"
 MAP = "runs/run-1/map"
+OUTCOME = "runs/run-1/outcome.json"
+# What report.publish returns
+IDS = {"recordSetId": "syn20", "recordSetVersion": 3}
 
 
 class FakeS3:
@@ -24,6 +29,10 @@ class FakeS3:
         if Key not in self.objects:
             raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
         return {"Body": io.BytesIO(self.objects[Key])}
+
+    def put_object(self, Bucket, Key, Body, ContentType):
+        assert (Bucket, ContentType) == ("results", "application/json")
+        self.objects[Key] = Body
 
     def delete_object(self, Bucket, Key):
         assert Bucket == "results"
@@ -44,6 +53,9 @@ def _state(**changes):
         "prefix": "src-01/fx-01/",
         "receiptKey": RECEIPT,
         "mapResultsPrefix": MAP,
+        "sourceId": "src-01",
+        "batchId": "fx-01",
+        "patSecretArn": "arn:secret:1234567",
         "rejected": False,
         **changes,
     }
@@ -54,6 +66,42 @@ def s3(monkeypatch):
     fake = FakeS3({LOCK: json.dumps({"executionArn": ARN}).encode()})
     monkeypatch.setattr(finalize, "s3", fake)
     return fake
+
+
+@pytest.fixture(autouse=True)
+def published(monkeypatch):
+    """
+    report.py's Synapse calls, faked (test_report.py tests them): what each was called with.
+    orphaned: the ORPHANED rows to find; error: what publish() raises.
+    """
+    calls = {"logins": [], "folders": [], "published": [], "orphaned": [], "error": None}
+    finalize._clients.clear()
+
+    def fake_synapse(secret_arn):
+        calls["logins"].append(secret_arn)
+        finalize._clients[secret_arn] = "syn"
+        return "syn"
+
+    def fake_batch_folder(syn, project_id, prefix):
+        calls["folders"].append((project_id, prefix))
+        return "syn7"
+
+    def fake_orphaned_rows(syn, run, folder_id, rows):
+        assert folder_id == "syn7"
+        return calls["orphaned"]
+
+    def fake_publish(syn, run, rows):
+        if calls["error"]:
+            raise calls["error"]
+        calls["published"].append((syn, run, [dict(row) for row in rows]))
+        return IDS
+
+    monkeypatch.setattr(finalize, "_synapse", fake_synapse)
+    monkeypatch.setattr(finalize.report, "batch_folder", fake_batch_folder)
+    monkeypatch.setattr(finalize.report, "orphaned_rows", fake_orphaned_rows)
+    monkeypatch.setattr(finalize.report, "publish", fake_publish)
+    yield calls
+    finalize._clients.clear()
 
 
 def _receipt(s3, *statuses):
@@ -246,10 +294,18 @@ def _receipt_with_sidecar(s3, *rows):
     s3.objects[RECEIPT] = json.dumps({"rows": list(rows), "sidecarRow": SIDECAR_ROW}).encode()
 
 
-def test_no_submitter_puts_the_sidecars_row_first_with_a_warning(s3):
+@pytest.mark.parametrize(
+    "recorded, cause",
+    [
+        (True, "the sidecar was not uploaded with Synapse STS credentials"),
+        (False, "CloudTrail's record of the upload did not arrive in time"),
+    ],
+    ids=["another writer", "no record in time"],
+)
+def test_no_submitter_puts_the_sidecars_row_first_with_its_cause(s3, recorded, cause):
     _receipt_with_sidecar(s3, {"relativePath": "f0", "status": None})
     _map_run(s3, SUCCEEDED=[_succeeded(_registered("f0"))])
-    state = _state(submitter={"submittedBy": None})
+    state = _state(submitter={"submittedBy": None, "recorded": recorded})
 
     rows = finalize.report_rows(state)
 
@@ -257,7 +313,7 @@ def test_no_submitter_puts_the_sidecars_row_first_with_a_warning(s3):
         **SIDECAR_ROW,
         "status": "METADATA_MISSING",
         "missingMetadata": ["submittedBy"],
-        "message": finalize.NO_SUBMITTER,
+        "message": f"`submittedBy` is unknown: {cause}",
     }
     assert rows[1:] == [_registered("f0")]
     assert finalize.handler(state, None) == {"outcome": "SUCCEEDED_WITH_FINDINGS"}
@@ -265,9 +321,199 @@ def test_no_submitter_puts_the_sidecars_row_first_with_a_warning(s3):
 
 @pytest.mark.parametrize(
     "changes",
-    [{"submitter": {"submittedBy": "7000001"}}, {"rejected": True}],
+    [{"submitter": {"submittedBy": "7000001", "recorded": True}}, {"rejected": True}],
     ids=["known", "rejected: not waited for"],
 )
 def test_no_sidecar_row_unless_the_wait_found_no_submitter(s3, changes):
     _receipt_with_sidecar(s3, {"relativePath": "f0", "status": "REGISTERED"})
     assert [row["relativePath"] for row in finalize.report_rows(_state(**changes))] == ["f0"]
+
+
+STORAGE = {"projectId": "syn1", "dataStorageLocationId": 42}
+PUBLISHED = {"storage": {**STORAGE, "reportFolderId": "syn5", "activityId": None}}
+ORPHANED = {"relativePath": "gone.csv", "status": "ORPHANED", "message": "in Synapse, ..."}
+
+
+def test_publishes_the_report_as_the_service_account(s3, published):
+    _receipt(s3, None)
+    _map_run(s3, SUCCEEDED=[_succeeded(_registered("f0"))])
+    state = _state(**PUBLISHED)
+
+    assert finalize.handler(state, None) == {"outcome": "SUCCEEDED"}
+
+    assert published["logins"] == ["arn:secret:1234567"]
+    # The batch's Synapse folder is the one at its prefix
+    assert published["folders"] == [("syn1", "src-01/fx-01/")]
+    assert published["published"] == [("syn", state, [_registered("f0")])]
+    assert LOCK not in s3.objects
+
+
+def test_orphaned_files_are_findings_in_the_report(s3, published):
+    _receipt(s3, None)
+    _map_run(s3, SUCCEEDED=[_succeeded(_registered("f0"))])
+    published["orphaned"] = [ORPHANED]
+
+    assert finalize.handler(_state(**PUBLISHED), None) == {"outcome": "SUCCEEDED_WITH_FINDINGS"}
+
+    ((_, _, rows),) = published["published"]
+    assert rows == [_registered("f0"), ORPHANED]
+
+
+@pytest.mark.parametrize(
+    "changes, outcome",
+    [
+        ({"rejected": True}, "SUCCEEDED_WITH_FINDINGS"),
+        ({"error": {"Error": "States.ExceedToleratedFailureThreshold", "Cause": "{}"}}, "FAILED"),
+    ],
+    ids=["rejected", "failed partway"],
+)
+def test_rejected_and_failed_runs_are_reported_too(s3, published, changes, outcome):
+    _receipt(s3, "ERROR" if "rejected" in changes else None)
+    assert finalize.handler(_state(**PUBLISHED, **changes), None) == {"outcome": outcome}
+    assert len(published["published"]) == 1
+
+
+def test_a_run_whose_storage_failed_is_not_reported(s3, published):
+    # No project to report to
+    _receipt(s3, None)
+    state = _state(error={"Error": "IndexingError", "Cause": "{}"})
+    assert finalize.handler(state, None) == {"outcome": "FAILED"}
+    assert published["logins"] == published["published"] == []
+    assert LOCK not in s3.objects
+
+
+def test_a_publishing_error_fails_the_run_and_still_releases_the_lock(s3, published):
+    _receipt(s3, None)
+    _map_run(s3, SUCCEEDED=[_succeeded(_registered("f0"))])
+    published["error"] = RuntimeError("Synapse 503")
+
+    assert finalize.handler(_state(**PUBLISHED), None) == {"outcome": "FAILED"}
+
+    assert LOCK not in s3.objects
+    # The next run logs in again
+    assert "arn:secret:1234567" not in finalize._clients
+
+
+class ActivitySynapse:
+    """Synapse's activity endpoints: {activity ID: the files it generated}."""
+
+    def __init__(self, generated):
+        self.generated, self.deleted = generated, []
+
+    def restGET(self, uri):
+        activity_id = uri.removeprefix("/activity/").removesuffix("/generated?limit=1")
+        assert uri == f"/activity/{activity_id}/generated?limit=1"
+        return {"results": self.generated[activity_id]}
+
+    def restDELETE(self, uri):
+        self.deleted.append(uri)
+
+
+@pytest.mark.parametrize(
+    "generated, deleted",
+    [([], ["/activity/42"]), ([{"targetId": "syn9", "targetVersionNumber": 1}], [])],
+    ids=["no file linked: deleted", "a file linked: kept"],
+)
+def test_the_runs_activity_is_deleted_when_no_file_is_linked_to_it(
+    s3, published, monkeypatch, generated, deleted
+):
+    syn = ActivitySynapse({"42": generated})
+    monkeypatch.setattr(finalize, "_synapse", lambda secret_arn: syn)
+    _receipt(s3, None)
+    _map_run(s3, SUCCEEDED=[_succeeded(_registered("f0", "unchanged"))])
+    state = _state(storage={**PUBLISHED["storage"], "activityId": "42"})
+
+    assert finalize.handler(state, None) == {"outcome": "SUCCEEDED"}
+    assert syn.deleted == deleted
+
+
+def test_an_earlier_activity_that_this_runs_updates_leave_without_files_is_deleted(
+    s3, published, monkeypatch
+):
+    # f0's version left 41, which has no other file; f1's left 40, which still has one
+    syn = ActivitySynapse({"42": [{"targetId": "syn9"}], "41": [], "40": [{"targetId": "syn8"}]})
+    monkeypatch.setattr(finalize, "_synapse", lambda secret_arn: syn)
+    _receipt(s3, None, None)
+    updated = [
+        {**_registered(f"f{i}", "annotations updated"), "previousActivityId": previous}
+        for i, previous in enumerate(["41", "40"])
+    ]
+    _map_run(s3, SUCCEEDED=[_succeeded(*updated)])
+    state = _state(storage={**PUBLISHED["storage"], "activityId": "42"})
+
+    assert finalize.handler(state, None) == {"outcome": "SUCCEEDED"}
+    assert syn.deleted == ["/activity/41"]
+
+
+def test_every_run_records_its_outcome_its_rows_and_what_it_published(s3):
+    sidecar = receipt.row(batchId="fx-01", relativePath="_sidecar.json", observedSize=10)
+    files = [
+        receipt.row(batchId="fx-01", relativePath="f0", expectedSize=4, observedSize=4),
+        receipt.row(batchId="fx-01", relativePath="f1", expectedSize=4, status="MISSING"),
+    ]
+    files[0]["annotations"] = {"modality": "imaging", "synthetic": True}
+    s3.objects[RECEIPT] = json.dumps({"rows": files, "sidecarRow": sidecar}).encode()
+    # The previous activity is Finalize's to delete, not a column of the report
+    result = {**_registered("f0", "annotations updated"), "previousActivityId": None}
+    _map_run(s3, SUCCEEDED=[_succeeded(result)])
+    submitter = {"submittedBy": "7000001", "recorded": True}
+    storage = {**PUBLISHED["storage"], "activityId": "42"}
+    state = _state(storage=storage, submitter=submitter)
+
+    assert finalize.handler(state, None) == {"outcome": "SUCCEEDED_WITH_FINDINGS"}
+
+    record = json.loads(s3.objects[OUTCOME])
+    check("RunOutcome", record)
+    rows = record.pop("rows")
+    assert record == {
+        "runId": "run-1",
+        "bucket": "provider-a",
+        "prefix": "src-01/fx-01/",
+        "batchId": "fx-01",
+        "outcome": "SUCCEEDED_WITH_FINDINGS",
+        "rejected": False,
+        "submittedBy": "7000001",
+        "submitter": "SYNAPSE_STS",
+        "activityId": "42",
+        # published also names the batch's Synapse folder
+        "published": {**IDS, "batchFolderId": "syn7"},
+    }
+    # Each row has the report's columns, then annotations and error
+    assert [list(row) for row in rows] == [finalize.ROW_KEYS] * 2
+    assert [(r["relativePath"], r["status"], r["entityId"]) for r in rows] == [
+        ("f0", "REGISTERED", "syn9.1"),
+        ("f1", "MISSING", None),
+    ]
+    assert rows[0]["annotations"] == {"modality": "imaging", "synthetic": True}
+
+
+@pytest.mark.parametrize("error", [None, RuntimeError("Synapse 503")], ids=["no storage", "failed"])
+def test_a_run_that_published_nothing_records_it(s3, published, error):
+    _receipt(s3, None)
+    if error:
+        published["error"] = error
+        state = _state(**PUBLISHED)
+    else:
+        state = _state(error={"Error": "IndexingError", "Cause": "{}"})
+
+    assert finalize.handler(state, None) == {"outcome": "FAILED"}
+
+    record = json.loads(s3.objects[OUTCOME])
+    assert (record["outcome"], record["published"]) == ("FAILED", None)
+
+
+@pytest.mark.parametrize(
+    "changes, submitter",
+    [
+        ({"submitter": {"submittedBy": "7000001", "recorded": True}}, "SYNAPSE_STS"),
+        ({"submitter": {"submittedBy": None, "recorded": True}}, "OTHER_CREDENTIALS"),
+        ({"submitter": {"submittedBy": None, "recorded": False}}, "NO_RECORD"),
+        ({"rejected": True}, "NOT_CHECKED"),
+    ],
+    ids=["upload session", "other credentials", "no record in time", "rejected: not waited for"],
+)
+def test_the_outcome_says_how_the_uploader_was_decided(s3, changes, submitter):
+    _receipt_with_sidecar(s3, {**SIDECAR_ROW, "relativePath": "f0", "status": "REGISTERED"})
+    finalize.handler(_state(**changes), None)
+    record = json.loads(s3.objects[OUTCOME])
+    assert (record["submitter"], record["rejected"]) == (submitter, "rejected" in changes)

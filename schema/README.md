@@ -7,7 +7,7 @@ The config files of rapid-infra (AwsConfig, SynapseTemplate) and the objects its
 Every schema, as one draft-07 document: [rapid-config.schema.json](rapid-config.schema.json); as OpenAPI 3.1 components: [openapi.json](openapi.json).
 
 - Configuration: [AwsConfig](#awsconfig), [Sync](#sync), [Bucket](#bucket), [Principals](#principals), [SynapseTemplate](#synapsetemplate), [Project](#project), [Acl](#acl)
-- Pipeline objects: [FileAnnotations](#fileannotations), [FileStatus](#filestatus), [Outcome](#outcome), [ReportRow](#reportrow), [RunContext](#runcontext)
+- Pipeline objects: [FileAnnotations](#fileannotations), [FileStatus](#filestatus), [Outcome](#outcome), [ReportRow](#reportrow), [RunContext](#runcontext), [RunOutcome](#runoutcome)
 
 ## Adding a provider
 
@@ -65,15 +65,15 @@ projects:
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `files_per_batch` (required) | integer<br>at least 1 | `25` | **Files per Map batch.** Files each sync Lambda invocation indexes, a batch of the Distributed Map; 1: one file per invocation. Tune `files_per_batch` and `max_concurrency` together by measuring a large batch. |
-| `max_concurrency` | integer<br>at least 1 | `20` | **Concurrent sync Lambdas.** Sync Lambdas running at once for one sidecar: the Distributed Map's `MaxConcurrency`. The Synapse API's rate is the limit. |
-| `tolerated_failure_percentage` | number<br>0 to 100 | `0` | **Tolerated failure percentage.** The percentage of the Map's files whose batches may fail before the Map stops starting the rest: the Distributed Map's `ToleratedFailurePercentage`. Any failed file still makes the run `FAILED`. 0: the first failed batch stops the Map. |
+| `max_concurrency` (required) | integer<br>at least 1 | `20` | **Concurrent sync Lambdas.** Sync Lambdas running at once for one sidecar: the Distributed Map's `MaxConcurrency`. The Synapse API's rate is the limit. |
+| `tolerated_failure_percentage` (required) | number<br>0 to 100 | `0` | **Tolerated failure percentage.** The percentage of the Map's files whose batches may fail before the Map stops starting the rest: the Distributed Map's `ToleratedFailurePercentage`. Any failed file still makes the run `FAILED`. 0: the first failed batch stops the Map. |
 | `prepare_memory_mb` (required) | integer<br>128 to 10240 | `2048` | **Prepare memory.** Memory (MB) of the Prepare Lambda, which parses the whole sidecar, within Lambda's range. A run whose sidecar needs more fails. |
 | `sync_memory_mb` (required) | integer<br>128 to 10240 | `1024` | **Sync memory.** Memory (MB) of the sync Lambda, within Lambda's range. Each invocation indexes a batch of `files_per_batch` files. |
-| `finalize_memory_mb` (required) | integer<br>128 to 10240 | `1024` | **Finalize memory.** Memory (MB) of the Finalize Lambda: Lambda's range. |
+| `finalize_memory_mb` (required) | integer<br>128 to 10240 | `2048` | **Finalize memory.** Memory (MB) of the Finalize Lambda, which builds the whole report, within Lambda's range. |
 | `run_timeout_hours` (required) | integer<br>1 to 8760 | `24` | **Run timeout.** Hours a run may take before the state machine times it out: up to a year. |
-| `results_retention_days` | integer<br>at least 1 | `90` | **Results retention.** Days the per-run result files are kept in the results bucket. |
+| `runs_retention_days` (required) | integer<br>at least 1 | `365` | **Run files retention.** Days each run's files (`runs/<runId>/`: its receipt, items, Map results and outcome) are kept in the results bucket. The run's report, in Synapse, is kept for good. |
 | `submitter_wait_seconds` (required) | integer<br>0 to 840 | `300` | **Submitter wait.** Seconds a run waits for CloudTrail's record of who uploaded its sidecar (`submittedBy`) before it goes on without it, and the sidecar's report row is `METADATA_MISSING`. CloudTrail usually delivers within 5 minutes. At most 840: the waiting Lambda's timeout is a minute more, within Lambda's 15 minutes. |
-| `trail_retention_days` | integer<br>at least 1 | `365` | **Trail retention.** Days the CloudTrail logs of sidecar writes are kept. |
+| `trail_retention_days` (required) | integer<br>at least 1 | `365` | **Trail retention.** Days the CloudTrail logs of sidecar writes are kept. |
 
 ## Bucket
 
@@ -182,7 +182,8 @@ edit_delete:
 | `CHECKSUM_MISSING` | **Checksum missing.** The file has no `md5`, or one that is not 32 lowercase hex digits. Not registered. |
 | `UNEXPECTED` | **Unexpected.** The file is in S3, not in the sidecar, or is another sidecar. Not registered. |
 | `METADATA_MISSING` | **Metadata missing.** The sidecar's row when no `submittedBy` is known: `missingMetadata` is `["submittedBy"]`. |
-| `ERROR` | **Error.** The sidecar's row of a rejected batch, with every issue in `message`, a file not registered because the batch was rejected, or a file that failed (`indexing failed`) or was not processed (`not processed`). |
+| `ERROR` | **Error.** The sidecar's row of a rejected batch, with every issue in `message`; a file not registered because its batch was rejected; or a file that failed (`indexing failed`) or got no result because its Map batch, or the whole Map, never ran (`not processed`). |
+| `ORPHANED` | **Orphaned.** A file under the batch's Synapse folder that is in neither the sidecar nor S3. It is not deleted. |
 
 ## Outcome
 
@@ -192,11 +193,11 @@ edit_delete:
 |---|---|
 | `SUCCEEDED` | **Succeeded.** Every row qualified or is `REGISTERED`. |
 | `SUCCEEDED_WITH_FINDINGS` | **Succeeded with findings.** The batch was rejected, or a row's status is neither `REGISTERED` nor null (qualified). The execution succeeds. |
-| `FAILED` | **Failed.** A step failed, or a file is `ERROR` in a batch that was not rejected. The execution fails, which emails `ALARM_EMAIL`. |
+| `FAILED` | **Failed.** A step failed, a file is `ERROR` in a batch that was not rejected, or the report could not be published. The execution fails, which emails `ALARM_EMAIL`. |
 
 ## ReportRow
 
-**Report row.** One row of a run's report, in its receipt's `rows`: one per file in the sidecar or in S3, plus the sidecar's own row when the batch is rejected. Its columns are in this order, then its file's `annotations` (FileAnnotations). Open: a row may have more keys.
+**Report row.** One row of a run's report: in its receipt's `rows`, and as a record of the batch's RecordSet, `intake-report <sourceId> <batchId>` in the project's `intake-reports` folder, keyed by `batchId` and `relativePath`. The report has one row per file in the sidecar, in S3 or under the batch's Synapse folder, plus the sidecar's own row when the batch is rejected or its uploader is unknown. The report's columns are the fields below, in order, then one column per annotation key a row has (FileAnnotations), sorted. In the RecordSet's CSV, a list is JSON, a boolean `true` or `false`, and a missing value an empty cell.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
@@ -212,6 +213,7 @@ edit_delete:
 | `fileHandleId` (required) | string or null |  | **File handle.** The file's Synapse file handle ID. |
 | `entityId` (required) | string or null |  | **Entity.** The file's Synapse entity and version, `syn<id>.<version>`. |
 | `message` (required) | string or null |  | **Message.** Why the file has its status: every finding, or every issue on a rejected sidecar's row. |
+| `*` | any |  | **Annotation.** One column per annotation key a row has (FileAnnotations); in the receipt, the row's `annotations`. |
 
 ## RunContext
 
@@ -241,3 +243,24 @@ edit_delete:
 | `itemCount` (required) | integer<br>at least 0 |  | **Item count.** How many files are listed for registering. |
 | `rejected` (required) | boolean |  | **Rejected.** Whether the batch is rejected: then no file is registered. |
 | `busy` (required) | boolean |  | **Busy.** Whether another execution holds the batch folder's lock: then this one ends at once, as `BatchBusy`, and does nothing else. |
+
+## RunOutcome
+
+**Run outcome.** Finalize's record of a run, `runs/<runId>/outcome.json` in the results bucket: written by every run that reaches Finalize, rejected and failed runs too, and kept `SYNC.runs_retention_days`. The dashboard's run explorer reads it.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `runId` (required) | string |  | **Run ID.** The Step Functions execution's name. |
+| `bucket` (required) | string |  | **Bucket.** The sidecar's bucket, a `BUCKETS` `bucket_name`. |
+| `prefix` (required) | string |  | **Batch folder.** The sidecar's folder, which is the batch, ending in `/`; empty for a sidecar at the bucket's root. |
+| `batchId` (required) | string |  | **Batch.** The name of the batch's report: the run context's `batchId`. |
+| `outcome` (required) | [Outcome](#outcome) |  | **Outcome.** The run's outcome, Finalize's `outcome`. |
+| `rejected` (required) | boolean |  | **Rejected.** Whether the batch was rejected, by Prepare's checks or because another folder holds its `batchId`: then no file was registered, and the sidecar's row has every issue in `message`. |
+| `submittedBy` (required) | string or null |  | **Submitted by.** The Synapse user whose STS credentials uploaded the sidecar; null when it is unknown (`submitter` says why). |
+| `submitter` (required) | one of "SYNAPSE_STS", "OTHER_CREDENTIALS", "NO_RECORD", "NOT_CHECKED" |  | **Uploader.** How `submittedBy` was decided, from the CloudTrail record of the sidecar's upload (WaitForSubmitter). |
+| `activityId` (required) | string or null |  | **Provenance activity.** The run's own provenance activity, which each file the run wrote is linked to (a file left `unchanged` keeps its own); Finalize deletes the activity when no file is linked to it. Null for a rejected batch, or for a run whose ResolveStorage failed. |
+| `published` (required) | object or null |  | **Published.** What Finalize published to the project; null when it published nothing: the run had no storage (ResolveStorage failed), or publishing failed. |
+| `published.recordSetId` (required) | string |  | **Report.** The batch's RecordSet, `intake-report <sourceId> <batchId>` in the project's `intake-reports` folder. |
+| `published.recordSetVersion` (required) | integer |  | **Report version.** The RecordSet's version this run stored. |
+| `published.batchFolderId` (required) | string or null |  | **Synapse folder.** The Synapse folder at the batch's S3 folder, where its files are registered; null when there is none. |
+| `rows` (required) | array of [ReportRow](#reportrow) |  | **Rows.** The report's rows as Finalize published them, each with its annotations in `annotations`, as in the receipt. |

@@ -9,10 +9,10 @@ Input (the state machine's payload):
                             "service_account_id", "pat_secret_arn"}}}
 Output, the run context:
     {"runId", "executionArn", "bucket", "prefix", "sidecarKey",
-     "sidecarVersionId", "sourceId", "contributorId", "batchId", "sidecarId", "sidecarVersion",
-     "projectName", "runAsPrincipalId", "patSecretArn", "notify",
-     "annotationKeys", "receiptKey", "itemsKey", "mapResultsPrefix", "itemCount", "rejected",
-     "busy"}
+     "sidecarVersionId", "sourceId", "contributorId", "batchId", "sidecarId",
+     "sidecarVersion", "projectName", "runAsPrincipalId", "patSecretArn",
+     "notify", "annotationKeys", "receiptKey", "itemsKey", "mapResultsPrefix", "itemCount",
+     "rejected", "busy"}
 
 1. Open the sidecar (its key, size and version; not yet its content) and take its folder's lock.
    If a running execution holds it, return busy: true and do nothing else.

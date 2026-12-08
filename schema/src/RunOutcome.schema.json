@@ -1,0 +1,124 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Run outcome",
+  "description": "Finalize's record of a run, `runs/<runId>/outcome.json` in the results bucket: written by every run that reaches Finalize, rejected and failed runs too, and kept `SYNC.runs_retention_days`. The dashboard's run explorer reads it.",
+  "type": "object",
+  "properties": {
+    "runId": {
+      "title": "Run ID",
+      "description": "The Step Functions execution's name.",
+      "type": "string"
+    },
+    "bucket": {
+      "title": "Bucket",
+      "description": "The sidecar's bucket, a `BUCKETS` `bucket_name`.",
+      "type": "string"
+    },
+    "prefix": {
+      "title": "Batch folder",
+      "description": "The sidecar's folder, which is the batch, ending in `/`; empty for a sidecar at the bucket's root.",
+      "type": "string"
+    },
+    "batchId": {
+      "title": "Batch",
+      "description": "The name of the batch's report: the run context's `batchId`.",
+      "type": "string"
+    },
+    "outcome": {
+      "$ref": "#/definitions/Outcome",
+      "title": "Outcome",
+      "description": "The run's outcome, Finalize's `outcome`."
+    },
+    "rejected": {
+      "title": "Rejected",
+      "description": "Whether the batch was rejected, by Prepare's checks or because another folder holds its `batchId`: then no file was registered, and the sidecar's row has every issue in `message`.",
+      "type": "boolean"
+    },
+    "submittedBy": {
+      "title": "Submitted by",
+      "description": "The Synapse user whose STS credentials uploaded the sidecar; null when it is unknown (`submitter` says why).",
+      "type": ["string", "null"]
+    },
+    "submitter": {
+      "title": "Uploader",
+      "description": "How `submittedBy` was decided, from the CloudTrail record of the sidecar's upload (WaitForSubmitter).",
+      "oneOf": [
+        {
+          "const": "SYNAPSE_STS",
+          "title": "Synapse upload session",
+          "description": "The record names a Synapse STS session: the sidecar came through a Synapse upload session, and `submittedBy` is its user."
+        },
+        {
+          "const": "OTHER_CREDENTIALS",
+          "title": "Other credentials",
+          "description": "The record names no Synapse STS session: the sidecar was not uploaded with Synapse STS credentials, so `submittedBy` is unknown."
+        },
+        {
+          "const": "NO_RECORD",
+          "title": "No record in time",
+          "description": "No CloudTrail record of the upload arrived within `SYNC.submitter_wait_seconds`, so `submittedBy` is unknown."
+        },
+        {
+          "const": "NOT_CHECKED",
+          "title": "Not checked",
+          "description": "WaitForSubmitter did not run: the batch was rejected, or a step before it failed."
+        }
+      ]
+    },
+    "activityId": {
+      "title": "Provenance activity",
+      "description": "The run's own provenance activity, which each file the run wrote is linked to (a file left `unchanged` keeps its own); Finalize deletes the activity when no file is linked to it. Null for a rejected batch, or for a run whose ResolveStorage failed.",
+      "type": ["string", "null"]
+    },
+    "published": {
+      "title": "Published",
+      "description": "What Finalize published to the project; null when it published nothing: the run had no storage (ResolveStorage failed), or publishing failed.",
+      "type": ["object", "null"],
+      "properties": {
+        "recordSetId": {
+          "title": "Report",
+          "description": "The batch's RecordSet, `intake-report <sourceId> <batchId>` in the project's `intake-reports` folder.",
+          "type": "string"
+        },
+        "recordSetVersion": {
+          "title": "Report version",
+          "description": "The RecordSet's version this run stored.",
+          "type": "integer"
+        },
+        "batchFolderId": {
+          "title": "Synapse folder",
+          "description": "The Synapse folder at the batch's S3 folder, where its files are registered; null when there is none.",
+          "type": ["string", "null"]
+        }
+      },
+      "required": [
+        "recordSetId",
+        "recordSetVersion",
+        "batchFolderId"
+      ],
+      "additionalProperties": false
+    },
+    "rows": {
+      "title": "Rows",
+      "description": "The report's rows as Finalize published them, each with its annotations in `annotations`, as in the receipt.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/ReportRow"
+      }
+    }
+  },
+  "required": [
+    "runId",
+    "bucket",
+    "prefix",
+    "batchId",
+    "outcome",
+    "rejected",
+    "submittedBy",
+    "submitter",
+    "activityId",
+    "published",
+    "rows"
+  ],
+  "additionalProperties": false
+}
