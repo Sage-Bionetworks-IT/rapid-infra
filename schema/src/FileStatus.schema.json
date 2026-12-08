@@ -11,7 +11,7 @@
     {
       "const": "REGISTERED",
       "title": "Registered",
-      "description": "The file is in Synapse."
+      "description": "The file is in Synapse: `message` is `created`, `new version` or `unchanged`."
     },
     {
       "const": "MISSING",
@@ -36,7 +36,7 @@
     {
       "const": "ERROR",
       "title": "Error",
-      "description": "The sidecar's row of a rejected batch, with every issue in `message`, or a file not registered because the batch was rejected."
+      "description": "The sidecar's row of a rejected batch, with every issue in `message`, a file not registered because the batch was rejected, or a file that failed (`indexing failed`) or was not processed (`not processed`)."
     }
   ]
 }

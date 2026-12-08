@@ -71,14 +71,16 @@ class SyncPipelineStack(cdk.Stack):
                 ResolveStorage  the project's ID and its storage location on the bucket, looked
                                 up, never created: tools/setup_synapse_projects.py sets them up
                                 after every deploy. A rejected batch goes on to Finalize
-                SyncFiles       Distributed Map over ListObjectsV2(bucket, folder/)
-                                  → one sync Lambda per object (indexer.index_object)
-                Finalize        the outcome from the receipt; releases the lock. FAILED: Fail
-                                (also after a caught ResolveStorage or SyncFiles error)
+                SyncFiles       Distributed Map over the files to register (items.json), in
+                                batches of SYNC.files_per_batch → one sync Lambda per batch
+                                (indexer.index_file), which reads no S3 object
+                Finalize        the outcome from the receipt and the Map's results; releases
+                                the lock. FAILED: Fail (also after a caught ResolveStorage or
+                                SyncFiles error)
 
-    Re-uploading a sidecar re-runs the folder; unchanged files (same MD5) are left alone.
-    Nested folders are included (ListObjectsV2 is recursive). Deleting from S3 does not delete
-    from Synapse.
+    Re-uploading a sidecar re-runs the batch: a file whose Synapse file has the same MD5 and size
+    is left alone, so a run that failed partway is resumed. Deleting from S3 does not delete from
+    Synapse.
     """
 
     def __init__(
@@ -95,7 +97,6 @@ class SyncPipelineStack(cdk.Stack):
 
         bucket_names = [b["bucket_name"] for b in buckets]
         bucket_arns = [f"arn:{self.partition}:s3:::{name}" for name in bucket_names]
-        object_arns = [f"{arn}/*" for arn in bucket_arns]
 
         # -------------------
         # One personal access token (PAT) secret per Synapse service account (BUCKETS
@@ -211,7 +212,8 @@ class SyncPipelineStack(cdk.Stack):
         )
 
         # -------------------
-        # Sync Lambda: one object → Synapse (indexer.py, ported from s3-synapse-sync)
+        # Sync Lambda: a batch of files → Synapse (indexer.py, ported from s3-synapse-sync). No
+        # permission on the provider buckets: it reads no data file
         # -------------------
         synapse_env = {
             # Python hides DeprecationWarning by default; log synapseclient's (once per call site)
@@ -226,15 +228,12 @@ class SyncPipelineStack(cdk.Stack):
             handler="sync.handler",
             code=lambda_.Code.from_asset("src/lambda_sync", bundling=bundling),
             environment=synapse_env,
-            # A multipart upload without a content-md5 header is read in full to compute its MD5
+            # Each invocation indexes files_per_batch files, a few Synapse calls each
             timeout=cdk.Duration.minutes(15),
-            memory_size=1024,
+            memory_size=sync_config["sync_memory_mb"],
             log_group=logs.LogGroup(
                 self, "SyncFunctionLogs", retention=logs.RetentionDays.ONE_YEAR
             ),
-        )
-        self.sync_fn.add_to_role_policy(
-            iam.PolicyStatement(actions=["s3:GetObject"], resources=object_arns)
         )
 
         # Same bundle, once per execution: finds the project and its location on the bucket
@@ -276,6 +275,12 @@ class SyncPipelineStack(cdk.Stack):
         )
         self.finalize_fn.add_to_role_policy(
             iam.PolicyStatement(actions=["s3:GetObject"], resources=[runs])
+        )
+        # To find the Map Run's manifest under runs/<runId>/map/
+        self.finalize_fn.add_to_role_policy(
+            iam.PolicyStatement(
+                actions=["s3:ListBucket"], resources=[self.results_bucket.bucket_arn]
+            )
         )
 
         # -------------------
@@ -331,7 +336,8 @@ class SyncPipelineStack(cdk.Stack):
             lambda_function=self.sync_fn,
             payload_response_only=True,
         )
-        # Synapse API errors (throttling, 5xx, a folder-creation race) are usually transient
+        # A batch fails only when its login fails (Synapse 5xx, throttling) or its Lambda does
+        # (timeout, out of memory). Running it again is safe: a file indexed already is unchanged.
         sync_file.add_retry(
             errors=["States.TaskFailed"],
             interval=cdk.Duration.seconds(5),
@@ -342,21 +348,31 @@ class SyncPipelineStack(cdk.Stack):
         sync_files = sfn.DistributedMap(
             self,
             "SyncFiles",
-            item_reader=sfn.S3ObjectsItemReader(
-                bucket_name_path=sfn.JsonPath.string_at("$.bucket"),
-                prefix=sfn.JsonPath.string_at("$.prefix"),
+            # Prepare's items.json: the files to register, with their MD5 and size. A bucket
+            # object, so CDK grants the read; only the key comes from state.
+            item_reader=sfn.S3JsonItemReader(
+                bucket=self.results_bucket, key=sfn.JsonPath.string_at("$.itemsKey")
             ),
-            item_selector={
-                "bucket": sfn.JsonPath.string_at("$.bucket"),
-                "project_id": sfn.JsonPath.string_at("$.storage.projectId"),
-                "storage_location_id": sfn.JsonPath.number_at("$.storage.dataStorageLocationId"),
-                "pat_secret_arn": sfn.JsonPath.string_at("$.patSecretArn"),
-                "key": sfn.JsonPath.string_at("$$.Map.Item.Value.Key"),
-            },
+            # CDK passes batch_input through as it is: JsonPath keys are written by hand
+            item_batcher=sfn.ItemBatcher(
+                max_items_per_batch=sync_config["files_per_batch"],
+                batch_input={
+                    "bucket.$": "$.bucket",
+                    "prefix.$": "$.prefix",
+                    "batchId.$": "$.batchId",
+                    "projectId.$": "$.storage.projectId",
+                    "dataStorageLocationId.$": "$.storage.dataStorageLocationId",
+                    "patSecretArn.$": "$.patSecretArn",
+                },
+            ),
             max_concurrency=sync_config["max_concurrency"],
             tolerated_failure_percentage=sync_config["tolerated_failure_percentage"],
-            # Without a writer, every file's result goes into the state output (256 KiB limit)
-            result_writer_v2=sfn.ResultWriterV2(bucket=self.results_bucket, prefix="runs"),
+            # Without a writer, every file's result goes into the state output (256 KiB limit).
+            # Finalize reads them from runs/<runId>/map/.
+            result_writer_v2=sfn.ResultWriterV2(
+                bucket=self.results_bucket,
+                prefix=sfn.JsonPath.string_at("$.mapResultsPrefix"),
+            ),
             result_path="$.results",
         )
         sync_files.item_processor(sync_file)
@@ -403,23 +419,13 @@ class SyncPipelineStack(cdk.Stack):
             "SyncStateMachine",
             definition_body=sfn.DefinitionBody.from_chainable(definition),
             state_machine_type=sfn.StateMachineType.STANDARD,
-            timeout=cdk.Duration.hours(24),
+            timeout=cdk.Duration.hours(sync_config["run_timeout_hours"]),
             logs=sfn.LogOptions(
                 destination=logs.LogGroup(
                     self, "SyncStateMachineLogs", retention=logs.RetentionDays.ONE_YEAR
                 ),
                 level=sfn.LogLevel.ERROR,
             ),
-        )
-        # The item reader's bucket comes from state input, so CDK grants s3:ListBucket on "*".
-        # Allow the configured buckets and deny every other one.
-        self.state_machine.add_to_role_policy(
-            iam.PolicyStatement(actions=["s3:ListBucket"], resources=bucket_arns)
-        )
-        self.state_machine.add_to_role_policy(
-            iam.PolicyStatement(
-                effect=iam.Effect.DENY, actions=["s3:ListBucket"], not_resources=bucket_arns
-            )
         )
         # Prepare asks whether a lock's execution is still running. A policy of its own: in
         # Prepare's default policy, the state machine's name would make the function depend on
