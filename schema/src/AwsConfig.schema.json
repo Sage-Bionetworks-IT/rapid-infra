@@ -28,7 +28,9 @@
         "type": "string",
         "maxLength": 256
       },
-      "default": {"CostCenter": "RAPID - ARPA-H - BP01 / 126500"}
+      "default": {
+        "CostCenter": "RAPID - ARPA-H - BP01 / 126500"
+      }
     },
     "DATA_STORE_TAGS": {
       "title": "Data store tags",
@@ -90,11 +92,18 @@
       },
       "additionalProperties": false
     },
+    "TELEMETRY": {
+      "$ref": "#/definitions/Telemetry",
+      "title": "Telemetry",
+      "description": "The pipeline's traces. None: off."
+    },
     "BUCKETS": {
       "title": "Buckets",
       "description": "The Synapse-connected provider buckets, one stack each. No buckets: no pipeline stack either.",
       "type": "array",
-      "items": {"$ref": "#/definitions/Bucket"},
+      "items": {
+        "$ref": "#/definitions/Bucket"
+      },
       "default": []
     }
   },

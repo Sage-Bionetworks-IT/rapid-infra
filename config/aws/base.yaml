@@ -54,6 +54,15 @@ ALARM_EMAIL: ""
 LAMBDA_ERROR_ALARMS:
   errors_per_5_minutes: 1
 
+# OpenTelemetry traces of every pipeline Lambda, to CloudWatch (README "Telemetry"). Enabled, the
+# pipeline stack also turns on X-Ray Transaction Search, a setting of the whole account and region
+TELEMETRY:
+  enabled: false
+  # Span and event attributes whose values are replaced with [REDACTED] before export, e.g. the
+  # ones that can identify someone: rapid.file.path, rapid.file.name, rapid.sidecar.key,
+  # exception.message. span.name cuts every span name at its first ": "
+  redact_attributes: []
+
 # Synapse-connected buckets. One stack per entry; see config/aws/dev.yaml for the fields. Each
 # one's Synapse project is in config/synapse/{env}.yaml.
 BUCKETS: []

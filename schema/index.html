@@ -326,6 +326,7 @@ a:hover {
 <h2>Configuration</h2><ul>
 <li><a href="#AwsConfig">AwsConfig</a> AWS config</li>
 <li><a href="#Sync">Sync</a> Sync</li>
+<li><a href="#Telemetry">Telemetry</a> Telemetry</li>
 <li><a href="#Bucket">Bucket</a> Bucket</li>
 <li><a href="#Principals">Principals</a> Principals</li>
 <li><a href="#SynapseTemplate">SynapseTemplate</a> Synapse template</li>
@@ -401,6 +402,7 @@ projects:
 <tr id="AwsConfig.ALARM_EMAIL"><td><code>ALARM_EMAIL</code></td><td>string<br>matches <code>^([^@\s]+@[^@\s]+)?$</code></td><td><code>&quot;&quot;</code></td><td><b>Alarm email.</b> The address every alarm emails (failed syncs, the sidecar DLQ, Lambda errors). Confirm the SNS subscription email once. Empty: no email. Example: <code>&quot;aws-rapid-dev@sagebase.org&quot;</code>.</td></tr>
 <tr id="AwsConfig.LAMBDA_ERROR_ALARMS"><td><code>LAMBDA_ERROR_ALARMS</code></td><td>object</td><td></td><td><b>Lambda error alarms.</b> The <code>Errors</code> alarm every Lambda function gets, which emails <code>ALARM_EMAIL</code>.</td></tr>
 <tr id="AwsConfig.LAMBDA_ERROR_ALARMS.errors_per_5_minutes"><td><code>LAMBDA_ERROR_ALARMS.errors_per_5_minutes</code></td><td>integer<br>at least 1</td><td><code>1</code></td><td><b>Errors per 5 minutes.</b> The errors in 5 minutes at which a function's alarm fires.</td></tr>
+<tr id="AwsConfig.TELEMETRY"><td><code>TELEMETRY</code></td><td><a href="#Telemetry">Telemetry</a></td><td></td><td><b>Telemetry.</b> The pipeline's traces. None: off.</td></tr>
 <tr id="AwsConfig.BUCKETS"><td><code>BUCKETS</code></td><td>array of <a href="#Bucket">Bucket</a></td><td><code>[]</code></td><td><b>Buckets.</b> The Synapse-connected provider buckets, one stack each. No buckets: no pipeline stack either.</td></tr>
 </table>
 </section>
@@ -422,6 +424,18 @@ projects:
 <tr id="Sync.runs_retention_days"><td><code>runs_retention_days</code></td><td>integer<br>at least 1</td><td><code>365</code></td><td><b>Run files retention.</b> Days each run's files (<code>runs/&lt;runId&gt;/</code>: its receipt, items and Map results) are kept in the results bucket. The run's report, in Synapse, is kept for good.</td></tr>
 <tr id="Sync.submitter_wait_seconds"><td><code>submitter_wait_seconds</code><br>required</td><td>integer<br>0 to 840</td><td><code>300</code></td><td><b>Submitter wait.</b> Seconds a run waits for CloudTrail's record of who uploaded its sidecar (<code>submittedBy</code>) before it goes on without it, with a warning. CloudTrail usually delivers within 5 minutes. At most 840: the waiting Lambda's timeout is a minute more, within Lambda's 15 minutes.</td></tr>
 <tr id="Sync.trail_retention_days"><td><code>trail_retention_days</code></td><td>integer<br>at least 1</td><td><code>365</code></td><td><b>Trail retention.</b> Days the sidecar trail's CloudTrail logs are kept.</td></tr>
+</table>
+</section>
+<section id="Telemetry">
+<div><svg width="72" height="72" viewBox="0 0 72 72" fill="none" xmlns="http://www.w3.org/2000/svg">
+<circle cx="36" cy="36" r="36" fill="black" fill-opacity="0.08"/>
+<path fill-rule="evenodd" clip-rule="evenodd" d="M46.7025 49.2131C46.7025 51.3625 48.445 53.105 50.5944 53.105C52.7439 53.105 54.4863 51.3625 54.4863 49.2131C54.4863 47.1453 52.8738 45.4542 50.8377 45.3287V39.2401C50.8377 37.628 49.5308 36.3212 47.9188 36.3212H36.2439V26.8272C38.2801 26.7016 39.8926 25.0105 39.8926 22.9428C39.8926 20.7934 38.1501 19.0509 36.0007 19.0509C33.8513 19.0509 32.1088 20.7934 32.1088 22.9428C32.1088 24.8428 33.4703 26.4248 35.271 26.7664V36.3212H23.5944C21.9824 36.3212 20.6755 37.628 20.6755 39.2401V45.3894C18.8748 45.7309 17.5131 47.313 17.5131 49.2131C17.5131 51.3625 19.2556 53.1049 21.405 53.1049C23.5544 53.1049 25.2969 51.3625 25.2969 49.2131C25.2969 47.1454 23.6845 45.4544 21.6485 45.3287V39.2401C21.6485 38.1654 22.5197 37.2942 23.5944 37.2942H35.271V45.3895C33.4703 45.731 32.1088 47.313 32.1088 49.2131C32.1088 51.3625 33.8513 53.1049 36.0007 53.1049C38.1501 53.1049 39.8926 51.3625 39.8926 49.2131C39.8926 47.1453 38.2801 45.4542 36.2439 45.3286V37.2942H47.9188C48.9935 37.2942 49.8647 38.1654 49.8647 39.2401V45.3895C48.0641 45.731 46.7025 47.3131 46.7025 49.2131Z" fill="white"/>
+</svg><h2>Telemetry</h2><span class="title">Telemetry</span></div>
+<p><code>TELEMETRY</code>: OpenTelemetry traces of every pipeline Lambda, exported to CloudWatch (README "Telemetry"). Enabled, the pipeline stack also turns on X-Ray Transaction Search, a setting of the whole account and Region.</p>
+<table>
+<tr><th>Field</th><th>Type</th><th>Default</th><th>Description</th></tr>
+<tr id="Telemetry.enabled"><td><code>enabled</code></td><td>boolean</td><td><code>false</code></td><td><b>Enabled.</b> Whether the pipeline's Lambdas export traces.</td></tr>
+<tr id="Telemetry.redact_attributes"><td><code>redact_attributes</code></td><td>array of string<br>each matches <code>^[^,]+$</code></td><td><code>[]</code></td><td><b>Redacted attributes.</b> Span and event attributes whose values are replaced with <code>[REDACTED]</code> before export, e.g. the ones that can identify someone: <code>rapid.file.path</code>, <code>rapid.file.name</code>, <code>rapid.sidecar.key</code>, <code>exception.message</code>. <code>span.name</code> cuts every span name at its first <code>: </code>. Example: <code>[&quot;rapid.file.path&quot;, &quot;rapid.file.name&quot;, &quot;rapid.sidecar.key&quot;]</code>.</td></tr>
 </table>
 </section>
 <section id="Bucket">

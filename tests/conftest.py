@@ -6,9 +6,10 @@ from pathlib import Path
 import aws_cdk as cdk
 import pytest
 
-# Lambda handlers import their siblings as top-level modules, as they do in the Lambda bundle
+# Lambda handlers import their siblings, and telemetry.py (which bundling copies in from src/), as
+# top-level modules, as they do in the Lambda bundle
 ROOT = Path(__file__).parents[1]
-for _dir in (ROOT / "src" / "lambda_prepare", ROOT / "src" / "lambda_sync"):
+for _dir in (ROOT / "src" / "lambda_prepare", ROOT / "src" / "lambda_sync", ROOT / "src"):
     if str(_dir) not in sys.path:
         sys.path.insert(0, str(_dir))
 

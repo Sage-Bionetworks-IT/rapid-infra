@@ -2,3 +2,8 @@
 # IfMatch), which the runtime's own copy may predate.
 boto3==1.42.86
 jsonschema==4.25.1
+# Traces (src/telemetry.py): the versions synapseclient fixes in the Sync bundle, as the test
+# environment installs both bundles' requirements together
+opentelemetry-sdk==1.46.1
+opentelemetry-exporter-otlp-proto-http==1.46.1
+opentelemetry-instrumentation-botocore==0.67b1

@@ -48,6 +48,9 @@ if buckets:
         sync_config=config["SYNC"],
         synapse_aws_account_id=config["SYNAPSE"]["aws_account_id"],
         alarm_email=config.get("ALARM_EMAIL") or "",
+        telemetry=config.get("TELEMETRY"),
+        project_name=config["PROJECT_NAME"],
+        env_name=env_name,
         env=env,
     )
     alarm_topic = pipeline_stack.alarm_topic

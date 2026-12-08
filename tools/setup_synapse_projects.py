@@ -70,6 +70,8 @@ from synapseclient.models import (  # noqa: E402
 )
 from synapseclient.operations import find_entity_id  # noqa: E402
 
+# Imported for its log filter: no URL's query string (a presigned URL's signature) in the log
+from src import telemetry  # noqa: E402, F401
 from src.synapse_template import (  # noqa: E402
     DEFAULT_STS_FOLDER,
     PERMISSIONS,

@@ -6,7 +6,7 @@ The config files of rapid-infra (AwsConfig, SynapseTemplate) and the objects its
 
 The same, as one draft-07 document: [rapid-config.schema.json](rapid-config.schema.json); as OpenAPI 3.1 components: [openapi.json](openapi.json); as a page: [index.html](index.html).
 
-- Configuration: [AwsConfig](#awsconfig), [Sync](#sync), [Bucket](#bucket), [Principals](#principals), [SynapseTemplate](#synapsetemplate), [Project](#project), [Acl](#acl), [Assignees](#assignees), [Notify](#notify)
+- Configuration: [AwsConfig](#awsconfig), [Sync](#sync), [Telemetry](#telemetry), [Bucket](#bucket), [Principals](#principals), [SynapseTemplate](#synapsetemplate), [Project](#project), [Acl](#acl), [Assignees](#assignees), [Notify](#notify)
 - Pipeline objects: [FileAnnotations](#fileannotations), [FileStatus](#filestatus), [Outcome](#outcome), [ReportRow](#reportrow), [RunContext](#runcontext), [RunOutcome](#runoutcome)
 
 ## Adding a provider
@@ -71,6 +71,7 @@ projects:
 | `ALARM_EMAIL` | string<br>matches `^([^@\s]+@[^@\s]+)?$` | `""` | **Alarm email.** The address every alarm emails (failed syncs, the sidecar DLQ, Lambda errors). Confirm the SNS subscription email once. Empty: no email. Example: `"aws-rapid-dev@sagebase.org"`. |
 | `LAMBDA_ERROR_ALARMS` | object |  | **Lambda error alarms.** The `Errors` alarm every Lambda function gets, which emails `ALARM_EMAIL`. |
 | `LAMBDA_ERROR_ALARMS.errors_per_5_minutes` | integer<br>at least 1 | `1` | **Errors per 5 minutes.** The errors in 5 minutes at which a function's alarm fires. |
+| `TELEMETRY` | [Telemetry](#telemetry) |  | **Telemetry.** The pipeline's traces. None: off. |
 | `BUCKETS` | array of [Bucket](#bucket) | `[]` | **Buckets.** The Synapse-connected provider buckets, one stack each. No buckets: no pipeline stack either. |
 
 ## Sync
@@ -89,6 +90,15 @@ projects:
 | `runs_retention_days` | integer<br>at least 1 | `365` | **Run files retention.** Days each run's files (`runs/<runId>/`: its receipt, items and Map results) are kept in the results bucket. The run's report, in Synapse, is kept for good. |
 | `submitter_wait_seconds` (required) | integer<br>0 to 840 | `300` | **Submitter wait.** Seconds a run waits for CloudTrail's record of who uploaded its sidecar (`submittedBy`) before it goes on without it, with a warning. CloudTrail usually delivers within 5 minutes. At most 840: the waiting Lambda's timeout is a minute more, within Lambda's 15 minutes. |
 | `trail_retention_days` | integer<br>at least 1 | `365` | **Trail retention.** Days the sidecar trail's CloudTrail logs are kept. |
+
+## Telemetry
+
+**Telemetry.** `TELEMETRY`: OpenTelemetry traces of every pipeline Lambda, exported to CloudWatch (README "Telemetry"). Enabled, the pipeline stack also turns on X-Ray Transaction Search, a setting of the whole account and Region.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `enabled` | boolean | `false` | **Enabled.** Whether the pipeline's Lambdas export traces. |
+| `redact_attributes` | array of string<br>each matches `^[^,]+$` | `[]` | **Redacted attributes.** Span and event attributes whose values are replaced with `[REDACTED]` before export, e.g. the ones that can identify someone: `rapid.file.path`, `rapid.file.name`, `rapid.sidecar.key`, `exception.message`. `span.name` cuts every span name at its first `: `. Example: `["rapid.file.path", "rapid.file.name", "rapid.sidecar.key"]`. |
 
 ## Bucket
 

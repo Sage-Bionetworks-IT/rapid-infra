@@ -16,6 +16,9 @@ SYNC:
 
 ALARM_EMAIL: ""
 
+TELEMETRY:
+  enabled: true
+
 BUCKETS:
   # Globally unique S3 bucket name
   - bucket_name: rapid-dev-example-data

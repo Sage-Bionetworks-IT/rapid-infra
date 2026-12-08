@@ -3,6 +3,9 @@ ALARM_EMAIL: "aws-rapid-dev@sagebase.org"
 SYNC:
   tolerated_failure_percentage: 0
 
+TELEMETRY:
+  enabled: true
+
 BUCKETS:
   # Globally unique S3 bucket name (lowercase, digits, dashes). Also names the stack
   # (rapid-dev-bucket-rapid-dev-provider-example) and is how config/synapse/dev.yaml refers to it
