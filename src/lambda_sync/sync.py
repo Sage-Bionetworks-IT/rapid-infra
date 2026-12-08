@@ -8,38 +8,42 @@ resolve_storage  once per execution, before the Map:
     looked up once rather than per file. Never created here: tools/setup_synapse_projects.py
     sets them up after every deploy; missing, it raises IndexingError (not retried).
 
-handler          one item of the Distributed Map:
-    Input:  {"bucket", "key", "project_id", "storage_location_id", "pat_secret_arn"}
-    Output: {"key", "status": "created" | "updated" | "unchanged" | "skipped", "entity_id"?,
-             "reason"?}
-    An exception fails the item; Step Functions retries it, then counts it against the map's
-    tolerated failure percentage.
+handler          one batch of the Distributed Map (SYNC.files_per_batch files of items.json):
+    Input:  {"Items": [{"relativePath", "key", "size", "md5", ...}],
+             "BatchInput": {"bucket", "prefix", "batchId", "projectId",
+                            "dataStorageLocationId", "patSecretArn"}}
+    Output: {"results": [{"relativePath", "status": "REGISTERED" | "ERROR", "message",
+                          "fileHandleId", "entityId"}]}, in the order of Items
+    Each file is indexed on its own (indexer.index_file), with the MD5 and size in its item: no
+    S3 object is read. A file's error is its ERROR result, and the other files go on. A failed
+    login, or a Lambda timeout, fails the batch: Step Functions retries it (indexing is
+    idempotent), then counts it against the map's tolerated failure percentage.
 
-Both log in as the bucket's service account, with the PAT in the secret patSecretArn
-(pat_secret_arn in a Map item).
+Both log in as the bucket's service account, with the PAT in the secret patSecretArn.
 """
 
 import json
 import logging
-import posixpath
 
 import boto3
 import synapseclient
 
-from indexer import index_object
+from indexer import folder_ids, index_file
 from indexer import resolve_storage as resolve_synapse_storage
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
 
-s3 = boto3.client("s3")
 secrets = boto3.client("secretsmanager")
 
-# Any key that ends in this is a sidecar, in any folder
-SIDECAR_SUFFIX = "_sidecar.json"
+# A Synapse call that keeps failing (5xx, 429, connection errors) is retried for about a minute,
+# not synapseclient's 20-30 minutes, so it fails that file rather than its batch's whole Lambda.
+# A call's own retry_policy still overrides these.
+synapseclient.client.STANDARD_RETRY_PARAMS["retries"] = 6
+synapseclient.client.STANDARD_RETRY_ASYNC_PARAMS["retry_max_wait_before_failure"] = 60
 
 # One login per PAT secret (service account) per warm container, not per file. A login is
-# dropped after any error with it, so a retry starts clean.
+# dropped after any error with it, so the next file or retry starts clean.
 _clients = {}
 
 
@@ -63,29 +67,41 @@ def resolve_storage(event, _context):
 
 
 def handler(event, _context):
-    bucket, key = event["bucket"], event["key"]
-    filename = posixpath.basename(key)
+    batch = event["BatchInput"]
+    return {"results": [_sync(batch, item) for item in event["Items"]]}
 
-    if not filename:
-        return _log({"key": key, "status": "skipped", "reason": "folder marker"})
-    if filename.endswith(SIDECAR_SUFFIX):
-        # The trigger, or another sidecar under the folder; it is not data
-        return _log({"key": key, "status": "skipped", "reason": "sidecar"})
 
+def _sync(batch: dict, item: dict) -> dict:
+    secret_arn = batch["patSecretArn"]
+    # Not caught: a login error fails the batch, which Step Functions retries
+    syn = _synapse(secret_arn)
     try:
-        result = index_object(
-            _synapse(event["pat_secret_arn"]),
-            s3,
-            bucket=bucket,
-            key=key,
-            project_id=event["project_id"],
-            storage_location_id=event["storage_location_id"],
-        )
-    except Exception:
-        _clients.pop(event["pat_secret_arn"], None)
-        logger.exception(json.dumps({"event": "file_sync", "key": key, "status": "error"}))
-        raise
-    return _log({"key": key, **result})
+        result = {
+            "status": "REGISTERED",
+            **index_file(
+                syn,
+                bucket=batch["bucket"],
+                key=item["key"],
+                size=item["size"],
+                md5=item["md5"],
+                project_id=batch["projectId"],
+                storage_location_id=batch["dataStorageLocationId"],
+            ),
+        }
+    except Exception as e:
+        _clients.pop(secret_arn, None)
+        folder_ids.clear()
+        result = {
+            "status": "ERROR",
+            # The exception's message stays in the log line below, out of the report
+            "message": f"indexing failed ({type(e).__name__})",
+            "fileHandleId": None,
+            "entityId": None,
+        }
+        logger.exception(_log_line(item, result))
+    else:
+        logger.info(_log_line(item, result))
+    return {"relativePath": item["relativePath"], **result}
 
 
 def _synapse(secret_arn: str) -> synapseclient.Synapse:
@@ -101,6 +117,5 @@ def _synapse(secret_arn: str) -> synapseclient.Synapse:
     return _clients[secret_arn]
 
 
-def _log(result: dict) -> dict:
-    logger.info(json.dumps({"event": "file_sync", **result}))
-    return result
+def _log_line(item: dict, result: dict) -> str:
+    return json.dumps({"event": "file_sync", "key": item["key"], **result})

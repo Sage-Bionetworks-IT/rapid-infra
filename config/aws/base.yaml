@@ -22,14 +22,22 @@ SYNAPSE:
   aws_account_id: "325565585839"
 
 SYNC:
-  # Per-file sync Lambdas running at once for one sidecar (Synapse API rate is the limit)
-  max_concurrency: 10
-  # Percentage of a folder's files allowed to fail before the execution fails (0: any failure)
+  # Files each sync Lambda invocation indexes, a Map batch (1: one file per invocation). Tune
+  # files_per_batch and max_concurrency together by measuring a large batch in the sandbox
+  files_per_batch: 25
+  # Sync Lambdas running at once for one sidecar (Synapse API rate is the limit)
+  max_concurrency: 20
+  # Percentage of the Map's files whose batches may fail before the Map stops starting the rest.
+  # Any failed file still makes the run FAILED (0: the first failed batch stops the Map)
   tolerated_failure_percentage: 0
   # Memory (MB) of the Prepare Lambda, which parses the whole sidecar
   prepare_memory_mb: 2048
+  # Memory (MB) of the sync Lambda; each invocation indexes a Map batch of files_per_batch files
+  sync_memory_mb: 1024
   # Memory (MB) of the Finalize Lambda
   finalize_memory_mb: 1024
+  # Hours a run may take before the state machine times it out
+  run_timeout_hours: 24
   # Days the per-run result files are kept in the results bucket
   results_retention_days: 90
 

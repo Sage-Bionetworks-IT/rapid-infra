@@ -11,7 +11,7 @@ Output, the run context:
     {"runId", "executionArn", "bucket", "prefix", "sidecarKey", "sidecarETag",
      "sidecarVersionId", "sourceId", "contributorId", "batchId", "validationMode",
      "projectName", "runAsPrincipalId", "patSecretArn", "filesAssigneeId", "notify",
-     "receiptKey", "itemsKey", "itemCount", "rejected", "busy"}
+     "receiptKey", "itemsKey", "mapResultsPrefix", "itemCount", "rejected", "busy"}
 
 1. Open the sidecar (its key, ETag and version; not yet its content) and take its folder's lock.
    If a running execution holds it, return busy: true and do nothing else.
@@ -97,6 +97,8 @@ def handler(event, _context):
         "notify": source.get("notify", {}),
         "receiptKey": f"runs/{run_id}/receipt.json",
         "itemsKey": f"runs/{run_id}/items.json",
+        # Where the Distributed Map writes its results, for Finalize
+        "mapResultsPrefix": f"runs/{run_id}/map",
         "itemCount": 0,
         "rejected": False,
         "busy": False,

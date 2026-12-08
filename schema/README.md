@@ -64,10 +64,13 @@ projects:
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `max_concurrency` | integer<br>at least 1 | `10` | **Concurrent sync Lambdas.** Per-file sync Lambdas running at once for one sidecar: the Distributed Map's `MaxConcurrency`. The Synapse API's rate is the limit. |
-| `tolerated_failure_percentage` | number<br>0 to 100 | `0` | **Tolerated failure percentage.** The percentage of a folder's files allowed to fail before the execution fails. 0: any failure fails it. |
+| `files_per_batch` (required) | integer<br>at least 1 | `25` | **Files per Map batch.** Files each sync Lambda invocation indexes, a batch of the Distributed Map; 1: one file per invocation. Tune `files_per_batch` and `max_concurrency` together by measuring a large batch. |
+| `max_concurrency` | integer<br>at least 1 | `20` | **Concurrent sync Lambdas.** Sync Lambdas running at once for one sidecar: the Distributed Map's `MaxConcurrency`. The Synapse API's rate is the limit. |
+| `tolerated_failure_percentage` | number<br>0 to 100 | `0` | **Tolerated failure percentage.** The percentage of the Map's files whose batches may fail before the Map stops starting the rest: the Distributed Map's `ToleratedFailurePercentage`. Any failed file still makes the run `FAILED`. 0: the first failed batch stops the Map. |
 | `prepare_memory_mb` (required) | integer<br>128 to 10240 | `2048` | **Prepare memory.** Memory (MB) of the Prepare Lambda, which parses the whole sidecar, within Lambda's range. A run whose sidecar needs more fails. |
+| `sync_memory_mb` (required) | integer<br>128 to 10240 | `1024` | **Sync memory.** Memory (MB) of the sync Lambda, within Lambda's range. Each invocation indexes a batch of `files_per_batch` files. |
 | `finalize_memory_mb` (required) | integer<br>128 to 10240 | `1024` | **Finalize memory.** Memory (MB) of the Finalize Lambda: Lambda's range. |
+| `run_timeout_hours` (required) | integer<br>1 to 8760 | `24` | **Run timeout.** Hours a run may take before the state machine times it out: up to a year. |
 | `results_retention_days` | integer<br>at least 1 | `90` | **Results retention.** Days the per-run result files are kept in the results bucket. |
 
 ## Bucket
@@ -145,12 +148,12 @@ edit_delete:
 | Value | Description |
 |---|---|
 | `null` | **Qualifies.** In the receipt only: the file has no finding, so it is listed for registering. |
-| `REGISTERED` | **Registered.** The file is in Synapse. |
+| `REGISTERED` | **Registered.** The file is in Synapse: `message` is `created`, `new version` or `unchanged`. |
 | `MISSING` | **Missing.** The file is in the sidecar, not in S3. Not registered. |
 | `SIZE_MISMATCH` | **Size mismatch.** The file has an S3 size other than its `contentSize`, or a `contentSize` that is not `<n> B`. Not registered. |
 | `CHECKSUM_MISSING` | **Checksum missing.** The file has no `md5`, or one that is not 32 lowercase hex digits. Not registered. |
 | `UNEXPECTED` | **Unexpected.** The file is in S3, not in the sidecar, or is another sidecar. Not registered. |
-| `ERROR` | **Error.** The sidecar's row of a rejected batch, with every issue in `message`, or a file not registered because the batch was rejected. |
+| `ERROR` | **Error.** The sidecar's row of a rejected batch, with every issue in `message`, a file not registered because the batch was rejected, or a file that failed (`indexing failed`) or was not processed (`not processed`). |
 
 ## Outcome
 
@@ -204,6 +207,7 @@ edit_delete:
 | `notify` (required) | map of array of string |  | **Notify.** The principals messaged after the run, by list. |
 | `receiptKey` (required) | string |  | **Receipt.** The run's receipt in the results bucket: `runs/<runId>/receipt.json`, with the run context, the issues and the report rows. |
 | `itemsKey` (required) | string |  | **Items.** The files to register, in the results bucket: `runs/<runId>/items.json`; empty when the batch is rejected. |
+| `mapResultsPrefix` (required) | string |  | **Map results.** Where the Distributed Map writes its results, for Finalize: `runs/<runId>/map` in the results bucket. |
 | `itemCount` (required) | integer<br>at least 0 |  | **Item count.** How many files are listed for registering. |
 | `rejected` (required) | boolean |  | **Rejected.** Whether the batch is rejected: then no file is registered. |
 | `busy` (required) | boolean |  | **Busy.** Whether another execution holds the batch folder's lock: then this one ends at once, as `BatchBusy`, and does nothing else. |

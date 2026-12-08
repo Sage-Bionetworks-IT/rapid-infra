@@ -19,10 +19,13 @@ BUCKET = {
     "synapse_owners": {"team_ids": [3333333]},
 }
 SYNC = {
+    "files_per_batch": 3,
     "max_concurrency": 7,
     "tolerated_failure_percentage": 0,
     "prepare_memory_mb": 3008,
+    "sync_memory_mb": 1536,
     "finalize_memory_mb": 2560,
+    "run_timeout_hours": 6,
     "results_retention_days": 30,
 }
 
@@ -111,14 +114,29 @@ def _function(template, handler):
     return function["Properties"]
 
 
+def _role(template, handler):
+    return _function(template, handler)["Role"]["Fn::GetAtt"][0]
+
+
+def _policies(template, role):
+    """The policy documents attached to the role (its logical ID)."""
+    return [
+        policy["Properties"]["PolicyDocument"]
+        for policy in template.find_resources("AWS::IAM::Policy").values()
+        if {"Ref": role} in policy["Properties"]["Roles"]
+    ]
+
+
 def _grants(template, handler, service="s3"):
     """(action, resource) pairs of the service that the handler's role is allowed, in any policy."""
-    role = {"Ref": _function(template, handler)["Role"]["Fn::GetAtt"][0]}
+    return _role_grants(template, _role(template, handler), service)
+
+
+def _role_grants(template, role, service="s3"):
+    """(action, resource) pairs of the service that the role (its logical ID) is allowed."""
     grants = set()
-    for policy in template.find_resources("AWS::IAM::Policy").values():
-        if role not in policy["Properties"]["Roles"]:
-            continue
-        for statement in policy["Properties"]["PolicyDocument"]["Statement"]:
+    for document in _policies(template, role):
+        for statement in document["Statement"]:
             assert statement["Effect"] == "Allow"
             actions, resources = statement["Action"], statement["Resource"]
             grants |= {
@@ -335,6 +353,8 @@ def test_finalize_reads_runs_and_releases_locks(pipeline_template):
         ("s3:GetObject", f"{results}/locks/*"),
         ("s3:DeleteObject", f"{results}/locks/*"),
         ("s3:GetObject", f"{results}/runs/*"),
+        # To find the Map Run's manifest
+        ("s3:ListBucket", results),
     }
     assert _function(pipeline_template, "finalize.handler")["Environment"]["Variables"] == {
         "RESULTS_BUCKET": {"Ref": results}
@@ -343,7 +363,22 @@ def test_finalize_reads_runs_and_releases_locks(pipeline_template):
     assert _function(pipeline_template, "finalize.handler")["MemorySize"] == 2560
 
 
-def test_state_machine_maps_over_the_sidecar_folder(pipeline_template):
+def test_the_sync_lambda_and_the_run_take_their_size_from_sync(pipeline_template):
+    assert _function(pipeline_template, "sync.handler")["MemorySize"] == 1536
+    # SYNC.run_timeout_hours
+    assert _definition(pipeline_template)["TimeoutSeconds"] == 6 * 3600
+
+
+@pytest.mark.parametrize("handler", ["sync.handler", "sync.resolve_storage"])
+def test_synapse_lambdas_have_no_access_to_provider_buckets(pipeline_template, handler):
+    # The sync Lambda reads no data file; the MD5 is the sidecar's, the size the listing's
+    assert _grants(pipeline_template, handler) == set()
+    policies = json.dumps(_policies(pipeline_template, _role(pipeline_template, handler)))
+    assert "rapid-test-" not in policies
+
+
+def test_state_machine_maps_over_the_items_in_batches(pipeline_template):
+    results = _logical_id(pipeline_template, "AWS::S3::Bucket")
     definition = _definition(pipeline_template)
     states = definition["States"]
     assert states["ResolveStorage"]["ResultPath"] == "$.storage"
@@ -354,20 +389,32 @@ def test_state_machine_maps_over_the_sidecar_folder(pipeline_template):
     assert states["ResolveStorage"]["Retry"][retriers.index(["IndexingError"])]["MaxAttempts"] == 0
     sync_files = states["SyncFiles"]
     assert sync_files["Type"] == "Map"
-    assert sync_files["ItemReader"]["Resource"] == "arn:aws:states:::s3:listObjectsV2"
-    assert sync_files["ItemReader"]["Parameters"] == {
-        "Bucket.$": "$.bucket",
-        "Prefix.$": "$.prefix",
+    # Prepare's items.json, in the results bucket
+    assert sync_files["ItemReader"] == {
+        "Resource": "arn:aws:states:::s3:getObject",
+        "ReaderConfig": {"InputType": "JSON"},
+        "Parameters": {"Bucket": results, "Key.$": "$.itemsKey"},
     }
-    assert sync_files["ItemSelector"] == {
-        "bucket.$": "$.bucket",
-        "project_id.$": "$.storage.projectId",
-        "storage_location_id.$": "$.storage.dataStorageLocationId",
-        "pat_secret_arn.$": "$.patSecretArn",
-        "key.$": "$$.Map.Item.Value.Key",
+    assert "ItemSelector" not in sync_files
+    assert sync_files["ItemBatcher"] == {
+        "MaxItemsPerBatch": 3,
+        "BatchInput": {
+            "bucket.$": "$.bucket",
+            "prefix.$": "$.prefix",
+            "batchId.$": "$.batchId",
+            "projectId.$": "$.storage.projectId",
+            "dataStorageLocationId.$": "$.storage.dataStorageLocationId",
+            "patSecretArn.$": "$.patSecretArn",
+        },
     }
     assert sync_files["MaxConcurrency"] == 7
-    assert "ResultWriter" in sync_files
+    assert sync_files["ResultWriter"] == {
+        "Resource": "arn:aws:states:::s3:putObject",
+        "Parameters": {"Bucket": results, "Prefix.$": "$.mapResultsPrefix"},
+    }
+    # A batch fails only as a whole (its login or its Lambda), and runs again
+    (sync_file,) = sync_files["ItemProcessor"]["States"].values()
+    assert ["States.TaskFailed"] in [r["ErrorEquals"] for r in sync_file["Retry"]]
 
 
 def test_state_machine_flow(pipeline_template):
@@ -411,19 +458,15 @@ def test_state_machine_flow(pipeline_template):
     assert states["Synced"] == {"Type": "Succeed"}
 
 
-def test_state_machine_can_list_only_configured_buckets(pipeline_template):
+def test_state_machine_touches_only_the_results_bucket(pipeline_template):
+    # It reads items.json and writes the Map's results; it lists no provider bucket
+    results = _logical_id(pipeline_template, "AWS::S3::Bucket")
     (sm,) = pipeline_template.find_resources("AWS::StepFunctions::StateMachine").values()
     role = sm["Properties"]["RoleArn"]["Fn::GetAtt"][0]
-    statements = [
-        s
-        for p in pipeline_template.find_resources("AWS::IAM::Policy").values()
-        if {"Ref": role} in p["Properties"]["Roles"]
-        for s in p["Properties"]["PolicyDocument"]["Statement"]
-    ]
-    (deny,) = [s for s in statements if s["Effect"] == "Deny"]
-    assert deny["Action"] == "s3:ListBucket"
-    assert "rapid-test-a" in json.dumps(deny["NotResource"])
-    assert "rapid-test-b" in json.dumps(deny["NotResource"])
+    grants = _role_grants(pipeline_template, role)
+    assert {"s3:GetObject", "s3:PutObject"} <= {action for action, _ in grants}
+    assert all(results in resource for _, resource in grants)
+    assert "rapid-test-" not in json.dumps(_policies(pipeline_template, role))
 
 
 def test_failure_email(pipeline_template):
