@@ -191,16 +191,19 @@ the repository variable `PAGES_ENABLED` = `true` (Secrets and variables → Acti
 ```console
 curl -O https://raw.githubusercontent.com/Sage-Bionetworks-IT/rapid-infra/dev/tools/contribute.py
 pip install synapseclient boto3
-export SYNAPSE_AUTH_TOKEN=<personal access token>     # or ~/.synapseConfig
-python contribute.py --sts-folder <sts folder synID> ./my-batch data/my-batch
+export SYNAPSE_AUTH_TOKEN=<personal access token>     # or log in with ~/.synapseConfig
+python contribute.py --sts-folder <sts folder synID> ./my-batch
 ```
 
-`./my-batch` needs a `sidecar.json` (any JSON object). This uploads every other file under
-`./my-batch` to `s3://<bucket>/data/my-batch/…`, then the sidecar last, which indexes the
-folder: the files appear in the project at `data/my-batch/…`.
+`./my-batch` needs exactly one `*_sidecar.json`, at its top level. The sidecar is a JSON object
+whose `url` is the folder to upload to, `s3://<bucket>/<folder>/`: a folder (not the bucket
+root) of the bucket that the `sts` folder's credentials cover. `contribute.py` uploads every
+other file under `./my-batch` to `s3://<bucket>/<folder>/…`, then the sidecar last, under its
+own name. The sidecar's arrival indexes the folder, and the files appear in the project at
+`<folder>/…`.
 
-`python tools/contribute_mock_data.py` contributes a mock FHIR dataset to the dev project this
-way, under `<synapse username>/<timestamp>/`.
+`python tools/contribute_mock_data.py` contributes a mock FHIR dataset to the dev project with
+`contribute.py`, under `<sourceId>/<timestamp>/`.
 
 To upload with other tools, get the credentials yourself
 (`Folder(id=<sts>).get_sts_storage_token(permission="read_write", output_format="shell")`) and
