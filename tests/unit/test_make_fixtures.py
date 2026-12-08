@@ -157,3 +157,14 @@ def test_output_is_the_same_on_every_run(out, tmp_path):
         assert (tmp_path / folder.name / make_fixtures.SIDECAR).read_bytes() == (
             folder / make_fixtures.SIDECAR
         ).read_bytes()
+
+
+def test_expected_names_a_rejected_sidecars_report_after_its_folder(out):
+    text = (out / "EXPECTED.md").read_text()
+
+    assert f"| `reject-invalid-json` | `_{SOURCE}_{BATCH}-reject-invalid-json` |" in text
+    assert f"| `reject-url` | `_{SOURCE}_{BATCH}-reject-url` |" in text
+    assert f"| `reject-schema` | `_{SOURCE}_{BATCH}-reject-schema` |" in text
+    assert f"| `reject-folder` | `_site-a_2026-12_{BATCH}-reject-folder` |" in text
+    # Not rejected: its batchId names the report
+    assert f"| `good` | `{BATCH}` |" in text

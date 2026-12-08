@@ -9,11 +9,21 @@ from src.utils import _deep_merge, load_context_config, validate_config
 VALID = {
     "PROJECT_NAME": "rapid",
     "SYNAPSE": {"aws_account_id": "325565585839"},
-    "SYNC": {},
+    "SYNC": {"prepare_memory_mb": 2048, "finalize_memory_mb": 1024},
     # One service account can serve several buckets
     "BUCKETS": [
-        {"bucket_name": "rapid-test-a", "service_account_id": "1234567"},
-        {"bucket_name": "rapid-test-b", "service_account_id": "1234567"},
+        {
+            "bucket_name": "rapid-test-a",
+            "service_account_id": "1234567",
+            "source_id": "src-01",
+            "contributor_id": "org-01",
+        },
+        {
+            "bucket_name": "rapid-test-b",
+            "service_account_id": "1234567",
+            "source_id": "src.02_x",
+            "contributor_id": "org-02",
+        },
     ],
 }
 
@@ -131,6 +141,18 @@ def test_valid_config_passes():
     validate_config(copy.deepcopy(VALID))
 
 
+def test_base_config_sets_the_lambdas_memory():
+    sync = load_context_config("dev")["SYNC"]
+    assert (sync["prepare_memory_mb"], sync["finalize_memory_mb"]) == (2048, 1024)
+
+
+@pytest.mark.parametrize(
+    "changes", [{"SYNC__prepare_memory_mb": 128}, {"SYNC__finalize_memory_mb": 10240}]
+)
+def test_lambda_memory_bounds_are_valid(changes):
+    validate_config(_with(**changes))
+
+
 def test_missing_project_name_rejected():
     with pytest.raises(ValueError, match="'PROJECT_NAME' is a required property"):
         validate_config({})
@@ -151,6 +173,19 @@ def test_missing_project_name_rejected():
         ({"AWS_ACCOUNT": "dnt-dev"}, "AWS_ACCOUNT: "),
         # A misspelled key
         ({"SYNC__max_concurency": 5}, r"SYNC: .* \('max_concurency' was unexpected\)"),
+        # The sidecar's sourceId and contributorId patterns, and Synapse names
+        ({"BUCKETS__0__source_id": "src/01"}, r"BUCKETS\[0\].source_id: 'src/01' does not match"),
+        ({"BUCKETS__0__source_id": "src-01\n"}, r"BUCKETS\[0\].source_id must match"),
+        # A valid RDDC ID that cannot be in the Synapse names it is part of
+        ({"BUCKETS__0__source_id": "src:01"}, r"BUCKETS\[0\].source_id: 'src:01' does not match"),
+        ({"BUCKETS__1__contributor_id": ""}, r"BUCKETS\[1\].contributor_id must match"),
+        ({"BUCKETS__1__contributor_id": 7}, r"BUCKETS\[1\].contributor_id: 7 is not of type"),
+        # Lambda's memory range, in MB
+        ({"SYNC__prepare_memory_mb": 127}, "SYNC.prepare_memory_mb: 127 is less than"),
+        ({"SYNC__finalize_memory_mb": 10241}, "SYNC.finalize_memory_mb: 10241 is greater than"),
+        ({"SYNC__finalize_memory_mb": "2048"}, "SYNC.finalize_memory_mb: '2048' is not of type"),
+        ({"SYNC__finalize_memory_mb": None}, "SYNC.finalize_memory_mb: None is not of type"),
+        ({"SYNC__prepare_memory_mb": True}, "SYNC.prepare_memory_mb: True is not of type"),
     ],
 )
 def test_invalid_config_rejected(changes, message):
@@ -162,6 +197,14 @@ def test_missing_bucket_field_rejected():
     config = copy.deepcopy(VALID)
     del config["BUCKETS"][0]["bucket_name"]
     with pytest.raises(ValueError, match=r"BUCKETS\[0\]: 'bucket_name' is a required property"):
+        validate_config(config)
+
+
+@pytest.mark.parametrize("field", ["source_id", "contributor_id"])
+def test_missing_source_or_contributor_rejected(field):
+    config = copy.deepcopy(VALID)
+    del config["BUCKETS"][1][field]
+    with pytest.raises(ValueError, match=rf"BUCKETS\[1\]: '{field}' is a required property"):
         validate_config(config)
 
 

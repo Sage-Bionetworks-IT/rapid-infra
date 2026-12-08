@@ -7,6 +7,7 @@ The config files of rapid-infra (AwsConfig, SynapseTemplate) and the objects its
 Every schema, as one draft-07 document: [rapid-config.schema.json](rapid-config.schema.json); as OpenAPI 3.1 components: [openapi.json](openapi.json).
 
 - Configuration: [AwsConfig](#awsconfig), [Sync](#sync), [Bucket](#bucket), [Principals](#principals), [SynapseTemplate](#synapsetemplate), [Project](#project), [Acl](#acl)
+- Pipeline objects: [FileStatus](#filestatus), [Outcome](#outcome), [ReportRow](#reportrow), [RunContext](#runcontext)
 
 ## Adding a provider
 
@@ -19,8 +20,10 @@ A provider needs one entry in each config file, added in one pull request into t
 BUCKETS:
   - bucket_name: rapid-dev-provider-example  # the S3 bucket's name, globally unique; it also ends the stack's name
     service_account_id: "2000003"    # the Synapse user the pipeline runs as for this bucket
-    synapse_owners:                  # owner.txt; the service account is always added
-      team_ids: [1000006]
+    source_id: example-source-dev    # a sidecar's sourceId must equal it
+    contributor_id: example-contributor-dev  # a sidecar's contributorId must equal it
+    synapse_owners:                  # the principals in owner.txt, plus the service account
+      team_ids: [1000006]            # Synapse team IDs
 ```
 
 ```yaml
@@ -63,6 +66,8 @@ projects:
 |---|---|---|---|
 | `max_concurrency` | integer<br>at least 1 | `10` | **Concurrent sync Lambdas.** Per-file sync Lambdas running at once for one sidecar: the Distributed Map's `MaxConcurrency`. The Synapse API's rate is the limit. |
 | `tolerated_failure_percentage` | number<br>0 to 100 | `0` | **Tolerated failure percentage.** The percentage of a folder's files allowed to fail before the execution fails. 0: any failure fails it. |
+| `prepare_memory_mb` (required) | integer<br>128 to 10240 | `2048` | **Prepare memory.** Memory (MB) of the Prepare Lambda, which parses the whole sidecar, within Lambda's range. A run whose sidecar needs more fails. |
+| `finalize_memory_mb` (required) | integer<br>128 to 10240 | `1024` | **Finalize memory.** Memory (MB) of the Finalize Lambda: Lambda's range. |
 | `results_retention_days` | integer<br>at least 1 | `90` | **Results retention.** Days the per-run result files are kept in the results bucket. |
 
 ## Bucket
@@ -73,6 +78,8 @@ projects:
 |---|---|---|---|
 | `bucket_name` (required) | string<br>matches `^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$` |  | **Bucket name.** The globally unique S3 bucket name, unique in `BUCKETS`. It follows S3's naming rules without dots, since it also names the bucket's stack. `config/synapse/{env}.yaml` refers to the bucket by this name. Example: `"rapid-dev-provider-example"`. |
 | `service_account_id` (required) | string<br>matches `^[0-9]+$` |  | **Service account.** The Synapse user ID the pipeline logs in as for this bucket, with the personal access token (PAT) in the GitHub secret `SYNAPSE_AUTH_TOKEN_<id>`; one account can serve many buckets. It is added to `owner.txt`, must be certified, and sets up the bucket's project, since only a storage location's creator can index into it. Example: `"2000003"`. |
+| `source_id` (required) | string<br>matches `^[A-Za-z0-9 _.+'()-]{1,256}$` |  | **Source.** The source the bucket is registered for. Every sidecar's `sourceId` must equal it, so it must also match the pinned RDDC sidecar schema's `sourceId` pattern (synth checks it). It labels every file, and names each batch's report and tasks. A batch's `batchId` is unique within its source. Example: `"example-source-dev"`. |
+| `contributor_id` (required) | string |  | **Contributor.** The contributor the bucket is registered for. Every sidecar's `contributorId` must equal it, so it must also match the pinned RDDC sidecar schema's `contributorId` pattern (synth checks it). It labels every file. Example: `"example-contributor-dev"`. |
 | `synapse_owners` | [Principals](#principals) |  | **owner.txt.** The principals written to the bucket's `owner.txt`, which lists who may create a Synapse storage location on the bucket; the service account is always added. Synapse matches a user, or any team the user is in. |
 
 ## Principals
@@ -130,3 +137,72 @@ edit:
 edit_delete:
   team_ids: [1000007]
 ```
+
+## FileStatus
+
+**File status.** A report row's `status`: what its file is after the run.
+
+| Value | Description |
+|---|---|
+| `null` | **Qualifies.** In the receipt only: the file has no finding, so it is listed for registering. |
+| `REGISTERED` | **Registered.** The file is in Synapse. |
+| `MISSING` | **Missing.** The file is in the sidecar, not in S3. Not registered. |
+| `SIZE_MISMATCH` | **Size mismatch.** The file has an S3 size other than its `contentSize`, or a `contentSize` that is not `<n> B`. Not registered. |
+| `CHECKSUM_MISSING` | **Checksum missing.** The file has no `md5`, or one that is not 32 lowercase hex digits. Not registered. |
+| `UNEXPECTED` | **Unexpected.** The file is in S3, not in the sidecar, or is another sidecar. Not registered. |
+| `ERROR` | **Error.** The sidecar's row of a rejected batch, with every issue in `message`, or a file not registered because the batch was rejected. |
+
+## Outcome
+
+**Outcome.** A run's outcome, Finalize's `outcome`.
+
+| Value | Description |
+|---|---|
+| `SUCCEEDED` | **Succeeded.** Every row qualified or is `REGISTERED`. |
+| `SUCCEEDED_WITH_FINDINGS` | **Succeeded with findings.** The batch was rejected, or a row's status is neither `REGISTERED` nor null (qualified). The execution succeeds. |
+| `FAILED` | **Failed.** A step failed, or a file is `ERROR` in a batch that was not rejected. The execution fails, which emails `ALARM_EMAIL`. |
+
+## ReportRow
+
+**Report row.** One row of a run's report, in its receipt's `rows`: one per file in the sidecar or in S3, plus the sidecar's own row when the batch is rejected. Its columns are in this order. Open: a row may have more keys.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `batchId` (required) | string |  | **Batch.** The run context's `batchId`. |
+| `relativePath` (required) | string |  | **Relative path.** The file's path, relative to the batch folder. |
+| `status` (required) | [FileStatus](#filestatus) |  | **Status.** What the file is after the run. |
+| `expectedSize` (required) | integer or null |  | **Expected size.** The sidecar's `contentSize`, in bytes. |
+| `observedSize` (required) | integer or null |  | **Observed size.** The size S3 lists, in bytes. |
+| `expectedMd5` (required) | string or null |  | **Expected MD5.** The sidecar's `md5`. |
+| `checksumVerification` (required) | string<br>always "UNVERIFIED" |  | **Checksum verification.** Always `UNVERIFIED`: no MD5 is ever verified. |
+| `missingMetadata` (required) | array of string |  | **Missing metadata.** The metadata keys the file lacks. |
+| `s3VersionId` (required) | string or null |  | **S3 version.** The S3 version ID of the file's latest version. |
+| `fileHandleId` (required) | string or null |  | **File handle.** The file's Synapse file handle ID. |
+| `entityId` (required) | string or null |  | **Entity.** The file's Synapse entity and version, `syn<id>.<version>`. |
+| `message` (required) | string or null |  | **Message.** Why the file has its status: every finding, or every issue on a rejected sidecar's row. |
+
+## RunContext
+
+**Run context.** Prepare's output, the only thing the run's later states read; also the `runContext` of the run's receipt, `runs/<runId>/receipt.json` in the results bucket. The project, account and IDs come from config, never from the sidecar.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `runId` (required) | string |  | **Run ID.** The Step Functions execution's name. |
+| `executionArn` (required) | string |  | **Execution ARN.** The Step Functions execution's ARN. |
+| `bucket` (required) | string |  | **Bucket.** The sidecar's bucket, a `BUCKETS` `bucket_name`. |
+| `prefix` (required) | string |  | **Batch folder.** The sidecar's folder, which is the batch, ending in `/`; empty for a sidecar at the bucket's root, which is rejected. |
+| `sidecarKey` (required) | string |  | **Sidecar key.** The sidecar's S3 key. |
+| `sidecarETag` (required) | string |  | **Sidecar ETag.** The sidecar's S3 ETag, without quotes. |
+| `sidecarVersionId` (required) | string |  | **Sidecar version.** The sidecar's S3 version ID. |
+| `sourceId` (required) | string |  | **Source.** The bucket's `source_id`. |
+| `contributorId` (required) | string |  | **Contributor.** The bucket's `contributor_id`. |
+| `batchId` (required) | string |  | **Batch.** The name of the batch's report and tasks: the sidecar's `batchId`, or, for a rejected sidecar, a name made from its folder (`_root` for the bucket's root). |
+| `projectName` (required) | string |  | **Project.** The name of the bucket's Synapse project. |
+| `runAsPrincipalId` (required) | string |  | **Service account.** The bucket's `service_account_id`, which every Synapse call is made as. |
+| `patSecretArn` (required) | string |  | **PAT secret.** The ARN of the pipeline's secret holding the service account's Synapse personal access token (PAT). |
+| `filesAssigneeId` (required) | string or null |  | **Files assignee.** The principal the batch's files task is assigned to; null: unassigned. |
+| `notify` (required) | map of array of string |  | **Notify.** The principals messaged after the run, by list. |
+| `receiptKey` (required) | string |  | **Receipt.** The run's receipt in the results bucket: `runs/<runId>/receipt.json`, with the run context, the issues and the report rows. |
+| `itemsKey` (required) | string |  | **Items.** The files to register, in the results bucket: `runs/<runId>/items.json`; empty when the batch is rejected. |
+| `itemCount` (required) | integer<br>at least 0 |  | **Item count.** How many files are listed for registering. |
+| `rejected` (required) | boolean |  | **Rejected.** Whether the batch is rejected: then no file is registered. |

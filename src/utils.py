@@ -5,7 +5,7 @@ from typing import Any, Dict
 
 import yaml
 
-from src import config_schema
+from src import config_schema, rddc_sidecar
 
 # sandbox: a personal test account, deployed from a laptop (config/aws/sandbox.yaml); never by CI
 VALID_ENVS = {"dev", "prod", "sandbox"}
@@ -14,6 +14,14 @@ VALID_ENVS = {"dev", "prod", "sandbox"}
 # without dots: the bucket name is in its stack's name, where dots are not allowed (and AWS
 # advises against them, as they break virtual-hosted-style HTTPS)
 _BUCKET_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$")
+
+# The sidecar's sourceId and contributorId must equal a bucket's source_id and contributor_id,
+# so the bucket's fields must match the pinned RDDC schema's patterns for them
+_SIDECAR_PROPERTIES = rddc_sidecar.schema()["properties"]
+_SIDECAR_IDS = {
+    field: re.compile(_SIDECAR_PROPERTIES[sidecar_field]["pattern"])
+    for field, sidecar_field in (("source_id", "sourceId"), ("contributor_id", "contributorId"))
+}
 
 
 def _deep_merge(base: dict, override: dict) -> dict:
@@ -85,13 +93,20 @@ def _read_file(path: Path) -> Dict[str, Any]:
 def validate_config(config: Dict[str, Any]) -> None:
     """
     Fail synth early, naming the offending key, instead of at deploy time: the config must follow
-    the AwsConfig schema (schema/src/), and no two buckets may have the same bucket_name.
+    the AwsConfig schema (schema/src/), no two buckets may have the same bucket_name, and each
+    bucket's source_id and contributor_id must match the pinned RDDC schema's patterns.
     """
     config_schema.check("AwsConfig", config)
     seen = set()
     for i, bucket in enumerate(config.get("BUCKETS") or []):
+        where = f"BUCKETS[{i}]"
         if bucket["bucket_name"] in seen:
             raise ValueError(
-                f"BUCKETS[{i}].bucket_name '{bucket['bucket_name']}' is used by another bucket"
+                f"{where}.bucket_name '{bucket['bucket_name']}' is used by another bucket"
             )
         seen.add(bucket["bucket_name"])
+        for field, pattern in _SIDECAR_IDS.items():
+            if not pattern.fullmatch(bucket[field]):
+                raise ValueError(
+                    f"{where}.{field} must match {pattern.pattern}, got '{bucket[field]}'"
+                )

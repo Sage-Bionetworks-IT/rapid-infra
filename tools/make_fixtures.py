@@ -346,10 +346,20 @@ def write(out, bucket, source_id, contributor_id, batch_id, files=None) -> str:
     out = Path(out)
     version = rddc_sidecar.schema()["version"]
     ids = bucket, source_id, contributor_id
+    # A rejected sidecar's report is named after its folder. These batches are uploaded to a
+    # folder their sidecar's url does not name
+    folders = {
+        "reject-invalid-json": f"{source_id}/{batch_id}-reject-invalid-json",
+        "reject-url": f"{source_id}/{batch_id}-reject-url",
+    }
     rows = []
     for name, (sidecar, data), upload, outcome, expected in fixtures(*ids, batch_id, version):
         write_batch(out / name, sidecar, data)
         bid = batch_id if name.startswith("good") else f"{batch_id}-{name}"
+        if name in folders:
+            bid = "_" + folders[name].replace("/", "_")
+        elif expected.startswith("`_sidecar.json` `ERROR`"):
+            bid = "_" + sidecar["url"].split("/", 3)[3].rstrip("/").replace("/", "_")
         rows.append(f"| `{name}` | `{bid}` | {upload} | `{outcome}` | {expected} |")
     if files is not None:
         write_large(out / "large", *ids, f"{batch_id}-large", version, files)

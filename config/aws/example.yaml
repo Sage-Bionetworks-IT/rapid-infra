@@ -4,5 +4,7 @@
 BUCKETS:
   - bucket_name: rapid-dev-provider-example  # the S3 bucket's name, globally unique; it also ends the stack's name
     service_account_id: "2000003"    # the Synapse user the pipeline runs as for this bucket
-    synapse_owners:                  # owner.txt; the service account is always added
-      team_ids: [1000006]
+    source_id: example-source-dev    # a sidecar's sourceId must equal it
+    contributor_id: example-contributor-dev  # a sidecar's contributorId must equal it
+    synapse_owners:                  # the principals in owner.txt, plus the service account
+      team_ids: [1000006]            # Synapse team IDs
