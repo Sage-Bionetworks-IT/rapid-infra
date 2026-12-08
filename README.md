@@ -140,9 +140,8 @@ failed jobs".
   only what uploading needs: `DenyStsRead` denies them `s3:GetObject*` on every object. All of
   Synapse's account is denied `s3:PutObject*` and `s3:DeleteObject*` on every key ending in
   `owner.txt` (`DenySynapseOwnerFileWrite`: Synapse never needs to write or delete an
-  `owner.txt`; the deploy writes the root one), and `s3:DeleteObjectVersion` on every object
-  (`DenySynapseVersionDelete`), so every version is kept. STS sessions still
-  keep `s3:DeleteObject`, so an uploader can remove the extra files a report names.
+  `owner.txt`; the deploy writes the root one). STS sessions still keep `s3:DeleteObject`, so
+  an uploader can remove the extra files a report names.
 
 ### Alarms
 
@@ -490,15 +489,15 @@ upload. Its logs, with log file validation, are in a private, retained SSE-S3 bu
 `SidecarTrailBucketName` output) and expire after `SYNC.trail_retention_days` (365).
 
 For each such event, a recorder Lambda writes
-`submitters/<bucket>/<key>/<version>.json` in the results bucket: the Synapse user ID in the
+`submitters/<bucket>/<key>/<request ID>.json` in the results bucket: the Synapse user ID in the
 Synapse STS session's name (`sts-<user ID>-<entity ID>`), or none for a write with other
 credentials. Before the Map, `WaitForSubmitter` waits up to `SYNC.submitter_wait_seconds` (300;
-at most 840) for the record of the sidecar version the run read; CloudTrail usually delivers
-within 5 minutes. Without a user the run goes on: no file it lists has a `submittedBy` (one an
-earlier run set is removed), and the sidecar's row is `METADATA_MISSING` with `submittedBy`
-in its `missingMetadata`. Its message gives the cause: a record that names no user means the
-sidecar was "not uploaded with Synapse STS credentials"; no record by then means "CloudTrail's
-record of the upload did not arrive in time".
+at most 840) for the record of the upload that started the run (the same S3 request ID);
+CloudTrail usually delivers within 5 minutes. Without a user the run goes on: no file it lists
+has a `submittedBy` (one an earlier run set is removed), and the sidecar's row is
+`METADATA_MISSING` with `submittedBy` in its `missingMetadata`. Its message gives the cause: a
+record that names no user means the sidecar was "not uploaded with Synapse STS credentials"; no
+record by then means "CloudTrail's record of the upload did not arrive in time".
 
 ### One sync per batch
 
@@ -535,6 +534,20 @@ python tools/make_fixtures.py --bucket <bucket> --source-id <source_id> \
 writes synthetic batches: valid ones, changed ones, and one for each rejection and each file
 finding, plus `./fixtures/EXPECTED.md`, which says how to upload each and what its report should
 show. `--files N` adds a batch of N files.
+
+## Limits
+
+| Limit | Value | |
+|---|---|---|
+| File size | 5 TB | S3's object limit. No file is read, so a file's size does not slow its indexing |
+| Run time | `SYNC.run_timeout_hours` (24) | the state machine's timeout. Uploading the same sidecar again resumes a run that stopped |
+| Notification recipients | 50 distinct team or user IDs per project | Synapse's limit per message, a team counting as one; config validation enforces it |
+| Messages | 10 a minute from one sender | Synapse's limit; a throttled message is retried for up to 2 minutes |
+| `submittedBy` wait | `SYNC.submitter_wait_seconds` (300, at most 840) | how long a run waits for CloudTrail's record of who uploaded the sidecar |
+
+They are AWS's or Synapse's limits, or config. Neither a sidecar's size nor a batch's file count
+has a limit of its own: a batch that outgrows Prepare's or Finalize's memory, or the run's time,
+fails or times out, and those are raised in config ([Configuration](#configuration)).
 
 ## Indexing code
 

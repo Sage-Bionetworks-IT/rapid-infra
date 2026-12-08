@@ -9,4 +9,4 @@ BUCKETS:
     s3_user_arns: []                 # optional: IAM principals with read/write (not needed with STS)
     s3_admin_arns: []
     deny_delete_arns: []
-    versioned: false
+    versioned: false                 # optional, default false

@@ -190,7 +190,7 @@ def upload(s3, sidecar, files, prefix=PREFIX, name="_sidecar.json", bucket=BUCKE
 
 def run(key=KEY, bucket=BUCKET, execution_arn=ARN):
     event = {
-        "detail": {"bucket": {"name": bucket}, "object": {"key": key}},
+        "detail": {"bucket": {"name": bucket}, "object": {"key": key}, "request-id": "req-1"},
         "runId": "run-1",
         "executionArn": execution_arn,
         "sources": copy.deepcopy(SOURCES),
@@ -223,6 +223,7 @@ def test_good_batch(s3):
         "prefix": PREFIX,
         "sidecarKey": KEY,
         "sidecarVersionId": s3.objects[(BUCKET, KEY)]["version"],
+        "sidecarRequestId": "req-1",
         "sourceId": SOURCE,
         "contributorId": CONTRIBUTOR,
         "batchId": BATCH,
@@ -920,6 +921,16 @@ def test_only_the_latest_version_of_each_object_counts(s3):
     assert found["docs/README.txt"]["status"] == "MISSING"
     assert found[VISITS]["status"] == "SIZE_MISMATCH"
     assert found[VISITS]["s3VersionId"] == s3.objects[(BUCKET, f"{PREFIX}{VISITS}")]["version"]
+
+
+def test_an_unversioned_buckets_objects_have_no_version_id(s3):
+    sidecar, files = good()
+    upload(s3, sidecar, files)
+    s3.objects[(BUCKET, f"{PREFIX}{VISITS}")]["version"] = "null"  # as S3 lists it
+
+    run()
+
+    assert rows(s3)[VISITS]["s3VersionId"] is None
 
 
 @pytest.mark.parametrize(

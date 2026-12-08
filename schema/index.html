@@ -357,7 +357,7 @@ BUCKETS:
     s3_user_arns: []                 # optional: IAM principals with read/write (not needed with STS)
     s3_admin_arns: []
     deny_delete_arns: []
-    versioned: false</code></pre>
+    versioned: false                 # optional, default false</code></pre>
 <pre><code># config/synapse/dev.yaml
 projects:
   - name: RAPID dev provider example # Synapse project names are global
@@ -630,6 +630,7 @@ failure:
 <tr id="RunContext.prefix"><td><code>prefix</code><br>required</td><td>string</td><td></td><td><b>Batch folder.</b> The sidecar's folder, which is the batch, ending in <code>/</code>; empty for a sidecar at the bucket's root, which is rejected.</td></tr>
 <tr id="RunContext.sidecarKey"><td><code>sidecarKey</code><br>required</td><td>string</td><td></td><td><b>Sidecar key.</b> The sidecar's S3 key.</td></tr>
 <tr id="RunContext.sidecarVersionId"><td><code>sidecarVersionId</code><br>required</td><td>string or null</td><td></td><td><b>Sidecar version.</b> The sidecar's S3 version ID; null when the bucket is not versioned.</td></tr>
+<tr id="RunContext.sidecarRequestId"><td><code>sidecarRequestId</code><br>required</td><td>string</td><td></td><td><b>Sidecar upload request.</b> The S3 request ID of the sidecar's upload, which its CloudTrail record has too: WaitForSubmitter finds the uploader by it.</td></tr>
 <tr id="RunContext.sourceId"><td><code>sourceId</code><br>required</td><td>string</td><td></td><td><b>Source.</b> The bucket's <code>source_id</code>.</td></tr>
 <tr id="RunContext.contributorId"><td><code>contributorId</code><br>required</td><td>string</td><td></td><td><b>Contributor.</b> The bucket's <code>contributor_id</code>.</td></tr>
 <tr id="RunContext.batchId"><td><code>batchId</code><br>required</td><td>string</td><td></td><td><b>Batch.</b> The name of the batch's report and tasks: the sidecar's <code>batchId</code> if its <code>url</code> is its own folder, else a name made from the folder (<code>_root</code> for the bucket's root).</td></tr>

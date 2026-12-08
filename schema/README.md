@@ -25,7 +25,7 @@ BUCKETS:
     s3_user_arns: []                 # optional: IAM principals with read/write (not needed with STS)
     s3_admin_arns: []
     deny_delete_arns: []
-    versioned: false
+    versioned: false                 # optional, default false
 ```
 
 ```yaml
@@ -286,6 +286,7 @@ failure:
 | `prefix` (required) | string |  | **Batch folder.** The sidecar's folder, which is the batch, ending in `/`; empty for a sidecar at the bucket's root, which is rejected. |
 | `sidecarKey` (required) | string |  | **Sidecar key.** The sidecar's S3 key. |
 | `sidecarVersionId` (required) | string or null |  | **Sidecar version.** The sidecar's S3 version ID; null when the bucket is not versioned. |
+| `sidecarRequestId` (required) | string |  | **Sidecar upload request.** The S3 request ID of the sidecar's upload, which its CloudTrail record has too: WaitForSubmitter finds the uploader by it. |
 | `sourceId` (required) | string |  | **Source.** The bucket's `source_id`. |
 | `contributorId` (required) | string |  | **Contributor.** The bucket's `contributor_id`. |
 | `batchId` (required) | string |  | **Batch.** The name of the batch's report and tasks: the sidecar's `batchId` if its `url` is its own folder, else a name made from the folder (`_root` for the bucket's root). |

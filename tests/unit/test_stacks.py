@@ -210,6 +210,11 @@ def test_bucket_is_private_retained_and_sends_events(bucket_template):
     )
 
 
+def test_bucket_is_unversioned_by_default(bucket_template):
+    (bucket,) = bucket_template.find_resources("AWS::S3::Bucket").values()
+    assert "VersioningConfiguration" not in bucket["Properties"]
+
+
 def test_bucket_policy_grants_synapse_and_provider(bucket_template):
     statements = _statements(bucket_template, "AWS::S3::BucketPolicy")
     principals = statements["WriteAccess"]["Principal"]["AWS"]
