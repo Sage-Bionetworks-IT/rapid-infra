@@ -1,6 +1,6 @@
 """
-Last step of every sync execution that Prepare did not turn away as busy: the run's outcome,
-and the batch's lock released.
+Last step of every sync execution that Prepare did not turn away as busy: the report rows, the
+run's outcome, and the batch's lock released.
 
 Input:  the execution's state: Prepare's run context, plus "error" ({"Error", "Cause"}) when a
         later step failed and was caught.
@@ -25,16 +25,68 @@ s3 = boto3.client("s3")
 
 RESULTS_BUCKET = os.environ["RESULTS_BUCKET"]
 
+NOT_PROCESSED = {"status": "ERROR", "message": "not processed"}
+
 
 def handler(event, _context):
     try:
-        receipt = s3.get_object(Bucket=RESULTS_BUCKET, Key=event["receiptKey"])["Body"].read()
-        rows = json.loads(receipt)["rows"]
+        rows = report_rows(event)
         result = {"outcome": outcome(rows, rejected=event["rejected"], failed="error" in event)}
     finally:
         release_lock(event["bucket"], event["prefix"], event["executionArn"])
     logger.info(json.dumps({"event": "run_finalized", "runId": event["runId"], **result}))
     return result
+
+
+def report_rows(event: dict) -> list:
+    """
+    The receipt's rows, each that qualified (status None) completed with its file's Map
+    result: REGISTERED or ERROR, its message, fileHandleId and entityId. A file without a result
+    (its batch never ran, or the Map did not) is ERROR "not processed".
+    """
+    rows = json.loads(_read(event["receiptKey"]))["rows"]
+    results = map_results(event["mapResultsPrefix"])
+    for row in rows:
+        if row["status"] is None:
+            row.update(results.get(row["relativePath"], NOT_PROCESSED))
+    return rows
+
+
+def map_results(prefix: str) -> dict:
+    """
+    {relativePath: result} from the Map Run's ResultWriter files under prefix/: the sync
+    Lambda's results of each SUCCEEDED batch, and ERROR "indexing failed (<the batch's Error>)"
+    for each file of a FAILED (failed, timed-out or aborted) one, whose Cause is logged, not
+    reported. PENDING batches never ran. A Map Run that failed may have written no manifest: then
+    there is no result.
+    """
+    listing = s3.list_objects_v2(Bucket=RESULTS_BUCKET, Prefix=f"{prefix}/")
+    manifests = [
+        o["Key"] for o in listing.get("Contents", []) if o["Key"].endswith("/manifest.json")
+    ]
+    results = {}
+    for manifest in manifests:
+        files = json.loads(_read(manifest))["ResultFiles"]
+        # Each batch's Input and Output are JSON strings
+        for batch in _records(files.get("SUCCEEDED", [])):
+            for result in json.loads(batch["Output"])["results"]:
+                results[result["relativePath"]] = result
+        for batch in _records(files.get("FAILED", [])):
+            error, cause = batch.get("Error"), batch.get("Cause")
+            logger.warning(json.dumps({"event": "batch_failed", "error": error, "cause": cause}))
+            message = f"indexing failed ({error})" if error else "indexing failed"
+            for item in json.loads(batch["Input"])["Items"]:
+                results[item["relativePath"]] = {"status": "ERROR", "message": message}
+    return results
+
+
+def _records(result_files: list):
+    for result_file in result_files:
+        yield from json.loads(_read(result_file["Key"]))
+
+
+def _read(key: str) -> bytes:
+    return s3.get_object(Bucket=RESULTS_BUCKET, Key=key)["Body"].read()
 
 
 def outcome(rows: list, *, rejected: bool, failed: bool) -> str:

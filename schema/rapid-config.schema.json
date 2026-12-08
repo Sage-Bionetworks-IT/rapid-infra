@@ -274,7 +274,7 @@
         {
           "const": "REGISTERED",
           "title": "Registered",
-          "description": "The file is in Synapse."
+          "description": "The file is in Synapse: `message` is `created`, `new version` or `unchanged`."
         },
         {
           "const": "MISSING",
@@ -299,7 +299,7 @@
         {
           "const": "ERROR",
           "title": "Error",
-          "description": "The sidecar's row of a rejected batch, with every issue in `message`, or a file not registered because the batch was rejected."
+          "description": "The sidecar's row of a rejected batch, with every issue in `message`, a file not registered because the batch was rejected, or a file that failed (`indexing failed`) or was not processed (`not processed`)."
         }
       ]
     },
@@ -633,6 +633,11 @@
           "description": "The files to register, in the results bucket: `runs/<runId>/items.json`; empty when the batch is rejected.",
           "type": "string"
         },
+        "mapResultsPrefix": {
+          "title": "Map results",
+          "description": "Where the Distributed Map writes its results, for Finalize: `runs/<runId>/map` in the results bucket.",
+          "type": "string"
+        },
         "itemCount": {
           "title": "Item count",
           "description": "How many files are listed for registering.",
@@ -668,6 +673,7 @@
         "notify",
         "receiptKey",
         "itemsKey",
+        "mapResultsPrefix",
         "itemCount",
         "rejected",
         "busy"
@@ -699,12 +705,19 @@
       "description": "`SYNC`: how the pipeline syncs a folder once its sidecar lands.",
       "type": "object",
       "properties": {
-        "max_concurrency": {
-          "title": "Concurrent sync Lambdas",
-          "description": "Per-file sync Lambdas running at once for one sidecar: the Distributed Map's `MaxConcurrency`. The Synapse API's rate is the limit.",
+        "files_per_batch": {
+          "title": "Files per sync run",
+          "description": "Files each sync Lambda run indexes, a batch of the Distributed Map; 1: one file per run. Set with `max_concurrency` from a measurement of a large batch.",
           "type": "integer",
           "minimum": 1,
-          "default": 10
+          "default": 25
+        },
+        "max_concurrency": {
+          "title": "Concurrent sync Lambdas",
+          "description": "Sync Lambdas running at once for one sidecar: the Distributed Map's `MaxConcurrency`. The Synapse API's rate is the limit.",
+          "type": "integer",
+          "minimum": 1,
+          "default": 20
         },
         "tolerated_failure_percentage": {
           "title": "Tolerated failure percentage",
@@ -722,6 +735,14 @@
           "maximum": 10240,
           "default": 2048
         },
+        "sync_memory_mb": {
+          "title": "Sync memory",
+          "description": "Memory (MB) of the sync Lambda, each run a batch of `files_per_batch` files: Lambda's range.",
+          "type": "integer",
+          "minimum": 128,
+          "maximum": 10240,
+          "default": 1024
+        },
         "finalize_memory_mb": {
           "title": "Finalize memory",
           "description": "Memory (MB) of the Finalize Lambda: Lambda's range.",
@@ -729,6 +750,14 @@
           "minimum": 128,
           "maximum": 10240,
           "default": 1024
+        },
+        "run_timeout_hours": {
+          "title": "Run timeout",
+          "description": "Hours a run may take before the state machine times it out: up to a year.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8760,
+          "default": 24
         },
         "results_retention_days": {
           "title": "Results retention",
@@ -739,8 +768,11 @@
         }
       },
       "required": [
+        "files_per_batch",
         "prepare_memory_mb",
-        "finalize_memory_mb"
+        "sync_memory_mb",
+        "finalize_memory_mb",
+        "run_timeout_hours"
       ],
       "additionalProperties": false
     }

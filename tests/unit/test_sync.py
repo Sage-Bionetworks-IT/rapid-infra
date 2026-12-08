@@ -1,8 +1,24 @@
+import asyncio
+from types import SimpleNamespace
+
+import httpx
 import pytest
+import requests
+import synapseclient
+from synapseclient.core import retry
+from synapseclient.core.exceptions import SynapseHTTPError
 
 import sync
 
 SECRET_A, SECRET_B = "arn:secret:1234567", "arn:secret:7654321"
+BROKEN = "arn:secret:broken"
+MD5 = "5d41402abc4b2a76b9719d911017c592"
+REGISTERED = {
+    "status": "REGISTERED",
+    "message": "created",
+    "fileHandleId": "7",
+    "entityId": "syn9.1",
+}
 
 
 @pytest.fixture(autouse=True)
@@ -22,6 +38,8 @@ def env(monkeypatch):
 
         def login(self, authToken, silent):
             calls["login"].append(authToken)
+            if authToken == f"pat-{BROKEN}":
+                raise RuntimeError("Synapse 503")
             self.pat = authToken
 
     def fake_resolve(syn, project_name, bucket):
@@ -30,27 +48,41 @@ def env(monkeypatch):
             raise RuntimeError("Synapse 503")
         return "syn1", 42
 
-    def fake_index(syn, s3, **kwargs):
+    def fake_index(syn, **kwargs):
         calls["index"].append((syn.pat, kwargs))
         if kwargs["key"].endswith("boom.csv"):
             raise RuntimeError("Synapse 503")
-        return {"status": "created", "entity_id": "syn9"}
+        return {"message": "created", "fileHandleId": "7", "entityId": "syn9.1"}
 
     monkeypatch.setattr(sync, "secrets", FakeSecrets())
     monkeypatch.setattr(sync.synapseclient, "Synapse", FakeSynapse)
     monkeypatch.setattr(sync, "resolve_synapse_storage", fake_resolve)
-    monkeypatch.setattr(sync, "index_object", fake_index)
+    monkeypatch.setattr(sync, "index_file", fake_index)
     yield calls
     sync._clients.clear()
 
 
-def _item(key, secret_arn=SECRET_A):
+def _batch(*paths, secret_arn=SECRET_A):
+    """A Map child's input: items.json elements and the ItemBatcher's BatchInput."""
     return {
-        "bucket": "provider-a",
-        "key": key,
-        "project_id": "syn1",
-        "storage_location_id": 42,
-        "pat_secret_arn": secret_arn,
+        "Items": [
+            {
+                "relativePath": path,
+                "key": f"src-01/b-01/{path}",
+                "size": 5,
+                "md5": MD5,
+                "versionId": "v1",
+            }
+            for path in paths
+        ],
+        "BatchInput": {
+            "bucket": "provider-a",
+            "prefix": "src-01/b-01/",
+            "batchId": "b-01",
+            "projectId": "syn1",
+            "dataStorageLocationId": 42,
+            "patSecretArn": secret_arn,
+        },
     }
 
 
@@ -81,66 +113,119 @@ def test_resolve_storage_error_resets_login(env):
     assert len(env["login"]) == 2
 
 
-def test_indexes_a_file_with_the_given_location(env):
-    assert sync.handler(_item("b/data.csv"), None) == {
-        "key": "b/data.csv",
-        "status": "created",
-        "entity_id": "syn9",
+def test_indexes_each_file_with_the_batch_input(env):
+    assert sync.handler(_batch("data.csv", "sub/more.csv"), None) == {
+        "results": [
+            {"relativePath": "data.csv", **REGISTERED},
+            {"relativePath": "sub/more.csv", **REGISTERED},
+        ]
     }
     assert env["index"] == [
         (
             f"pat-{SECRET_A}",
             {
                 "bucket": "provider-a",
-                "key": "b/data.csv",
+                "key": f"src-01/b-01/{path}",
+                "size": 5,
+                "md5": MD5,
                 "project_id": "syn1",
                 "storage_location_id": 42,
             },
         )
+        for path in ("data.csv", "sub/more.csv")
     ]
-    assert env["resolve"] == []  # resolved once per execution, not per file
+    assert env["resolve"] == []  # resolved once per execution, not per batch
 
 
-@pytest.mark.parametrize(
-    "key, reason",
-    [
-        ("b/", "folder marker"),
-        ("b/b_sidecar.json", "sidecar"),
-        ("b/_sidecar.json", "sidecar"),
-        ("b/nested/other_sidecar.json", "sidecar"),
-    ],
-)
-def test_skips(env, key, reason):
-    assert sync.handler(_item(key), None) == {"key": key, "status": "skipped", "reason": reason}
+def test_a_files_error_does_not_lose_the_others(env, caplog):
+    results = sync.handler(_batch("1.csv", "boom.csv", "2.csv"), None)["results"]
+    assert results == [
+        {"relativePath": "1.csv", **REGISTERED},
+        {
+            "relativePath": "boom.csv",
+            "status": "ERROR",
+            "message": "indexing failed (RuntimeError)",
+            "fileHandleId": None,
+            "entityId": None,
+        },
+        {"relativePath": "2.csv", **REGISTERED},
+    ]
+    assert len(env["index"]) == 3
+    # The exception's message is logged, not reported
+    assert "Synapse 503" in caplog.text
+
+
+def test_a_files_error_clears_the_folder_cache(env):
+    # A folder deleted in Synapse: the file fails, and its retry looks every folder up again
+    sync.folder_ids[("syn1", "/src-01")] = "syn3"
+    sync.handler(_batch("1.csv", "boom.csv"), None)
+    assert sync.folder_ids == {}
+
+
+def test_a_failed_login_fails_the_batch(env):
+    # Step Functions retries the batch
+    with pytest.raises(RuntimeError):
+        sync.handler(_batch("1.csv", secret_arn=BROKEN), None)
     assert env["index"] == []
 
 
 def test_login_reused_while_warm(env):
-    sync.handler(_item("b/1.csv"), None)
-    sync.handler(_item("b/2.csv"), None)
+    sync.handler(_batch("1.csv", "2.csv"), None)
+    sync.handler(_batch("3.csv"), None)
     assert len(env["login"]) == 1
 
 
 def test_one_login_per_service_account(env):
     for secret_arn in (SECRET_A, SECRET_B, SECRET_A, SECRET_B):
-        sync.handler(_item("b/1.csv", secret_arn), None)
+        sync.handler(_batch("1.csv", secret_arn=secret_arn), None)
     assert env["login"] == [f"pat-{SECRET_A}", f"pat-{SECRET_B}"]
     assert [pat for pat, _ in env["index"]] == [f"pat-{arn}" for arn in (SECRET_A, SECRET_B) * 2]
 
 
-def test_error_resets_login(env):
-    sync.handler(_item("b/1.csv"), None)
-    with pytest.raises(RuntimeError):
-        sync.handler(_item("b/boom.csv"), None)
-    sync.handler(_item("b/2.csv"), None)
+def test_a_files_error_resets_login(env):
+    sync.handler(_batch("1.csv", "boom.csv", "2.csv"), None)
     assert len(env["login"]) == 2
+    assert [pat for pat, _ in env["index"]] == [f"pat-{SECRET_A}"] * 3
 
 
 def test_error_resets_only_that_accounts_login(env):
-    sync.handler(_item("b/1.csv", SECRET_A), None)
-    sync.handler(_item("b/1.csv", SECRET_B), None)
-    with pytest.raises(RuntimeError):
-        sync.handler(_item("b/boom.csv", SECRET_A), None)
-    sync.handler(_item("b/2.csv", SECRET_A), None)
-    sync.handler(_item("b/2.csv", SECRET_B), None)
+    sync.handler(_batch("1.csv", secret_arn=SECRET_A), None)
+    sync.handler(_batch("1.csv", secret_arn=SECRET_B), None)
+    sync.handler(_batch("boom.csv", "2.csv", secret_arn=SECRET_A), None)
+    sync.handler(_batch("2.csv", secret_arn=SECRET_B), None)
     assert env["login"] == [f"pat-{SECRET_A}", f"pat-{SECRET_B}", f"pat-{SECRET_A}"]
+
+
+def test_a_synapse_call_that_keeps_failing_gives_up_after_about_a_minute(monkeypatch):
+    """
+    A persistent 500 is retried for about a minute (the waits between tries) on both of
+    synapseclient's paths, then raised.
+    """
+    waits = []
+
+    async def no_sleep(seconds):
+        waits.append(seconds)
+
+    monkeypatch.setattr(retry, "asyncio", SimpleNamespace(sleep=no_sleep))
+    monkeypatch.setattr(retry, "doze", waits.append)
+    # A real client: the env fixture fakes only synapseclient.Synapse
+    syn = synapseclient.client.Synapse(skip_checks=True, silent=True, cache_client=False)
+    failing = httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(500)))
+
+    class FailingSession:
+        def get(self, *_, **__):
+            response = requests.Response()
+            response.status_code, response._content = 500, b""
+            return response
+
+    def waited(call):
+        waits.clear()
+        with pytest.raises(SynapseHTTPError):
+            call()
+        return sum(waits)
+
+    session = {"requests_session_async_synapse": failing}
+    # The models' path (File.store(), RecordSet.store(), ...): rest_*_async
+    assert 60 <= waited(lambda: asyncio.run(syn.rest_get_async("/entity/syn1", **session))) < 75
+    # restGET, restPUT, ...
+    assert 30 < waited(lambda: syn.restGET("/entity/syn1", requests_session=FailingSession())) < 95

@@ -26,12 +26,13 @@ provider (contribute.py, STS credentials from <project>/sts)
                         and service account come from config
         ResolveStorage  look up the project and its (non-STS) storage location on the bucket
                         (set up after each deploy by tools/setup_synapse_projects.py, never here)
-        SyncFiles       Distributed Map over every object under <folder>/ (not for a rejected
-                        batch)
-                          → sync Lambda per object: Synapse folders for the key's path,
-                            then an external S3 file handle + File entity, at
-                            <project>/<folder>/... (the same path as in S3)
-        Finalize        the run's outcome; releases the lock
+        SyncFiles       Distributed Map over the files to register (not for a rejected batch),
+                        SYNC.files_per_batch at a time
+                          → sync Lambda per batch, for each file: Synapse folders for the key's
+                            path, then an external S3 file handle + File entity, at
+                            <project>/<folder>/... (the same path as in S3), with the
+                            sidecar's MD5 and the listed size (no object is read)
+        Finalize        each file's result and the run's outcome; releases the lock
     → receipts and per-file results in the results bucket; a failed execution emails ALARM_EMAIL
 ```
 
@@ -163,9 +164,11 @@ bucket's service account always among them. Providers do not need to be in it: t
 service account's locations (Synapse uploads, STS credentials), which takes permission on the
 project, not ownership of the bucket.
 
-`SYNC` in `config/aws/base.yaml` sizes the pipeline: `prepare_memory_mb` (2048) and
-`finalize_memory_mb` (1024) are the Prepare and Finalize Lambdas' memory (128 to 10240 MB). A
-batch that outgrows them fails; raise them in config and deploy.
+`SYNC` in `config/aws/base.yaml` sizes the pipeline: `prepare_memory_mb` (2048),
+`sync_memory_mb` (1024) and `finalize_memory_mb` (1024) are the Prepare, sync and Finalize
+Lambdas' memory (128 to 10240 MB), and `run_timeout_hours` (24, at most 8760) is how long a run
+may take before the state machine times it out. A batch that outgrows them fails or times out;
+raise them in config and deploy.
 
 Each bucket names its Synapse service account (`service_account_id`): the pipeline logs in as it
 for that bucket, and the setup creates the bucket's project and storage locations as it (only a
@@ -248,10 +251,14 @@ uploaded.
   lists the folder for sizes, and never reads a data file.
 - The Synapse project is taken from config, never from the sidecar, so a provider cannot index
   into another project.
-- An accepted batch is synced as before: everything under `<folder>/`, including subfolders.
-  Sidecars and folder markers are skipped. Re-uploading the sidecar re-runs the folder. Files
-  with an unchanged MD5 are left alone; a changed file becomes a new version of its Synapse
-  entity.
+- An accepted batch registers each file that has no finding (below), in subfolders too, with
+  the sidecar's `md5` and the size S3 lists. No data file is read: the sync Lambda has no
+  permission on the provider buckets, and the MD5 is never verified.
+- Re-uploading the sidecar re-runs the batch against live Synapse: a file whose Synapse file has
+  the same MD5 and size is left alone (`unchanged`, no write), a file with another MD5 or size
+  becomes a new version of its Synapse entity (`new version`), and a new one is `created`. So a
+  run that failed partway keeps what it registered, and the same sidecar uploaded again
+  finishes it.
 - Deleting from S3 does **not** delete from Synapse.
 
 ### Checks
@@ -284,8 +291,11 @@ under the folder) gets a row. Only a file without a finding is listed for regist
 | `CHECKSUM_MISSING` | has no `md5`, or one that is not 32 lowercase hex digits (MD5s are never verified) |
 | `UNEXPECTED` | is in S3, not in the sidecar (or is another sidecar) |
 
-Finalize gives each run an outcome: `SUCCEEDED`, `SUCCEEDED_WITH_FINDINGS` (a rejection or any
-finding; the execution succeeds) or `FAILED` (a step failed; the execution fails).
+Each listed file's row gets its result from the Map: `REGISTERED` (`created`, `new version` or
+`unchanged`), or `ERROR` with the reason; a file the Map did not process is `ERROR`
+`not processed`. Finalize then gives each run an outcome: `SUCCEEDED`,
+`SUCCEEDED_WITH_FINDINGS` (a rejection or any finding; the execution succeeds) or `FAILED` (a
+step or a file failed; the execution fails).
 
 ### One sync per batch
 
@@ -328,10 +338,10 @@ show. `--files N` adds a batch of N files.
 `src/lambda_sync/indexer.py` is ported from
 [s3-synapse-sync](https://github.com/Sage-Bionetworks/s3-synapse-sync) (Apache-2.0; attribution
 in the module docstring). Only the indexing core is taken: not its S3-notification handler,
-Minerva/Batch processing or HTAN-specific configuration. It uses synapseclient's object models
-(`synapseclient.models`), not the client methods deprecated in 4.x; the Synapse Lambdas run with
-`PYTHONWARNINGS=default::DeprecationWarning`, so any new deprecation shows up in their logs. The
-module docstring lists what changed.
+Minerva/Batch processing or HTAN-specific configuration, and it makes no S3 call. It uses
+synapseclient's object models (`synapseclient.models`), not the client methods deprecated in 4.x;
+the Synapse Lambdas run with `PYTHONWARNINGS=default::DeprecationWarning`, so any new deprecation
+shows up in their logs. The module docstring lists what changed.
 
 ## Development
 
@@ -442,6 +452,10 @@ aws --profile <profile> stepfunctions list-executions --state-machine-arn \
 ```
 
 Each run's receipt and items (`runs/<execution name>/`) and the Map's per-file results
-(`created` / `updated` / `unchanged` / `skipped`, or the error) are under `runs/` in the
-`ResultsBucketName` output bucket. Lambda logs carry one `{"event": "file_sync", ...}` line per
+(`runs/<execution name>/map/`: `REGISTERED` with `created` / `new version` / `unchanged`, or
+`ERROR` with the error) are in the `ResultsBucketName` output bucket. Lambda logs carry one `{"event": "file_sync", ...}` line per
 file.
+
+Each sync Lambda run indexes `SYNC.files_per_batch` files (`config/aws/base.yaml`, default 25;
+1 is one file per run), and `SYNC.max_concurrency` (default 20) run at once. Both are set from a
+sandbox measurement of a large batch, with no code change.

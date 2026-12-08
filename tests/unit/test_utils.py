@@ -9,7 +9,13 @@ from src.utils import _deep_merge, load_context_config, validate_config
 VALID = {
     "PROJECT_NAME": "rapid",
     "SYNAPSE": {"aws_account_id": "325565585839"},
-    "SYNC": {"prepare_memory_mb": 2048, "finalize_memory_mb": 1024},
+    "SYNC": {
+        "files_per_batch": 25,
+        "prepare_memory_mb": 2048,
+        "sync_memory_mb": 1024,
+        "finalize_memory_mb": 1024,
+        "run_timeout_hours": 24,
+    },
     # One service account can serve several buckets
     "BUCKETS": [
         {
@@ -141,15 +147,33 @@ def test_valid_config_passes():
     validate_config(copy.deepcopy(VALID))
 
 
-def test_base_config_sets_the_lambdas_memory():
+def test_one_file_per_batch_is_valid():
+    validate_config(_with(SYNC__files_per_batch=1))
+
+
+def test_base_config_sets_files_per_batch():
+    assert load_context_config("dev")["SYNC"]["files_per_batch"] == 25
+
+
+def test_base_config_sets_the_lambdas_memory_and_the_run_timeout():
     sync = load_context_config("dev")["SYNC"]
-    assert (sync["prepare_memory_mb"], sync["finalize_memory_mb"]) == (2048, 1024)
+    memory = (sync["prepare_memory_mb"], sync["sync_memory_mb"], sync["finalize_memory_mb"])
+    assert (memory, sync["run_timeout_hours"]) == ((2048, 1024, 1024), 24)
+
+
+def test_dev_runs_the_base_configs_sync_lambdas_at_once():
+    assert load_context_config("dev")["SYNC"]["max_concurrency"] == 20
 
 
 @pytest.mark.parametrize(
-    "changes", [{"SYNC__prepare_memory_mb": 128}, {"SYNC__finalize_memory_mb": 10240}]
+    "changes",
+    [
+        {"SYNC__sync_memory_mb": 128},
+        {"SYNC__prepare_memory_mb": 10240},
+        {"SYNC__run_timeout_hours": 8760},
+    ],
 )
-def test_lambda_memory_bounds_are_valid(changes):
+def test_lambda_memory_and_run_timeout_bounds_are_valid(changes):
     validate_config(_with(**changes))
 
 
@@ -187,6 +211,18 @@ def test_missing_project_name_rejected():
         ({"SYNC__finalize_memory_mb": "2048"}, "SYNC.finalize_memory_mb: '2048' is not of type"),
         ({"SYNC__finalize_memory_mb": None}, "SYNC.finalize_memory_mb: None is not of type"),
         ({"SYNC__prepare_memory_mb": True}, "SYNC.prepare_memory_mb: True is not of type"),
+        # Files per sync Lambda run: a positive integer (1 is one file per run)
+        ({"SYNC__files_per_batch": 0}, "SYNC.files_per_batch: "),
+        ({"SYNC__files_per_batch": -5}, "SYNC.files_per_batch: "),
+        ({"SYNC__files_per_batch": "25"}, "SYNC.files_per_batch: "),
+        ({"SYNC__files_per_batch": 2.5}, "SYNC.files_per_batch: "),
+        ({"SYNC__files_per_batch": True}, "SYNC.files_per_batch: "),
+        ({"SYNC__files_per_batch": None}, "SYNC.files_per_batch: "),
+        ({"SYNC__sync_memory_mb": 10241}, "SYNC.sync_memory_mb: "),
+        # Hours, up to a year
+        ({"SYNC__run_timeout_hours": 0}, "SYNC.run_timeout_hours: "),
+        ({"SYNC__run_timeout_hours": 8761}, "SYNC.run_timeout_hours: "),
+        ({"SYNC__run_timeout_hours": 1.5}, "SYNC.run_timeout_hours: "),
     ],
 )
 def test_invalid_config_rejected(changes, message):
