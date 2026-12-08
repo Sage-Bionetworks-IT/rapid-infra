@@ -169,3 +169,14 @@ def test_output_is_the_same_on_every_run(out, tmp_path):
         assert (tmp_path / folder.name / make_fixtures.SIDECAR).read_bytes() == (
             folder / make_fixtures.SIDECAR
         ).read_bytes()
+
+
+def test_expected_names_an_unreadable_misplaced_or_reused_sidecars_report_after_its_folder(out):
+    text = (out / "EXPECTED.md").read_text()
+
+    assert f"| `reject-invalid-json` | `_{SOURCE}_{BATCH}-reject-invalid-json` |" in text
+    assert f"| `reject-url` | `_{SOURCE}_{BATCH}-reject-url` |" in text
+    assert f"| `reject-batch-id-reused` | `_{SOURCE}_{BATCH}-reject-batch-id-reused` |" in text
+    # Its url is its own folder, so its batchId names it
+    assert f"| `reject-nested-sidecar` | `{BATCH}-reject-nested-sidecar` |" in text
+    assert f"| `nested-folder` | `{BATCH}-nested-folder` |" in text

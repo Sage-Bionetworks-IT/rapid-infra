@@ -332,6 +332,12 @@ a:hover {
 <li><a href="#Project">Project</a> Project</li>
 <li><a href="#Acl">Acl</a> Sharing settings</li>
 </ul>
+<h2>Pipeline objects</h2><ul>
+<li><a href="#FileStatus">FileStatus</a> File status</li>
+<li><a href="#Outcome">Outcome</a> Outcome</li>
+<li><a href="#ReportRow">ReportRow</a> Report row</li>
+<li><a href="#RunContext">RunContext</a> Run context</li>
+</ul>
 </nav>
 <section id="adding-a-provider">
 <h2>Adding a provider</h2>
@@ -340,6 +346,8 @@ a:hover {
 BUCKETS:
   - bucket_name: rapid-dev-provider-example  # globally unique; also the stack name suffix
     service_account_id: &quot;3631461&quot;    # the Synapse user the pipeline runs as for this bucket
+    source_id: example-source-dev    # a sidecar&#x27;s sourceId must equal it
+    contributor_id: example-contributor-dev  # and its contributorId this
     synapse_owners:                  # owner.txt; the service account is always added
       team_ids: [3627882]
     s3_user_arns: []                 # optional: IAM principals with read/write (not needed with STS)
@@ -387,6 +395,8 @@ projects:
 <tr><th>Field</th><th>Type</th><th>Default</th><th>Description</th></tr>
 <tr id="Sync.max_concurrency"><td><code>max_concurrency</code></td><td>integer<br>at least 1</td><td><code>10</code></td><td><b>Concurrent sync Lambdas.</b> Per-file sync Lambdas running at once for one sidecar: the Distributed Map's <code>MaxConcurrency</code>. The Synapse API's rate is the limit.</td></tr>
 <tr id="Sync.tolerated_failure_percentage"><td><code>tolerated_failure_percentage</code></td><td>number<br>0 to 100</td><td><code>0</code></td><td><b>Tolerated failure percentage.</b> The percentage of a folder's files allowed to fail before the execution fails. 0: any failure fails it.</td></tr>
+<tr id="Sync.prepare_memory_mb"><td><code>prepare_memory_mb</code><br>required</td><td>integer<br>128 to 10240</td><td><code>2048</code></td><td><b>Prepare memory.</b> Memory (MB) of the Prepare Lambda, which parses the whole sidecar: Lambda's range. A batch that outgrows it fails.</td></tr>
+<tr id="Sync.finalize_memory_mb"><td><code>finalize_memory_mb</code><br>required</td><td>integer<br>128 to 10240</td><td><code>1024</code></td><td><b>Finalize memory.</b> Memory (MB) of the Finalize Lambda: Lambda's range.</td></tr>
 <tr id="Sync.results_retention_days"><td><code>results_retention_days</code></td><td>integer<br>at least 1</td><td><code>90</code></td><td><b>Results retention.</b> Days the per-run result files are kept in the results bucket.</td></tr>
 </table>
 </section>
@@ -400,6 +410,8 @@ projects:
 <tr><th>Field</th><th>Type</th><th>Default</th><th>Description</th></tr>
 <tr id="Bucket.bucket_name"><td><code>bucket_name</code><br>required</td><td>string<br>matches <code>^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$</code></td><td></td><td><b>Bucket name.</b> The globally unique S3 bucket name, unique in <code>BUCKETS</code>: S3's naming rules, without dots, since it also names the bucket's stack. <code>config/synapse/{env}.yaml</code> refers to the bucket by it. Example: <code>&quot;rapid-dev-provider-example&quot;</code>.</td></tr>
 <tr id="Bucket.service_account_id"><td><code>service_account_id</code><br>required</td><td>string<br>matches <code>^[0-9]+$</code></td><td></td><td><b>Service account.</b> The Synapse user ID the pipeline logs in as for this bucket, with the PAT in the GitHub secret <code>SYNAPSE_AUTH_TOKEN_&lt;id&gt;</code>; one account can serve many buckets. It is added to <code>owner.txt</code>, must be certified, and sets up the bucket's project, since only a storage location's creator can index into it. Example: <code>&quot;3631461&quot;</code>.</td></tr>
+<tr id="Bucket.source_id"><td><code>source_id</code><br>required</td><td>string<br>matches <code>^[A-Za-z0-9 _.+'()-]{1,256}$</code></td><td></td><td><b>Source.</b> The source the bucket is registered for. Every sidecar's <code>sourceId</code> must equal it, so it must also match the pinned RDDC sidecar schema's <code>sourceId</code> pattern (synth checks). It labels every file, and names each batch's report and tasks. A batch's <code>batchId</code> is unique within its source. Example: <code>&quot;example-source-dev&quot;</code>.</td></tr>
+<tr id="Bucket.contributor_id"><td><code>contributor_id</code><br>required</td><td>string</td><td></td><td><b>Contributor.</b> The contributor the bucket is registered for. Every sidecar's <code>contributorId</code> must equal it, so it must also match the pinned RDDC sidecar schema's <code>contributorId</code> pattern (synth checks). It labels every file. Example: <code>&quot;example-contributor-dev&quot;</code>.</td></tr>
 <tr id="Bucket.synapse_owners"><td><code>synapse_owners</code></td><td><a href="#Principals">Principals</a></td><td></td><td><b>owner.txt.</b> The principals written to the bucket's <code>owner.txt</code>, which lists who may create a Synapse storage location on the bucket; the service account is always added. Synapse matches a user, or any team the user is in.</td></tr>
 <tr id="Bucket.s3_user_arns"><td><code>s3_user_arns</code></td><td>array of string<br>each matches <code>^arn:aws[a-z-]*:(iam|sts)::[0-9]{12}:.+$</code></td><td><code>[]</code></td><td><b>S3 users.</b> IAM principals with read and write access to the bucket's objects. Not needed for Synapse STS uploads.</td></tr>
 <tr id="Bucket.s3_admin_arns"><td><code>s3_admin_arns</code></td><td>array of string<br>each matches <code>^arn:aws[a-z-]*:(iam|sts)::[0-9]{12}:.+$</code></td><td><code>[]</code></td><td><b>S3 administrators.</b> IAM principals with every S3 action on the bucket and its objects.</td></tr>
@@ -464,6 +476,83 @@ user_ids: [7000001]</code></pre>
   team_ids: [3629180]
 edit_delete:
   team_ids: [3453016]</code></pre>
+</section>
+<section id="FileStatus">
+<div><svg width="30" height="30" viewBox="0 0 30 30" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M4.49999 0.900281C4.16834 0.901452 3.89999 1.16981 3.89999 1.50028V28.5003C3.89999 28.6597 3.96328 28.8132 4.07578 28.9257C4.18828 29.0382 4.34062 29.1015 4.50001 29.1015H25.5C25.6594 29.1015 25.8129 29.0382 25.9254 28.9257C26.0379 28.8132 26.1012 28.6597 26.1012 28.5003V8.10028H19.4988C19.3406 8.10028 19.1871 8.037 19.0746 7.9245C18.9621 7.812 18.8988 7.65966 18.8988 7.50027V0.900269L4.49999 0.900281ZM20.0988 1.25068V6.90028H25.7484L20.0988 1.25068ZM12.0012 5.40028H16.5C16.8316 5.40028 17.1012 5.66981 17.1012 6.00145C17.1012 6.3331 16.8316 6.60145 16.5 6.60145H12.0012C11.6695 6.60145 11.4 6.33309 11.4 6.00145C11.4 5.6698 11.6696 5.40028 12.0012 5.40028ZM8.99999 9.90028H21C21.3316 9.90028 21.6012 10.1698 21.6012 10.5014C21.6012 10.8331 21.3316 11.1014 21 11.1014H8.99999C8.66834 11.1014 8.39999 10.8331 8.39999 10.5014C8.39999 10.1698 8.66835 9.90028 8.99999 9.90028ZM8.99999 14.4003H21C21.3316 14.4003 21.6012 14.6698 21.6012 15.0014C21.6012 15.3331 21.3316 15.6014 21 15.6014H8.99999C8.66834 15.6014 8.39999 15.3331 8.39999 15.0014C8.39999 14.6698 8.66835 14.4003 8.99999 14.4003ZM8.99999 18.9003H21C21.3316 18.9003 21.6012 19.1698 21.6012 19.5014C21.6012 19.8331 21.3316 20.1014 21 20.1014H8.99999C8.66834 20.1014 8.39999 19.8331 8.39999 19.5014C8.39999 19.1698 8.66835 18.9003 8.99999 18.9003ZM8.99999 23.4003H21C21.3316 23.4003 21.6012 23.6698 21.6012 24.0014C21.6012 24.3331 21.3316 24.6014 21 24.6014H8.99999C8.66834 24.6014 8.39999 24.3331 8.39999 24.0014C8.39999 23.6698 8.66835 23.4003 8.99999 23.4003Z" fill="#ABABAC"/>
+</svg><h2>FileStatus</h2><span class="title">File status</span></div>
+<p>A report row's <code>status</code>: what its file is after the run.</p>
+<table>
+<tr><th>Value</th><th>Description</th></tr>
+<tr id="FileStatus.null"><td><code>null</code></td><td><b>Qualifies.</b> In the receipt only: the file has no finding, so it is listed for registering.</td></tr>
+<tr id="FileStatus.REGISTERED"><td><code>REGISTERED</code></td><td><b>Registered.</b> The file is in Synapse.</td></tr>
+<tr id="FileStatus.MISSING"><td><code>MISSING</code></td><td><b>Missing.</b> The file is in the sidecar, not in S3. Not registered.</td></tr>
+<tr id="FileStatus.SIZE_MISMATCH"><td><code>SIZE_MISMATCH</code></td><td><b>Size mismatch.</b> The file has an S3 size other than its <code>contentSize</code>, or a <code>contentSize</code> that is not <code>&lt;n&gt; B</code>. Not registered.</td></tr>
+<tr id="FileStatus.CHECKSUM_MISSING"><td><code>CHECKSUM_MISSING</code></td><td><b>Checksum missing.</b> The file has no <code>md5</code>, or one that is not 32 lowercase hex digits. Not registered.</td></tr>
+<tr id="FileStatus.UNEXPECTED"><td><code>UNEXPECTED</code></td><td><b>Unexpected.</b> The file is in S3, not in the sidecar, or is another sidecar. Not registered.</td></tr>
+<tr id="FileStatus.ERROR"><td><code>ERROR</code></td><td><b>Error.</b> The sidecar's row of a rejected batch, with every issue in <code>message</code>, or a file not registered because the batch was rejected.</td></tr>
+</table>
+</section>
+<section id="Outcome">
+<div><svg width="30" height="30" viewBox="0 0 30 30" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M4.49999 0.900281C4.16834 0.901452 3.89999 1.16981 3.89999 1.50028V28.5003C3.89999 28.6597 3.96328 28.8132 4.07578 28.9257C4.18828 29.0382 4.34062 29.1015 4.50001 29.1015H25.5C25.6594 29.1015 25.8129 29.0382 25.9254 28.9257C26.0379 28.8132 26.1012 28.6597 26.1012 28.5003V8.10028H19.4988C19.3406 8.10028 19.1871 8.037 19.0746 7.9245C18.9621 7.812 18.8988 7.65966 18.8988 7.50027V0.900269L4.49999 0.900281ZM20.0988 1.25068V6.90028H25.7484L20.0988 1.25068ZM12.0012 5.40028H16.5C16.8316 5.40028 17.1012 5.66981 17.1012 6.00145C17.1012 6.3331 16.8316 6.60145 16.5 6.60145H12.0012C11.6695 6.60145 11.4 6.33309 11.4 6.00145C11.4 5.6698 11.6696 5.40028 12.0012 5.40028ZM8.99999 9.90028H21C21.3316 9.90028 21.6012 10.1698 21.6012 10.5014C21.6012 10.8331 21.3316 11.1014 21 11.1014H8.99999C8.66834 11.1014 8.39999 10.8331 8.39999 10.5014C8.39999 10.1698 8.66835 9.90028 8.99999 9.90028ZM8.99999 14.4003H21C21.3316 14.4003 21.6012 14.6698 21.6012 15.0014C21.6012 15.3331 21.3316 15.6014 21 15.6014H8.99999C8.66834 15.6014 8.39999 15.3331 8.39999 15.0014C8.39999 14.6698 8.66835 14.4003 8.99999 14.4003ZM8.99999 18.9003H21C21.3316 18.9003 21.6012 19.1698 21.6012 19.5014C21.6012 19.8331 21.3316 20.1014 21 20.1014H8.99999C8.66834 20.1014 8.39999 19.8331 8.39999 19.5014C8.39999 19.1698 8.66835 18.9003 8.99999 18.9003ZM8.99999 23.4003H21C21.3316 23.4003 21.6012 23.6698 21.6012 24.0014C21.6012 24.3331 21.3316 24.6014 21 24.6014H8.99999C8.66834 24.6014 8.39999 24.3331 8.39999 24.0014C8.39999 23.6698 8.66835 23.4003 8.99999 23.4003Z" fill="#ABABAC"/>
+</svg><h2>Outcome</h2><span class="title">Outcome</span></div>
+<p>A run's outcome, Finalize's <code>outcome</code>.</p>
+<table>
+<tr><th>Value</th><th>Description</th></tr>
+<tr id="Outcome.SUCCEEDED"><td><code>SUCCEEDED</code></td><td><b>Succeeded.</b> Every row qualified or is <code>REGISTERED</code>.</td></tr>
+<tr id="Outcome.SUCCEEDED_WITH_FINDINGS"><td><code>SUCCEEDED_WITH_FINDINGS</code></td><td><b>Succeeded with findings.</b> The batch was rejected, or a row has another status. The execution succeeds.</td></tr>
+<tr id="Outcome.FAILED"><td><code>FAILED</code></td><td><b>Failed.</b> A step failed, or a file is <code>ERROR</code> in a batch that was not rejected. The execution fails, which emails <code>ALARM_EMAIL</code>.</td></tr>
+</table>
+</section>
+<section id="ReportRow">
+<div><svg width="30" height="30" viewBox="0 0 30 30" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M4.49999 0.900281C4.16834 0.901452 3.89999 1.16981 3.89999 1.50028V28.5003C3.89999 28.6597 3.96328 28.8132 4.07578 28.9257C4.18828 29.0382 4.34062 29.1015 4.50001 29.1015H25.5C25.6594 29.1015 25.8129 29.0382 25.9254 28.9257C26.0379 28.8132 26.1012 28.6597 26.1012 28.5003V8.10028H19.4988C19.3406 8.10028 19.1871 8.037 19.0746 7.9245C18.9621 7.812 18.8988 7.65966 18.8988 7.50027V0.900269L4.49999 0.900281ZM20.0988 1.25068V6.90028H25.7484L20.0988 1.25068ZM12.0012 5.40028H16.5C16.8316 5.40028 17.1012 5.66981 17.1012 6.00145C17.1012 6.3331 16.8316 6.60145 16.5 6.60145H12.0012C11.6695 6.60145 11.4 6.33309 11.4 6.00145C11.4 5.6698 11.6696 5.40028 12.0012 5.40028ZM8.99999 9.90028H21C21.3316 9.90028 21.6012 10.1698 21.6012 10.5014C21.6012 10.8331 21.3316 11.1014 21 11.1014H8.99999C8.66834 11.1014 8.39999 10.8331 8.39999 10.5014C8.39999 10.1698 8.66835 9.90028 8.99999 9.90028ZM8.99999 14.4003H21C21.3316 14.4003 21.6012 14.6698 21.6012 15.0014C21.6012 15.3331 21.3316 15.6014 21 15.6014H8.99999C8.66834 15.6014 8.39999 15.3331 8.39999 15.0014C8.39999 14.6698 8.66835 14.4003 8.99999 14.4003ZM8.99999 18.9003H21C21.3316 18.9003 21.6012 19.1698 21.6012 19.5014C21.6012 19.8331 21.3316 20.1014 21 20.1014H8.99999C8.66834 20.1014 8.39999 19.8331 8.39999 19.5014C8.39999 19.1698 8.66835 18.9003 8.99999 18.9003ZM8.99999 23.4003H21C21.3316 23.4003 21.6012 23.6698 21.6012 24.0014C21.6012 24.3331 21.3316 24.6014 21 24.6014H8.99999C8.66834 24.6014 8.39999 24.3331 8.39999 24.0014C8.39999 23.6698 8.66835 23.4003 8.99999 23.4003Z" fill="#ABABAC"/>
+</svg><h2>ReportRow</h2><span class="title">Report row</span></div>
+<p>One row of a run's report, in its receipt's <code>rows</code>: one per file in the sidecar or in S3, plus the sidecar's own row when the batch is rejected. Its columns are in this order. Open: a row may have more keys.</p>
+<table>
+<tr><th>Field</th><th>Type</th><th>Default</th><th>Description</th></tr>
+<tr id="ReportRow.batchId"><td><code>batchId</code><br>required</td><td>string</td><td></td><td><b>Batch.</b> The run context's <code>batchId</code>.</td></tr>
+<tr id="ReportRow.relativePath"><td><code>relativePath</code><br>required</td><td>string</td><td></td><td><b>Relative path.</b> The file's path, relative to the batch folder.</td></tr>
+<tr id="ReportRow.status"><td><code>status</code><br>required</td><td><a href="#FileStatus">FileStatus</a></td><td></td><td><b>Status.</b> What the file is after the run.</td></tr>
+<tr id="ReportRow.expectedSize"><td><code>expectedSize</code><br>required</td><td>integer or null</td><td></td><td><b>Expected size.</b> The sidecar's <code>contentSize</code>, in bytes.</td></tr>
+<tr id="ReportRow.observedSize"><td><code>observedSize</code><br>required</td><td>integer or null</td><td></td><td><b>Observed size.</b> The size S3 lists, in bytes.</td></tr>
+<tr id="ReportRow.expectedMd5"><td><code>expectedMd5</code><br>required</td><td>string or null</td><td></td><td><b>Expected MD5.</b> The sidecar's <code>md5</code>.</td></tr>
+<tr id="ReportRow.checksumVerification"><td><code>checksumVerification</code><br>required</td><td>string<br>always "UNVERIFIED"</td><td></td><td><b>Checksum verification.</b> Always <code>UNVERIFIED</code>: no MD5 is ever verified.</td></tr>
+<tr id="ReportRow.missingMetadata"><td><code>missingMetadata</code><br>required</td><td>array of string</td><td></td><td><b>Missing metadata.</b> The metadata keys the file lacks.</td></tr>
+<tr id="ReportRow.s3VersionId"><td><code>s3VersionId</code><br>required</td><td>string or null</td><td></td><td><b>S3 version.</b> The S3 version ID of the file's latest version.</td></tr>
+<tr id="ReportRow.fileHandleId"><td><code>fileHandleId</code><br>required</td><td>string or null</td><td></td><td><b>File handle.</b> The file's Synapse file handle ID.</td></tr>
+<tr id="ReportRow.entityId"><td><code>entityId</code><br>required</td><td>string or null</td><td></td><td><b>Entity.</b> The file's Synapse entity and version, <code>syn&lt;id&gt;.&lt;version&gt;</code>.</td></tr>
+<tr id="ReportRow.message"><td><code>message</code><br>required</td><td>string or null</td><td></td><td><b>Message.</b> Why the file has its status: every finding, or every issue on a rejected sidecar's row.</td></tr>
+</table>
+</section>
+<section id="RunContext">
+<div><svg width="30" height="30" viewBox="0 0 30 30" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M4.49999 0.900281C4.16834 0.901452 3.89999 1.16981 3.89999 1.50028V28.5003C3.89999 28.6597 3.96328 28.8132 4.07578 28.9257C4.18828 29.0382 4.34062 29.1015 4.50001 29.1015H25.5C25.6594 29.1015 25.8129 29.0382 25.9254 28.9257C26.0379 28.8132 26.1012 28.6597 26.1012 28.5003V8.10028H19.4988C19.3406 8.10028 19.1871 8.037 19.0746 7.9245C18.9621 7.812 18.8988 7.65966 18.8988 7.50027V0.900269L4.49999 0.900281ZM20.0988 1.25068V6.90028H25.7484L20.0988 1.25068ZM12.0012 5.40028H16.5C16.8316 5.40028 17.1012 5.66981 17.1012 6.00145C17.1012 6.3331 16.8316 6.60145 16.5 6.60145H12.0012C11.6695 6.60145 11.4 6.33309 11.4 6.00145C11.4 5.6698 11.6696 5.40028 12.0012 5.40028ZM8.99999 9.90028H21C21.3316 9.90028 21.6012 10.1698 21.6012 10.5014C21.6012 10.8331 21.3316 11.1014 21 11.1014H8.99999C8.66834 11.1014 8.39999 10.8331 8.39999 10.5014C8.39999 10.1698 8.66835 9.90028 8.99999 9.90028ZM8.99999 14.4003H21C21.3316 14.4003 21.6012 14.6698 21.6012 15.0014C21.6012 15.3331 21.3316 15.6014 21 15.6014H8.99999C8.66834 15.6014 8.39999 15.3331 8.39999 15.0014C8.39999 14.6698 8.66835 14.4003 8.99999 14.4003ZM8.99999 18.9003H21C21.3316 18.9003 21.6012 19.1698 21.6012 19.5014C21.6012 19.8331 21.3316 20.1014 21 20.1014H8.99999C8.66834 20.1014 8.39999 19.8331 8.39999 19.5014C8.39999 19.1698 8.66835 18.9003 8.99999 18.9003ZM8.99999 23.4003H21C21.3316 23.4003 21.6012 23.6698 21.6012 24.0014C21.6012 24.3331 21.3316 24.6014 21 24.6014H8.99999C8.66834 24.6014 8.39999 24.3331 8.39999 24.0014C8.39999 23.6698 8.66835 23.4003 8.99999 23.4003Z" fill="#ABABAC"/>
+</svg><h2>RunContext</h2><span class="title">Run context</span></div>
+<p>Prepare's output, the only thing the run's later states read; also the <code>runContext</code> of the run's receipt, <code>runs/&lt;runId&gt;/receipt.json</code> in the results bucket. The project, account and IDs come from config, never from the sidecar.</p>
+<table>
+<tr><th>Field</th><th>Type</th><th>Default</th><th>Description</th></tr>
+<tr id="RunContext.runId"><td><code>runId</code><br>required</td><td>string</td><td></td><td><b>Run ID.</b> The Step Functions execution's name.</td></tr>
+<tr id="RunContext.executionArn"><td><code>executionArn</code><br>required</td><td>string</td><td></td><td><b>Execution ARN.</b> The Step Functions execution's ARN.</td></tr>
+<tr id="RunContext.bucket"><td><code>bucket</code><br>required</td><td>string</td><td></td><td><b>Bucket.</b> The sidecar's bucket, a <code>BUCKETS</code> <code>bucket_name</code>.</td></tr>
+<tr id="RunContext.prefix"><td><code>prefix</code><br>required</td><td>string</td><td></td><td><b>Batch folder.</b> The sidecar's folder, which is the batch, ending in <code>/</code>; empty for a sidecar at the bucket's root, which is rejected.</td></tr>
+<tr id="RunContext.sidecarKey"><td><code>sidecarKey</code><br>required</td><td>string</td><td></td><td><b>Sidecar key.</b> The sidecar's S3 key.</td></tr>
+<tr id="RunContext.sidecarETag"><td><code>sidecarETag</code><br>required</td><td>string</td><td></td><td><b>Sidecar ETag.</b> The sidecar's S3 ETag, without quotes.</td></tr>
+<tr id="RunContext.sidecarVersionId"><td><code>sidecarVersionId</code><br>required</td><td>string or null</td><td></td><td><b>Sidecar version.</b> The sidecar's S3 version ID; null when the bucket is not versioned.</td></tr>
+<tr id="RunContext.sourceId"><td><code>sourceId</code><br>required</td><td>string</td><td></td><td><b>Source.</b> The bucket's <code>source_id</code>.</td></tr>
+<tr id="RunContext.contributorId"><td><code>contributorId</code><br>required</td><td>string</td><td></td><td><b>Contributor.</b> The bucket's <code>contributor_id</code>.</td></tr>
+<tr id="RunContext.batchId"><td><code>batchId</code><br>required</td><td>string</td><td></td><td><b>Batch.</b> The name of the batch's report and tasks: the sidecar's <code>batchId</code> if its <code>url</code> is its own folder, else a name made from the folder (<code>_root</code> for the bucket's root).</td></tr>
+<tr id="RunContext.projectName"><td><code>projectName</code><br>required</td><td>string</td><td></td><td><b>Project.</b> The name of the bucket's Synapse project.</td></tr>
+<tr id="RunContext.runAsPrincipalId"><td><code>runAsPrincipalId</code><br>required</td><td>string</td><td></td><td><b>Service account.</b> The bucket's <code>service_account_id</code>, which every Synapse call is made as.</td></tr>
+<tr id="RunContext.patSecretArn"><td><code>patSecretArn</code><br>required</td><td>string</td><td></td><td><b>PAT secret.</b> The ARN of the pipeline's secret holding the service account's Synapse PAT.</td></tr>
+<tr id="RunContext.filesAssigneeId"><td><code>filesAssigneeId</code><br>required</td><td>string or null</td><td></td><td><b>Files assignee.</b> The principal the batch's files task is assigned to; null: unassigned.</td></tr>
+<tr id="RunContext.notify"><td><code>notify</code><br>required</td><td>map of array of string</td><td></td><td><b>Notify.</b> The principals messaged after the run, by list.</td></tr>
+<tr id="RunContext.receiptKey"><td><code>receiptKey</code><br>required</td><td>string</td><td></td><td><b>Receipt.</b> The run's receipt in the results bucket: <code>runs/&lt;runId&gt;/receipt.json</code>, with the run context, the issues and the report rows.</td></tr>
+<tr id="RunContext.itemsKey"><td><code>itemsKey</code><br>required</td><td>string</td><td></td><td><b>Items.</b> The files to register, in the results bucket: <code>runs/&lt;runId&gt;/items.json</code>; empty when the batch is rejected.</td></tr>
+<tr id="RunContext.itemCount"><td><code>itemCount</code><br>required</td><td>integer<br>at least 0</td><td></td><td><b>Item count.</b> How many files are listed for registering.</td></tr>
+<tr id="RunContext.rejected"><td><code>rejected</code><br>required</td><td>boolean</td><td></td><td><b>Rejected.</b> Whether the batch is rejected: then no file is registered.</td></tr>
+</table>
 </section>
 </main>
 </body>

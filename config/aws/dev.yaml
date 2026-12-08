@@ -14,6 +14,13 @@ BUCKETS:
     # this bucket's project (tools/setup_synapse_projects.py logs in as it), since only a storage
     # location's creator can index into it. Its PAT is the GitHub secret SYNAPSE_AUTH_TOKEN_<id>.
     service_account_id: "3631461"  # rapid-dev-infra-service
+    # The source and contributor this bucket is registered for (placeholders until the provider
+    # is registered). Every sidecar must declare exactly these, and they label every file and
+    # name the batch's report and tasks. They are not part of the folder: a batch is the folder
+    # that holds its sidecar, anywhere in the bucket except the root. Its batchId must be unique
+    # within the source
+    source_id: example-source-dev
+    contributor_id: example-contributor-dev
     # Synapse teams and users written to owner.txt (the service account is added for you)
     synapse_owners:
       team_ids: [3627882]  # "RAPID Test" team

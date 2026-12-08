@@ -21,15 +21,17 @@ provider (contribute.py, STS credentials from <project>/sts)
   then writes    s3://<provider-bucket>/<folder>/<name>_sidecar.json   ← written LAST
   → S3 "Object Created" → EventBridge rule (*_sidecar.json, configured buckets only)
     → Step Functions  rapid-{env}-pipeline
-        Prepare         validate the sidecar, take the bucket's Synapse project and service
-                        account (from config)
+        Prepare         check the sidecar and the folder, write the receipt; the bucket's
+                        Synapse project and service account come from config
         ResolveStorage  look up the project and its (non-STS) storage location on the bucket
                         (set up after each deploy by tools/setup_synapse_projects.py, never here)
-        SyncFiles       Distributed Map over every object under <folder>/
+        SyncFiles       Distributed Map over every object under <folder>/ (not for a rejected
+                        batch)
                           → sync Lambda per object: Synapse folders for the key's path,
                             then an external S3 file handle + File entity, at
                             <project>/<folder>/... (the same path as in S3)
-    → per-file results in the results bucket; a failed execution emails ALARM_EMAIL
+        Finalize        the run's outcome
+    → receipts and per-file results in the results bucket; a failed execution emails ALARM_EMAIL
 ```
 
 The skeleton follows Sage IT's
@@ -45,7 +47,7 @@ before deployment; Sage IT bootstraps every account in the AWS Organization when
 | Stack | Purpose |
 |---|---|
 | `rapid-{env}-bucket-{bucket_name}` | One per `BUCKETS` entry: the provider's bucket, with Synapse's AWS account and the provider's ARNs in its bucket policy, `owner.txt`, CORS, EventBridge notifications and `DATA_STORE_TAGS`. Retained on stack deletion. Its Synapse project is set up after the deploy (below) |
-| `rapid-{env}-pipeline` | The sidecar rule, state machine, Prepare and Sync Lambdas, a Synapse PAT secret per service account, results bucket and alarms. Shared by all buckets |
+| `rapid-{env}-pipeline` | The sidecar rule, state machine, Prepare, Sync and Finalize Lambdas, a Synapse PAT secret per service account, results bucket and alarms. Shared by all buckets |
 
 Adding a provider is a config change: a `BUCKETS` entry in `config/aws/{env}.yaml` and its
 project in `config/synapse/{env}.yaml`.
@@ -160,6 +162,10 @@ bucket's service account always among them. Providers do not need to be in it: t
 service account's locations (Synapse uploads, STS credentials), which takes permission on the
 project, not ownership of the bucket.
 
+`SYNC` in `config/aws/base.yaml` sizes the pipeline: `prepare_memory_mb` (2048) and
+`finalize_memory_mb` (1024) are the Prepare and Finalize Lambdas' memory (128 to 10240 MB). A
+batch that outgrows them fails; raise them in config and deploy.
+
 Each bucket names its Synapse service account (`service_account_id`): the pipeline logs in as it
 for that bucket, and the setup creates the bucket's project and storage locations as it (only a
 storage location's creator can index into it). One account can serve any number of buckets, and
@@ -229,19 +235,56 @@ bucket: their Synapse path is their S3 key, and curators can reorganize them fre
 
 ## The sidecar
 
-The sidecar is the completion sentinel, like `manifest.ttl` in sagebrain-infra: write it after
-every file in the folder is uploaded.
+The sidecar is the batch's contract, an RDDC sidecar of version `0.1.0`, and its completion
+sentinel, like `manifest.ttl` in sagebrain-infra: write it after every file in the folder is
+uploaded.
 
-- Its key ends in `_sidecar.json`, in a folder at any depth (`<folder>/<name>_sidecar.json`).
-  A root-level sidecar is rejected.
-- The Prepare step's role can read only keys that end in `_sidecar.json` (`s3:GetObject`).
-- Its content must be a JSON object. No fields are required yet; the Synapse project is taken
-  from config, never from the sidecar, so a provider cannot index into another project.
-- Everything under `<folder>/` is synced, including subfolders. Sidecars (any key that ends in
-  `_sidecar.json`) and folder markers are skipped.
-- Re-uploading the sidecar re-runs the folder. Files with an unchanged MD5 are left alone; a
-  changed file becomes a new version of its Synapse entity.
+- Its key ends in `_sidecar.json`, and its folder is the batch: any folder of the bucket but its
+  root, laid out as the contributor chooses (`site-a/2026-12/`, `dataset1/`), whose every
+  segment can name a Synapse folder, since the folder is mirrored into the project. The bucket's
+  `source_id` is not part of it. Its `batchId` must be unique within the source.
+- The Prepare step's role can read only keys that end in `_sidecar.json` (`s3:GetObject`). It
+  lists the folder for sizes, and never reads a data file.
+- The Synapse project is taken from config, never from the sidecar, so a provider cannot index
+  into another project.
+- An accepted batch is synced as before: everything under `<folder>/`, including subfolders.
+  Sidecars and folder markers are skipped. Re-uploading the sidecar re-runs the folder. Files
+  with an unchanged MD5 are left alone; a changed file becomes a new version of its Synapse
+  entity.
 - Deleting from S3 does **not** delete from Synapse.
+
+### Checks
+
+Prepare runs every check and records every issue it finds in the run's receipt,
+`runs/<execution name>/receipt.json` in the results bucket: one row for the sidecar and one for
+each file. The batch is **rejected**, and no file is synced, when:
+
+- the sidecar is not a JSON object;
+- the sidecar is at the bucket's root, or a segment of its folder cannot name a Synapse folder;
+- another `*_sidecar.json` is in the folder, below it, or in any folder above it but the
+  bucket's root;
+- `conformsTo` does not name exactly one RDDC sidecar version, or the version is not `0.1.0`;
+- `interaction` is present and is not `add`;
+- `url` is not `s3://<bucket>/<folder>/`;
+- `sourceId` or `contributorId` is not the bucket's `source_id` or `contributor_id`;
+- `batchId` is not a valid ID, or cannot be in a Synapse name;
+- a `contentUrl` is a sidecar;
+- the sidecar fails the JSON Schema or a model rule (unique `@id`s, unique `contentUrl`s,
+  `hasPart` references that resolve).
+
+Each file (a `cr:FileObject`'s `contentUrl`, compared with the latest version of each object
+under the folder) gets a row. Only a file without a finding is listed for registering, in
+`runs/<execution name>/items.json`:
+
+| Status | The file |
+|---|---|
+| `MISSING` | is in the sidecar, not in S3 |
+| `SIZE_MISMATCH` | has an S3 size other than its `contentSize`, or a `contentSize` that is not `<n> B` |
+| `CHECKSUM_MISSING` | has no `md5`, or one that is not 32 lowercase hex digits (MD5s are never verified) |
+| `UNEXPECTED` | is in S3, not in the sidecar (or is another sidecar) |
+
+Finalize gives each run an outcome: `SUCCEEDED`, `SUCCEEDED_WITH_FINDINGS` (a rejection or any
+finding; the execution succeeds) or `FAILED` (a step failed; the execution fails).
 
 ### The schema
 
@@ -292,7 +335,7 @@ pip install -r requirements.txt -r requirements-dev.txt
 pre-commit install
 
 python -m pytest tests/ -v               # unit tests, no Docker or AWS needed
-cdk synth --context env=dev              # needs Docker: bundles the sync Lambda for arm64
+cdk synth --context env=dev              # needs Docker: bundles the Lambdas for arm64
 pre-commit run --all-files
 ```
 
@@ -387,6 +430,7 @@ aws --profile <profile> stepfunctions list-executions --state-machine-arn \
     --query "Stacks[0].Outputs[?OutputKey=='SyncStateMachineArn'].OutputValue" --output text)
 ```
 
-Per-file results (`created` / `updated` / `unchanged` / `skipped`, or the error) are under
-`runs/` in the `ResultsBucketName` output bucket. Lambda logs carry one
-`{"event": "file_sync", ...}` line per file.
+Each run's receipt and items (`runs/<execution name>/`) and the Map's per-file results
+(`created` / `updated` / `unchanged` / `skipped`, or the error) are under `runs/` in the
+`ResultsBucketName` output bucket. Lambda logs carry one `{"event": "file_sync", ...}` line per
+file.

@@ -368,10 +368,19 @@ def write(out, bucket, source_id, contributor_id, batch_id, files=None) -> str:
     out = Path(out)
     version = json.loads(SCHEMA.read_text())["version"]
     ids = bucket, source_id, contributor_id
+    # A report is named after its folder when the sidecar is unreadable, its url is another
+    # folder, or another folder has its batchId
+    folders = {
+        "reject-invalid-json": f"{source_id}/{batch_id}-reject-invalid-json",
+        "reject-url": f"{source_id}/{batch_id}-reject-url",
+        "reject-batch-id-reused": f"{source_id}/{batch_id}-reject-batch-id-reused",
+    }
     rows = []
     for name, (sidecar, data), upload, outcome, expected in fixtures(*ids, batch_id, version):
         write_batch(out / name, sidecar, data)
         bid = batch_id if name.startswith("good") else f"{batch_id}-{name}"
+        if name in folders:
+            bid = "_" + folders[name].replace("/", "_")
         rows.append(f"| `{name}` | `{bid}` | {upload} | `{outcome}` | {expected} |")
     if files is not None:
         write_large(out / "large", *ids, f"{batch_id}-large", version, files)

@@ -55,24 +55,28 @@ def _item(key, secret_arn=SECRET_A):
 
 
 def test_resolve_storage(env):
+    # Part of Prepare's run context
     prepared = {
         "bucket": "provider-a",
         "prefix": "b/",
-        "sidecar_key": "b/b_sidecar.json",
-        "project_name": "RAPID A",
-        "pat_secret_arn": SECRET_A,
+        "sidecarKey": "b/b_sidecar.json",
+        "projectName": "RAPID A",
+        "patSecretArn": SECRET_A,
     }
-    assert sync.resolve_storage(prepared, None) == {"project_id": "syn1", "storage_location_id": 42}
+    assert sync.resolve_storage(prepared, None) == {
+        "projectId": "syn1",
+        "dataStorageLocationId": 42,
+    }
     assert env["resolve"] == [(f"pat-{SECRET_A}", "RAPID A", "provider-a")]
 
 
 def test_resolve_storage_error_resets_login(env):
     with pytest.raises(RuntimeError):
         sync.resolve_storage(
-            {"bucket": "broken", "project_name": "RAPID A", "pat_secret_arn": SECRET_A}, None
+            {"bucket": "broken", "projectName": "RAPID A", "patSecretArn": SECRET_A}, None
         )
     sync.resolve_storage(
-        {"bucket": "provider-a", "project_name": "RAPID A", "pat_secret_arn": SECRET_A}, None
+        {"bucket": "provider-a", "projectName": "RAPID A", "patSecretArn": SECRET_A}, None
     )
     assert len(env["login"]) == 2
 

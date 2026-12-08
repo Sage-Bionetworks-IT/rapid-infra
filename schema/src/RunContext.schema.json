@@ -1,0 +1,136 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Run context",
+  "description": "Prepare's output, the only thing the run's later states read; also the `runContext` of the run's receipt, `runs/<runId>/receipt.json` in the results bucket. The project, account and IDs come from config, never from the sidecar.",
+  "type": "object",
+  "properties": {
+    "runId": {
+      "title": "Run ID",
+      "description": "The Step Functions execution's name.",
+      "type": "string"
+    },
+    "executionArn": {
+      "title": "Execution ARN",
+      "description": "The Step Functions execution's ARN.",
+      "type": "string"
+    },
+    "bucket": {
+      "title": "Bucket",
+      "description": "The sidecar's bucket, a `BUCKETS` `bucket_name`.",
+      "type": "string"
+    },
+    "prefix": {
+      "title": "Batch folder",
+      "description": "The sidecar's folder, which is the batch, ending in `/`; empty for a sidecar at the bucket's root, which is rejected.",
+      "type": "string"
+    },
+    "sidecarKey": {
+      "title": "Sidecar key",
+      "description": "The sidecar's S3 key.",
+      "type": "string"
+    },
+    "sidecarETag": {
+      "title": "Sidecar ETag",
+      "description": "The sidecar's S3 ETag, without quotes.",
+      "type": "string"
+    },
+    "sidecarVersionId": {
+      "title": "Sidecar version",
+      "description": "The sidecar's S3 version ID; null when the bucket is not versioned.",
+      "type": ["string", "null"]
+    },
+    "sourceId": {
+      "title": "Source",
+      "description": "The bucket's `source_id`.",
+      "type": "string"
+    },
+    "contributorId": {
+      "title": "Contributor",
+      "description": "The bucket's `contributor_id`.",
+      "type": "string"
+    },
+    "batchId": {
+      "title": "Batch",
+      "description": "The name of the batch's report and tasks: the sidecar's `batchId` if its `url` is its own folder, else a name made from the folder (`_root` for the bucket's root).",
+      "type": "string"
+    },
+    "projectName": {
+      "title": "Project",
+      "description": "The name of the bucket's Synapse project.",
+      "type": "string"
+    },
+    "runAsPrincipalId": {
+      "title": "Service account",
+      "description": "The bucket's `service_account_id`, which every Synapse call is made as.",
+      "type": "string"
+    },
+    "patSecretArn": {
+      "title": "PAT secret",
+      "description": "The ARN of the pipeline's secret holding the service account's Synapse PAT.",
+      "type": "string"
+    },
+    "filesAssigneeId": {
+      "title": "Files assignee",
+      "description": "The principal the batch's files task is assigned to; null: unassigned.",
+      "type": ["string", "null"]
+    },
+    "notify": {
+      "title": "Notify",
+      "description": "The principals messaged after the run, by list.",
+      "type": "object",
+      "additionalProperties": {
+        "title": "Principal IDs",
+        "description": "A list's Synapse IDs.",
+        "type": "array",
+        "items": {
+          "title": "Principal ID",
+          "description": "A Synapse team or user ID.",
+          "type": "string"
+        }
+      }
+    },
+    "receiptKey": {
+      "title": "Receipt",
+      "description": "The run's receipt in the results bucket: `runs/<runId>/receipt.json`, with the run context, the issues and the report rows.",
+      "type": "string"
+    },
+    "itemsKey": {
+      "title": "Items",
+      "description": "The files to register, in the results bucket: `runs/<runId>/items.json`; empty when the batch is rejected.",
+      "type": "string"
+    },
+    "itemCount": {
+      "title": "Item count",
+      "description": "How many files are listed for registering.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "rejected": {
+      "title": "Rejected",
+      "description": "Whether the batch is rejected: then no file is registered.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "runId",
+    "executionArn",
+    "bucket",
+    "prefix",
+    "sidecarKey",
+    "sidecarETag",
+    "sidecarVersionId",
+    "sourceId",
+    "contributorId",
+    "batchId",
+    "projectName",
+    "runAsPrincipalId",
+    "patSecretArn",
+    "filesAssigneeId",
+    "notify",
+    "receiptKey",
+    "itemsKey",
+    "itemCount",
+    "rejected"
+  ],
+  "additionalProperties": false
+}

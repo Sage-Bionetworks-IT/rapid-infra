@@ -24,6 +24,10 @@ SYNC:
   max_concurrency: 10
   # Percentage of a folder's files allowed to fail before the execution fails (0: any failure)
   tolerated_failure_percentage: 0
+  # Memory (MB) of the Prepare Lambda, which parses the whole sidecar
+  prepare_memory_mb: 2048
+  # Memory (MB) of the Finalize Lambda
+  finalize_memory_mb: 1024
   # Days the per-run result files are kept in the results bucket
   results_retention_days: 90
 
