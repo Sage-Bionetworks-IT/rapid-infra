@@ -9,10 +9,11 @@ then a sidecar into the same folder (any file whose name ends in `_sidecar.json`
 sidecar's arrival indexes every file in the folder into the provider's Synapse project, as
 Synapse files that point at the S3 objects (no data is copied).
 
-Providers upload with **read-write STS credentials** that Synapse issues from an empty `sts`
-"shim" folder in their project ([Synapse STS](https://docs.synapse.org/synapse-docs/compute-directly-on-data-in-synapse-or-s3)),
-so they need a Synapse account with edit and delete access to it (Synapse requires DELETE for
-read-write STS credentials), not AWS credentials.
+Providers upload with **read-write STS credentials** (AWS Security Token Service), not AWS
+account credentials. Synapse issues them from an empty `sts` "shim" folder in the provider's
+project ([Synapse STS](https://docs.synapse.org/synapse-docs/compute-directly-on-data-in-synapse-or-s3)),
+to each principal that the project's `sts_acl` gives `edit_delete` on that folder; Synapse
+requires DELETE for read-write STS credentials ([Access](#access)).
 `tools/contribute.py` does the whole contribution in one command.
 
 ```
@@ -94,26 +95,42 @@ message each `notify` team (`canSendEmail`). Then, for each project, the script:
    so rename it in Synapse first.
 2. Creates the external S3 storage location on the deployed bucket (`BucketName`) and makes it
    the project's **only** upload destination (replacing any other, including Synapse's default
-   storage). Synapse checks the bucket's `owner.txt` for the service account, which is why this
-   runs after the deploy.
-3. Creates the empty STS "shim" folder (`sts_folder`, default `sts`), with an STS location on the
-   whole bucket: contributors with edit and delete access on it get read-write STS credentials to
-   upload.
+   storage). Synapse checks that the bucket's `owner.txt` lists the service account, and the
+   deploy writes that file, so the script runs after the deploy.
+3. Creates the empty STS "shim" folder (`sts_folder`, default `sts`) and makes the folder's
+   sharing settings match the project's `sts_acl` exactly; the folder keeps its own settings and
+   does not inherit the project's. The script then gives the folder an STS location on the
+   whole bucket. Each principal that `sts_acl` gives `edit_delete` can get read-write STS
+   credentials to upload; with no `sts_acl`, only the service account can get them.
 4. Creates the `intake-reports` folder at the project root, where every batch's
    [report](#the-report) goes. The folder is kept apart from the data folders. The pipeline
-   finds the folder by name and never creates it.
-5. Makes the project's sharing settings match its `project_acl`, the way CloudFormation makes a stack
-   match its template. Each team or user in the `project_acl` gets exactly its permission level (`view`,
-   `download`, `edit`, `edit_delete` or `admin`, as in Synapse's sharing dialog), and anyone else
-   (shared by hand, public access) is removed. The service account's own access is never
-   changed. Share projects in the template, not in Synapse: changes made by hand are undone.
-6. `apply_project_template()`: a placeholder for the rest of the project setup (teams, folder
-   permissions, folder structures),
-   along the lines of [htan2_project_setup](https://github.com/ncihtan/htan2_project_setup).
+   finds the folder by name and never creates it. With a `report_acl`, the folder gets its own
+   sharing settings: the project's `project_acl` and `report_acl` together, a principal in both
+   at the higher level. Without one, the folder has the project's, and any of its own are removed.
+5. Makes the project's sharing settings match its `project_acl`, the way CloudFormation makes a
+   stack match its template. Each team or user in the `project_acl` gets exactly its permission
+   level (`view`, `download`, `edit`, `edit_delete` or `admin`, as in Synapse's sharing
+   dialog), and anyone else (shared by hand, public access) is removed. The service account's
+   own access is never changed. Share projects in the template, not in Synapse: changes made by
+   hand are undone.
 
-The job summary lists each project's ID, bucket, upload location, STS folder and
-`intake-reports` folder. A project that fails (say, its bucket stack is missing from the
-outputs) does not stop the others; fix it and use "Re-run failed jobs".
+The job summary lists each project's ID, bucket, upload location, STS folder, the STS folder's
+sharing and `intake-reports` folder. The log also has each sharing change. A project that fails
+(say, its bucket stack is missing from the outputs) does not stop the others; fix the cause,
+then use "Re-run failed jobs".
+
+### Access
+
+- Projects are created only by the setup script, never by hand
+  ([The provider's Synapse project](#the-providers-synapse-project)). A project of the
+  template's name that the service account did not create is neither set up nor indexed into.
+- `view` on the project (`project_acl`) shows its files' metadata and its reports' names. Opening
+  or downloading a report takes `download`, from the project's `project_acl` or its `report_acl`,
+  which shares the `intake-reports` folder and not the files.
+- Upload credentials come only from the `sts` folder, whose sharing settings are its own: the
+  project's `sts_acl` and the service account. `edit_delete` is granted there only once the
+  project's access requirement is set; the grant is then a config change. The pipeline sets no access
+  requirement.
 
 ### Alarms
 
@@ -254,7 +271,7 @@ Synapse only enables STS on a folder, never a project (`400 Can only enable STS 
 only on an empty folder, and with no other storage location. Files in an STS folder cannot
 be moved to a folder with another storage location. So the `sts` folder only vends
 credentials, and indexed files go elsewhere in the project on a non-STS location on the same
-bucket: their Synapse path is their S3 key, and curators can reorganize them freely.
+bucket: their Synapse path is their S3 key, and they can be reorganized freely in Synapse.
 
 ## The sidecar
 
@@ -628,13 +645,15 @@ For a dev → stage → prod flow, e.g. to try real provider data before prod:
 
 ### Per provider bucket
 
-1. Add the `BUCKETS` entry (`config/aws/{env}.yaml`), with its `service_account_id` (an existing
-   account, or a new one set up as above), and its project
-   (`config/synapse/{env}.yaml`), with a name not used anywhere in Synapse, and merge; CI deploys
-   the bucket stack, then sets up its Synapse project, including the empty `sts` shim folder.
-2. Share the project with the provider only (until `apply_project_template()` does it):
-   `edit_delete` access, or at least edit and delete access to its `sts` folder (Synapse refuses
-   read-write STS credentials without DELETE).
+1. Add the `BUCKETS` entry (`config/aws/{env}.yaml`) with its `service_account_id`, an
+   existing account or a new one set up as in [Per service account](#per-service-account). Add
+   its project (`config/synapse/{env}.yaml`) with a name not used anywhere in Synapse, and
+   merge. CI deploys the bucket stack, then sets up its Synapse project, including the empty
+   `sts` shim folder.
+2. List the provider's uploaders in the project's `project_acl` with `view`, in its `report_acl` with
+   `download` and in its `sts_acl` with `edit_delete` (Synapse refuses read-write STS
+   credentials without DELETE). Synapse issues upload credentials only to the principals in
+   `sts_acl`.
 3. Each contributor needs the `sts` folder's ID, which the job summary lists, and the bucket's
    `bucket_name`, `source_id` and `contributor_id`.
 

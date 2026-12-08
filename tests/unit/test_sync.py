@@ -59,8 +59,8 @@ def env(monkeypatch):
             values = calls["annotations"][entity_id]
             return {"annotations": {k: {"type": "STRING", "value": v} for k, v in values.items()}}
 
-    def fake_resolve(syn, project_name, bucket):
-        calls["resolve"].append((syn.pat, project_name, bucket))
+    def fake_resolve(syn, project_name, bucket, service_account_id):
+        calls["resolve"].append((syn.pat, project_name, bucket, service_account_id))
         if bucket == "broken":
             raise RuntimeError("Synapse 503")
         return "syn1", 42
@@ -137,6 +137,7 @@ def _prepared(**changes):
         "batchId": "b-01",
         "sidecarId": SIDECAR_ID,
         "projectName": "RAPID A",
+        "runAsPrincipalId": "1234567",
         "patSecretArn": SECRET_A,
         "rejected": False,
         **changes,
@@ -151,7 +152,7 @@ def test_resolve_storage_creates_the_runs_activity(env):
         "reportFolderId": "syn5",
         "activityId": "act-1",
     }
-    assert env["resolve"] == [(f"pat-{SECRET_A}", "RAPID A", "provider-a")]
+    assert env["resolve"] == [(f"pat-{SECRET_A}", "RAPID A", "provider-a", "1234567")]
     assert env["activities"] == [
         (
             f"pat-{SECRET_A}",

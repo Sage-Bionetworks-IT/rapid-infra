@@ -112,7 +112,7 @@ def validate_template(template: Dict[str, Any]) -> None:
 
 
 # A project's sharing settings: each maps PERMISSIONS levels to Principals
-ACL_FIELDS = ("project_acl",)
+ACL_FIELDS = ("project_acl", "sts_acl", "report_acl")
 # A project's notify lists; each is a Principals
 NOTIFY_LISTS = ("contributors", "failure", "success")
 # The most recipients Synapse accepts on one message (MessageManagerImpl), counting a team as one

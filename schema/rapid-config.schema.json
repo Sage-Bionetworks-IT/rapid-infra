@@ -526,7 +526,7 @@
         },
         "sts_folder": {
           "title": "STS folder",
-          "description": "The empty folder at the project's root with an STS storage location on the whole bucket, from which those with edit and delete access to it get read-write STS credentials to upload. Files are indexed at the project root, mirroring S3.",
+          "description": "The name of the empty folder at the project's root with an STS storage location on the whole bucket, from which the principals that `sts_acl` gives `edit_delete` get read-write STS (temporary AWS) credentials to upload. Files are indexed at the project root, mirroring S3.",
           "type": "string",
           "pattern": "^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$",
           "default": "sts"
@@ -534,7 +534,17 @@
         "project_acl": {
           "$ref": "#/definitions/Acl",
           "title": "Project sharing settings",
-          "description": "The project's sharing settings, made to match exactly. None: only the service account has access."
+          "description": "The project's sharing settings, which the setup script makes Synapse match exactly. `view` lets a principal see the files' metadata. None: only the service account has access."
+        },
+        "sts_acl": {
+          "$ref": "#/definitions/Acl",
+          "title": "STS folder sharing settings",
+          "description": "The sts folder's own sharing settings, not the project's, which the setup script makes Synapse match exactly before it sets the folder's STS location. Only the principals in `sts_acl` get upload (read-write STS) credentials, which Synapse issues only with `edit_delete`. None: only the service account can upload."
+        },
+        "report_acl": {
+          "$ref": "#/definitions/Acl",
+          "title": "Report folder sharing settings",
+          "description": "Principals who get access to the `intake-reports` folder (its reports) and not to the files a run registers. The setup script gives the folder its own sharing settings, which hold the project's `project_acl` and `report_acl` together: a principal in both gets the higher level. Opening and downloading a report takes `download`. None: the folder has the project's sharing settings."
         },
         "notify": {
           "$ref": "#/definitions/Notify",

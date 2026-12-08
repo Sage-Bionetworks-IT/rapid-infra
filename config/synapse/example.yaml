@@ -2,13 +2,19 @@
 # names and fake IDs (100000N is a Synapse team, 200000N a user). Each comment says what its key
 # does; the SynapseTemplate table of schema/README.md describes each key in full
 projects:
-  - name: RAPID dev provider example # Synapse project names are global
-    bucket: $ref.BucketName.rapid-dev-provider-example  # the BucketName output of its stack
-    sts_folder: sts                  # optional: the STS shim folder's name in the project
-    project_acl:                     # optional: the project's sharing settings, exactly
-      edit:                          # view, download, edit, edit_delete or admin
+  - name: RAPID dev provider example # the Synapse project's name, unique across Synapse
+    bucket: $ref.BucketName.rapid-dev-provider-example  # the BucketName output of the bucket's stack
+    sts_folder: sts                  # optional: the name of the folder that issues upload credentials
+    project_acl:                     # optional: the project's exact sharing settings
+      view:                          # a permission level: view, download, edit, edit_delete or admin
         team_ids: [1000001]          # Synapse team IDs
         user_ids: [2000001]          # Synapse user IDs
+    sts_acl:                         # optional: the sts folder's sharing settings, exactly
+      edit_delete:                   # upload credentials need it; none: only the service account
+        team_ids: [1000001]
+    report_acl:                      # optional: more principals with access to the reports only
+      download:                      # the level that opens and downloads a report
+        team_ids: [1000002]
     notify:                          # optional: messaged after each run, at most 50
       contributors:                  # distinct IDs in all
         user_ids: [2000001]
