@@ -245,6 +245,36 @@ every file in the folder is uploaded.
   changed file becomes a new version of its Synapse entity.
 - Deleting from S3 does **not** delete from Synapse.
 
+### The validator
+
+The Prepare Lambda's bundle carries the RDDC model's own validator,
+[rddc-sidecar](https://github.com/Sage-Bionetworks/rddc-sidecar), the same tool contributors
+draft and check their sidecars with. It is built at the one commit that `SHA` in
+`src/rddc_sidecar.py` pins, and that commit supplies everything else the pipeline takes from
+the RDDC model:
+
+- the sidecar JSON Schema it bundles, from which Prepare reads each file class's fields;
+- the class table (each file class's modality and sensitivity), built from the rddc-model
+  `data.yaml` it bundles;
+- its fixture batches, from which the tests generate real sidecars.
+
+Nothing of the model is copied into this repo.
+
+The commit is fetched once with git, into `~/.cache/rapid-infra/rddc-sidecar/<sha>/`. Git
+checks every object against its ID, and the fetch fails unless the commit is on the
+`develop` branch. The validator is built once for each target with Docker, in the
+cargo-zigbuild image that `_BUILDER` pins by digest, and a build is used only if its sha256 is
+the one `BINARY_SHA256` pins for its target. Deploying builds it for the Prepare Lambda
+(`aarch64-unknown-linux-musl`), and the integration tests build it for the host:
+
+```console
+python -m src.rddc_sidecar [--target aarch64-unknown-linux-musl]
+```
+
+To move to another commit, set `SHA` in `src/rddc_sidecar.py`, then run the command above with
+`--target aarch64-unknown-linux-musl` and with `--target x86_64-unknown-linux-musl`. Each build
+fails and names its digest until `BINARY_SHA256` has it.
+
 ## Indexing code
 
 `src/lambda_sync/indexer.py` is ported from
@@ -258,16 +288,19 @@ module docstring lists what changed.
 ## Development
 
 The repo has a [dev container](https://containers.dev/) (`.devcontainer/`) with Python, Node,
-the AWS CLI and the CDK CLI; open the folder in it from VS Code ("Dev Containers: Open Folder in
-Container...") or in a GitHub Codespace. Outside it, `./tools/setup.sh` installs the CDK CLI,
-creates `.venv` and installs the pre-commit hooks, or by hand:
+the AWS CLI, the CDK CLI and Docker; open the folder in it from VS Code ("Dev Containers: Open
+Folder in Container...") or in a GitHub Codespace. The tests need a Linux host, since the
+validator they run is a Linux binary: on another OS, run them in the dev container. Outside
+it, `./tools/setup.sh` installs the CDK CLI, creates `.venv` and installs the pre-commit hooks.
+To do the same by hand:
 
 ```console
 uv venv --python 3.13 .venv && source .venv/bin/activate   # or python3.13 -m venv .venv
 pip install -r requirements.txt -r requirements-dev.txt
 pre-commit install
 
-python -m pytest tests/ -v               # unit tests, no Docker or AWS needed
+python -m pytest tests/ -v               # no AWS; the first run builds the validator with Docker
+python -m pytest tests/ -m "not integration"   # no Docker: leaves out the tests that run the validator
 cdk synth --context env=dev              # needs Docker: bundles the sync Lambda for arm64
 pre-commit run --all-files
 ```

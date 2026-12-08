@@ -1,14 +1,16 @@
 import json
+from pathlib import Path
 
 import aws_cdk as cdk
 import pytest
 from aws_cdk import aws_sns as sns
 from aws_cdk.assertions import Match, Template
 
+from src import rddc_sidecar
 from src.alarms import LambdaErrorAlarms
 from src.synapse_template import load_template, project_names
 from src.synapse_bucket_stack import SynapseBucketStack
-from src.sync_pipeline_stack import SyncPipelineStack
+from src.sync_pipeline_stack import SyncPipelineStack, _prepare_stage
 from src.utils import load_context_config
 
 BUCKET = {
@@ -388,3 +390,20 @@ def test_repo_configs_synthesize(app, env):
             sync_config=config["SYNC"],
         )
     app.synth()
+
+
+RDDC_FILES = {"rddc-sidecar", "rddc_sidecar.schema.json", "rddc_classes.json"}
+
+
+def test_the_prepare_bundle_is_its_modules_and_the_rddc_sidecar_files(tmp_path):
+    for name in RDDC_FILES:
+        (tmp_path / name).write_text(name)
+    staged = {p.name for p in Path(_prepare_stage(tmp_path)).iterdir()}
+    assert staged == {*(p.name for p in Path("src/lambda_prepare").glob("*.py")), *RDDC_FILES}
+
+
+def test_a_stack_that_is_not_bundled_builds_no_validator(monkeypatch, request):
+    monkeypatch.setattr(
+        rddc_sidecar, "prepare_files", lambda target: pytest.fail(f"built {target}")
+    )
+    request.getfixturevalue("pipeline_template")

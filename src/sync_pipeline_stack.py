@@ -1,3 +1,8 @@
+import functools
+import shutil
+import tempfile
+from pathlib import Path
+
 import aws_cdk as cdk
 from aws_cdk import aws_cloudwatch as cw
 from aws_cdk import aws_cloudwatch_actions as cw_actions
@@ -15,16 +20,35 @@ from aws_cdk import aws_stepfunctions as sfn
 from aws_cdk import aws_stepfunctions_tasks as tasks
 from constructs import Construct
 
+from src import rddc_sidecar
 from src.alarms import dlq_age_alarm
 
 _RUNTIME = lambda_.Runtime.PYTHON_3_13
 # synapseclient pulls in compiled wheels; build and run on one architecture
 _ARCH = lambda_.Architecture.ARM_64
+# The Rust target of _ARCH, for the Prepare bundle's rddc-sidecar validator
+_RDDC_TARGET = {"arm64": "aarch64", "x86_64": "x86_64"}[_ARCH.name] + "-unknown-linux-musl"
 
 # Any key that ends in this is a sidecar, in any folder
 _SIDECAR_SUFFIX = "_sidecar.json"
 
 # Lambda service errors are retried by LambdaInvoke's default retrier (retry_on_service_exceptions)
+
+
+@functools.cache
+def _prepare_stage(rddc_files: Path | None) -> str:
+    """
+    The Prepare Lambda's code in one directory: src/lambda_prepare/'s modules and, when this
+    stack is bundled, the three rddc-sidecar files in rddc_files. The asset is this directory,
+    so its hash follows the content of those files only.
+    """
+    stage = Path(tempfile.mkdtemp(prefix="rapid-prepare-"))
+    for module in Path("src/lambda_prepare").glob("*.py"):
+        shutil.copy(module, stage)
+    if rddc_files:
+        for name in ("rddc-sidecar", "rddc_sidecar.schema.json", "rddc_classes.json"):
+            shutil.copy(rddc_files / name, stage)
+    return str(stage)
 
 
 class SyncPipelineStack(cdk.Stack):
@@ -85,13 +109,16 @@ class SyncPipelineStack(cdk.Stack):
         # -------------------
         # Prepare Lambda: sidecar event → {bucket, prefix, project_id}
         # -------------------
+        # The Prepare bundle also gets the pinned rddc-sidecar files for _ARCH, which are built
+        # only when this stack is bundled
+        rddc_files = rddc_sidecar.prepare_files(_RDDC_TARGET) if self.bundling_required else None
         self.prepare_fn = lambda_.Function(
             self,
             "PrepareFunction",
             runtime=_RUNTIME,
             architecture=_ARCH,
             handler="prepare.handler",
-            code=lambda_.Code.from_asset("src/lambda_prepare"),
+            code=lambda_.Code.from_asset(_prepare_stage(rddc_files)),
             timeout=cdk.Duration.seconds(30),
             memory_size=256,
             log_group=logs.LogGroup(

@@ -56,10 +56,22 @@ jobs:
       - uses: docker/setup-qemu-action@v3
         with:
           platforms: arm64
+      # Restores the pinned rddc-sidecar commit and the Prepare Lambda's validator (aarch64),
+      # which the test workflow's synth job caches before this job runs
+      - uses: actions/cache/restore@v4
+        id: rddc-sidecar
+        with:
+          path: ~/.cache/rapid-infra/rddc-sidecar
+          key: rddc-sidecar-aarch64-${{ hashFiles('src/rddc_sidecar.py') }}
       # The outputs (every stack's, changed or not) are the Synapse setup's input
       - run: >-
           cdk deploy --context env=${{ inputs.environment }} --all --concurrency 5
           --require-approval never --outputs-file cdk-outputs.json
+      - uses: actions/cache/save@v4
+        if: always() && steps.rddc-sidecar.outputs.cache-hit != 'true'
+        with:
+          path: ~/.cache/rapid-infra/rddc-sidecar
+          key: ${{ steps.rddc-sidecar.outputs.cache-primary-key }}
       # The sync Lambdas' Synapse personal access tokens (PATs): each service account's pipeline
       # secret (output SynapsePatSecretArn<id>) gets the environment's SYNAPSE_AUTH_TOKEN_<id>, so
       # rotating a PAT is "update the GitHub secret, redeploy". A secret is written only when its
