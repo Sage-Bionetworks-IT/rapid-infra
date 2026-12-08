@@ -32,7 +32,6 @@ for bucket in buckets:
         construct_id=f"{STACK_NAME_PREFIX}-bucket-{bucket['bucket_name']}",
         bucket_config=bucket,
         synapse_aws_account_id=config["SYNAPSE"]["aws_account_id"],
-        synapse_service_account_id=config["SYNAPSE"]["service_account_id"],
         data_store_tags=config.get("DATA_STORE_TAGS"),
         env=env,
     )

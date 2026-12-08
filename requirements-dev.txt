@@ -1,5 +1,7 @@
 pre-commit~=4.3
 pytest~=8.4
+# Builds the GitHub Pages site (mkdocs.yml)
+zensical==0.1.6
 -r tools/requirements.txt
 boto3>=1.40
 # The sync Lambda's own dependencies, for its unit tests

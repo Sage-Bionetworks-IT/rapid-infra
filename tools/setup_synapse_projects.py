@@ -8,7 +8,8 @@ that gives the service account.
 
 Never create a provider's project by hand: until its upload destination is set, a new project
 stores uploads in Synapse's default S3 bucket, where RAPID data must not go. For each project,
-idempotently, as the sync service account:
+idempotently, as its bucket's service account, once verify_principals() has checked in Synapse
+that each of its team IDs is a team and each user ID a user, before any change:
 
 1. The project, found by name or created (the service account becomes its administrator).
    Renaming it in the template makes a new project: rename it in Synapse first.
@@ -19,16 +20,18 @@ idempotently, as the sync service account:
    on the whole bucket, from which contributors with edit and delete access get read-write STS
    credentials.
    Logs the contribute.py command to send the provider.
-4. Its sharing settings, made to match the project's acl, as CloudFormation does a stack's
+4. Its sharing settings, made to match the project's project_acl, as CloudFormation does a stack's
    resources: each principal in it gets exactly its permission level, and every other principal
    (anyone shared by hand, public access) is removed, except the service account.
 5. apply_project_template(): placeholder for the rest of the project setup.
 
-It must run as the service account in the bucket stack's SynapseServiceAccountId output: only a
-storage location's creator may create file handles in it, which is what the sync does.
+Each project is set up as the service account in its bucket stack's SynapseServiceAccountId
+output (the bucket's service_account_id), logged in with the personal access token (PAT) in
+SYNAPSE_AUTH_TOKEN_<id>: only a storage location's creator may create file handles in it, which
+is what the sync does. The account must be certified.
 
     cdk deploy --context env=dev --all --outputs-file cdk-outputs.json
-    SYNAPSE_AUTH_TOKEN=<service account PAT> python tools/setup_synapse_projects.py \\
+    SYNAPSE_AUTH_TOKEN_<id>=<service account PAT> python tools/setup_synapse_projects.py \\
         --template config/synapse/dev.yaml --cdk-outputs cdk-outputs.json [--project NAME]
 """
 
@@ -57,9 +60,12 @@ from src.synapse_template import (  # noqa: E402
     PERMISSIONS,
     load_template,
     parse_ref,
+    principals,
 )
 
 logger = logging.getLogger(__name__)
+# Where a contributor downloads contribute.py, the one file that uploads a batch
+CONTRIBUTE_URL = "https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/contribute.py"
 
 
 class SetupError(Exception):
@@ -81,19 +87,16 @@ def main(argv=None) -> int:
     if args.project and not projects:
         sys.exit(f"No project '{args.project}' in {args.template}")
     outputs = json.loads(Path(args.cdk_outputs).read_text())
-    token = os.environ.get("SYNAPSE_AUTH_TOKEN")
-    if not token:
-        sys.exit("Set SYNAPSE_AUTH_TOKEN to the service account's Synapse PAT")
 
-    syn = Synapse(skip_checks=True, silent=True)
-    syn.login(authToken=token, silent=True)
-    # No id or username: the logged-in user
-    current_user = str(UserProfile().get(synapse_client=syn).id)
-
+    clients = {}  # service account ID -> (its Synapse client, the logged-in user ID)
     results, failures = [], []
     for project in projects:
         try:
             bucket = bucket_outputs(outputs, parse_ref(project["bucket"]).bucket)
+            account = str(bucket["SynapseServiceAccountId"])
+            if account not in clients:
+                clients[account] = login(account)
+            syn, current_user = clients[account]
             results.append(setup_project(syn, current_user, resolve_refs(project, outputs), bucket))
         except (SetupError, SynapseHTTPError) as e:
             failures.append((project, e))
@@ -101,6 +104,32 @@ def main(argv=None) -> int:
 
     _report(args.template, results, failures)
     return 1 if failures else 0
+
+
+def login(account: str):
+    """
+    A Synapse client logged in with the PAT in SYNAPSE_AUTH_TOKEN_<account>, and the logged-in
+    user's ID. The account must be certified: Synapse lets an uncertified user create a project,
+    but not the STS folder or any file.
+    """
+    env_var = f"SYNAPSE_AUTH_TOKEN_{account}"
+    token = os.environ.get(env_var)
+    if not token:
+        raise SetupError(f"Set {env_var} to the Synapse PAT of service account {account}")
+    # Not synapseclient's cached default client: a call that left out synapse_client would run
+    # as whichever account logged in last, instead of failing
+    syn = Synapse(skip_checks=True, silent=True, cache_client=False)
+    syn.login(authToken=token, silent=True)
+    # With no id or username, UserProfile gets the logged-in user
+    current_user = str(UserProfile().get(synapse_client=syn).id)
+    # Mask 0x8: isCertified, what Synapse authorizes by. UserProfile.is_certified() reads the
+    # quiz record's "passed", which stays true after the certification is revoked.
+    if not syn.restGET("/user/bundle?mask=8").get("isCertified"):
+        raise SetupError(
+            f"Synapse user {current_user} (from {env_var}) is not certified: it could create the "
+            "project, but not the STS folder or any file"
+        )
+    return syn, current_user
 
 
 def bucket_outputs(outputs: dict, bucket: str) -> dict:
@@ -141,6 +170,7 @@ def setup_project(syn, current_user: str, project: dict, bucket: dict) -> dict:
             f"{bucket['SynapseServiceAccountId']} in s3://{bucket_name}'s owner.txt: the sync "
             "could not use the storage location"
         )
+    verify_principals(syn, project)
     try:
         project_id = ensure_project(syn, name)
         # Straight after creation: nothing can be uploaded to the project before this
@@ -148,7 +178,9 @@ def setup_project(syn, current_user: str, project: dict, bucket: dict) -> dict:
         sts_folder_id = find_entity_id(sts_folder, project_id, synapse_client=syn)
         sts_folder_id = sts_folder_id or _create_folder(syn, sts_folder, project_id)
         sts_location_id = ensure_only_location(syn, Folder(id=sts_folder_id), bucket_name, sts=True)
-        acl_changes = ensure_acl(syn, Project(id=project_id), project.get("acl", []), current_user)
+        acl_changes = ensure_acl(
+            syn, Project(id=project_id), project.get("project_acl", {}), current_user
+        )
         apply_project_template(syn, project_id, project)
     except SynapseHTTPError as e:
         if _status(e) in (400, 403):
@@ -185,10 +217,40 @@ def setup_project(syn, current_user: str, project: dict, bucket: dict) -> dict:
 def _contributor_help(sts_folder_id: str, bucket: str) -> str:
     return f"""
   Send the provider (who needs edit and delete access to {sts_folder_id}):
-    python tools/contribute.py --sts-folder {sts_folder_id} <local-dir> <s3-folder>
+    python contribute.py --sts-folder {sts_folder_id} <local-dir> <s3-folder>
+  contribute.py is one file, from {CONTRIBUTE_URL}, that needs Python with
+  synapseclient and boto3.
   It uploads <local-dir> to s3://{bucket}/<s3-folder>/ with read-write STS credentials, its
   sidecar.json last, which indexes the folder into the project at <s3-folder>/.
 """
+
+
+def verify_principals(syn, project: dict) -> None:
+    """
+    Check in Synapse that each of the project's team IDs is a team (POST /teamList) and each
+    user ID a user (GET /userGroupHeaders/batch), as the template states them: synth cannot
+    tell, since teams and users share one ID space. Raises one SetupError naming every mismatch.
+    """
+    where = {}
+    for at, kind, principal in principals(project):
+        where.setdefault((kind, principal), at)
+    teams = sorted(p for kind, p in where if kind == "team")
+    users = sorted(p for kind, p in where if kind == "user")
+    problems = []
+    if teams:
+        found = syn.restPOST("/teamList", body=json.dumps({"list": teams}))["list"]
+        known = {int(team["id"]) for team in found}
+        problems += [
+            f"{where['team', t]}: {t} is not a Synapse team" for t in teams if t not in known
+        ]
+    if users:
+        found = syn.restGET(f"/userGroupHeaders/batch?ids={','.join(map(str, users))}")["children"]
+        known = {int(header["ownerId"]) for header in found if header["isIndividual"]}
+        problems += [
+            f"{where['user', u]}: {u} is not a Synapse user" for u in users if u not in known
+        ]
+    if problems:
+        raise SetupError(f"'{project['name']}' was not changed: {'; '.join(problems)}")
 
 
 def ensure_project(syn, name: str) -> str:
@@ -228,13 +290,17 @@ def ensure_only_location(syn, container, bucket: str, sts: bool = False) -> int:
     return location_id
 
 
-def ensure_acl(syn, project, acl: list, current_user: str) -> list:
+def ensure_acl(syn, project, acl: dict, current_user: str) -> list:
     """
-    Make the project's sharing settings exactly the acl, plus the service account (whose admin
-    access is what lets this script manage the project, so it is never changed). Returns the
-    changes made, for the log.
+    Make the project's sharing settings exactly the acl ({level: Principals}), plus the service
+    account (whose admin access is what lets this script manage the project, so it is never
+    changed). Returns the changes made, for the log.
     """
-    wanted = {str(e["principal_id"]): PERMISSIONS[e["permission"]] for e in acl}
+    wanted = {
+        str(principal): PERMISSIONS[level]
+        for level, members in acl.items()
+        for principal in members.get("team_ids", []) + members.get("user_ids", [])
+    }
     if current_user in wanted:
         raise SetupError(
             f"The acl lists the service account {current_user}: it administers the project "

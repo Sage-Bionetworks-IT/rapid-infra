@@ -1,0 +1,30 @@
+# The GitHub Pages site, built by Zensical (zensical build) from the generated Markdown in schema/
+# (tools/make_schema_docs.py). The pages keep their names: README.md becomes index.html.
+site_name: RAPID intake
+site_url: https://sage-bionetworks-it.github.io/rapid-infra/
+repo_url: https://github.com/Sage-Bionetworks-IT/rapid-infra
+docs_dir: schema
+site_dir: site
+use_directory_urls: false
+exclude_docs: |
+  src/
+nav:
+  - Reference: README.md
+theme:
+  name: material
+  palette:
+    primary: custom
+    accent: custom
+  features:
+    - navigation.tabs
+    - content.code.copy
+extra_css:
+  - stylesheets/synapse.css
+markdown_extensions:
+  - tables
+  - toc:
+      permalink: true
+validation:
+  links:
+    anchors: warn
+    unrecognized_links: warn

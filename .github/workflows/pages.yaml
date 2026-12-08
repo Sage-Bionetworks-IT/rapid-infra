@@ -1,0 +1,38 @@
+# Build the GitHub Pages site from schema/ with Zensical (mkdocs.yml) and publish it on every push
+# to dev. It does nothing until the repository variable PAGES_ENABLED is true (README
+# "Configuration reference")
+name: pages
+
+on:
+  push:
+    branches: [dev]
+
+# One publish at a time; a newer push waits for the one in progress
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: vars.PAGES_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements-dev.txt
+      # --strict fails the build on a broken link or anchor
+      - run: python -m zensical build --strict
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4

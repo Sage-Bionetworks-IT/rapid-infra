@@ -1,0 +1,103 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "AWS config",
+  "description": "The CDK app's config: `config/aws/base.yaml` deep-merged with `config/aws/{env}.yaml`. The env file wins, nested mappings merge key by key, and lists are replaced. Synth validates the merged config. Each default is the value in `base.yaml`.",
+  "type": "object",
+  "properties": {
+    "PROJECT_NAME": {
+      "title": "Project name",
+      "description": "The first part of every stack's name: `{PROJECT_NAME}-{env}-pipeline` and `{PROJECT_NAME}-{env}-bucket-{bucket_name}`.",
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9-]*$",
+      "default": "rapid"
+    },
+    "AWS_ACCOUNT": {
+      "title": "AWS account",
+      "description": "The AWS account ID the environment deploys to: a deploy with credentials for any other account fails. Unset, the deploy's credentials choose the account.",
+      "type": "string",
+      "pattern": "^[0-9]{12}$",
+      "examples": ["631692904429"]
+    },
+    "TAGS": {
+      "title": "Tags",
+      "description": "Tags added to every resource of every stack.",
+      "type": "object",
+      "additionalProperties": {
+        "title": "Tag value",
+        "description": "A tag's value, by its key.",
+        "type": "string",
+        "maxLength": 256
+      },
+      "default": {"CostCenter": "RAPID - ARPA-H - BP01 / 126500"}
+    },
+    "DATA_STORE_TAGS": {
+      "title": "Data store tags",
+      "description": "Tags added to the provider buckets only, where contributed data is stored. The compliance tool Vanta reads them to classify the data.",
+      "type": "object",
+      "additionalProperties": {
+        "title": "Tag value",
+        "description": "A tag's value, by its key. S3 tag values may only use letters, digits, spaces and `+ - = . _ : / @`.",
+        "type": "string",
+        "pattern": "^[A-Za-z0-9 +=._:/@-]*$",
+        "maxLength": 256
+      },
+      "default": {
+        "VantaContainsUserData": "true",
+        "VantaUserDataStored": "Data provider contributions that can contain controlled access data"
+      }
+    },
+    "SYNAPSE": {
+      "title": "Synapse",
+      "description": "Synapse's own AWS resources.",
+      "type": "object",
+      "properties": {
+        "aws_account_id": {
+          "title": "Synapse's AWS account",
+          "description": "Synapse's AWS account ID, which reads and writes the buckets for Synapse uploads and downloads: https://help.synapse.org/docs/Custom-Storage-Locations.2048327803.html",
+          "type": "string",
+          "pattern": "^[0-9]{12}$",
+          "default": "325565585839"
+        }
+      },
+      "required": ["aws_account_id"],
+      "additionalProperties": false
+    },
+    "SYNC": {
+      "$ref": "#/definitions/Sync",
+      "title": "Sync",
+      "description": "How the pipeline syncs a folder."
+    },
+    "ALARM_EMAIL": {
+      "title": "Alarm email",
+      "description": "The address every alarm emails (README \"Alarms\"). SNS first sends the address a subscription confirmation, and emails no alarm until it is confirmed. Empty: no email.",
+      "type": "string",
+      "pattern": "^([^@\\s]+@[^@\\s]+)?$",
+      "default": "",
+      "examples": ["aws-rapid-dev@sagebase.org"]
+    },
+    "LAMBDA_ERROR_ALARMS": {
+      "title": "Lambda error alarms",
+      "description": "The `Errors` alarm every Lambda function gets, which emails `ALARM_EMAIL`.",
+      "type": "object",
+      "properties": {
+        "errors_per_5_minutes": {
+          "title": "Errors per 5 minutes",
+          "description": "The number of errors in 5 minutes at which a function's alarm fires.",
+          "type": "integer",
+          "minimum": 1,
+          "default": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "BUCKETS": {
+      "title": "Buckets",
+      "description": "The Synapse-connected provider buckets, one stack each. With no buckets, no pipeline stack is deployed.",
+      "type": "array",
+      "items": {"$ref": "#/definitions/Bucket"},
+      "default": []
+    }
+  },
+  "required": ["PROJECT_NAME", "SYNAPSE", "SYNC"],
+  "additionalProperties": false
+}
