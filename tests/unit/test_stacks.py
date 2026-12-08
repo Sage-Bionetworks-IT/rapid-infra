@@ -11,7 +11,7 @@ from src import rddc_sidecar
 from src.alarms import LambdaErrorAlarms
 from src.synapse_template import load_template, project_settings
 from src.synapse_bucket_stack import SynapseBucketStack
-from src.sync_pipeline_stack import SyncPipelineStack, _prepare_stage
+from src.sync_pipeline_stack import SyncPipelineStack, _stage
 from src.utils import load_context_config
 
 BUCKET = {
@@ -878,12 +878,14 @@ def test_repo_configs_synthesize(app, env):
 RDDC_FILES = {"rddc-sidecar", "rddc_sidecar.schema.json", "rddc_classes.json"}
 
 
-def test_the_prepare_bundle_is_its_own_files_and_the_rddc_sidecar_files(tmp_path):
+@pytest.mark.parametrize("directory", ["lambda_prepare", "lambda_sync"])
+def test_a_lambda_bundle_is_built_from_its_own_files_only(directory, tmp_path):
     for name in RDDC_FILES:
         (tmp_path / name).write_text(name)
-    staged = {p.name for p in Path(_prepare_stage(tmp_path)).iterdir()}
-    modules = {p.name for p in Path("src/lambda_prepare").glob("*.py")}
-    assert staged == {*modules, "requirements.txt", *RDDC_FILES}
+    rddc_files = tmp_path if directory == "lambda_prepare" else None
+    staged = {p.name for p in Path(_stage(directory, rddc_files)).iterdir()}
+    own = {p.name for p in Path("src", directory).iterdir() if p.suffix in (".py", ".json")}
+    assert staged == {*own, "requirements.txt", *(RDDC_FILES if rddc_files else ())}
 
 
 def test_a_stack_that_is_not_bundled_builds_no_validator(monkeypatch, request):

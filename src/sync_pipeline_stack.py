@@ -40,23 +40,47 @@ _WRITES = ["PutObject", "CompleteMultipartUpload"]
 
 
 @functools.cache
-def _prepare_stage(rddc_files: Path | None) -> str:
+def _stage(directory: str, rddc_files: Path | None) -> str:
     """
-    What the Prepare bundle is built from, in one directory: src/lambda_prepare/'s modules and
-    requirements.txt and, when this stack is bundled, the three rddc-sidecar files in
-    rddc_files. The asset is this directory, so its hash follows the content of those files
-    only.
+    A directory with what the Lambda bundle of src/<directory> is built from: its modules, JSON
+    files and requirements.txt and, for the Prepare bundle, the three rddc-sidecar files in
+    rddc_files.
     """
-    stage = Path(tempfile.mkdtemp(prefix="rapid-prepare-"))
+    stage = Path(tempfile.mkdtemp(prefix=f"rapid-{directory}-"))
+    lambda_dir = Path("src") / directory
     for path in [
-        *Path("src/lambda_prepare").glob("*.py"),
-        Path("src/lambda_prepare/requirements.txt"),
+        *lambda_dir.glob("*.py"),
+        *lambda_dir.glob("*.json"),
+        lambda_dir / "requirements.txt",
     ]:
         shutil.copy(path, stage)
     if rddc_files:
         for name in ("rddc-sidecar", "rddc_sidecar.schema.json", "rddc_classes.json"):
             shutil.copy(rddc_files / name, stage)
     return str(stage)
+
+
+def _code(directory: str, rddc_files: Path | None = None) -> lambda_.Code:
+    """
+    The Lambda code for src/<directory>, bundled for _ARCH from its _stage() directory: the
+    requirements are installed, then every staged file but requirements.txt is copied in. The
+    asset is the staged directory, so its hash follows the content of those files only.
+    """
+    return lambda_.Code.from_asset(
+        _stage(directory, rddc_files),
+        bundling=cdk.BundlingOptions(
+            image=_RUNTIME.bundling_image,
+            platform=_ARCH.docker_platform,
+            command=[
+                "bash",
+                "-c",
+                "pip install --no-cache-dir -r requirements.txt -t /asset-output"
+                " && cp * /asset-output/ && rm /asset-output/requirements.txt"
+                # synapseclient's wheel installs a sample home/runner/.synapseConfig data file
+                " && rm -rf /asset-output/home",
+            ],
+        ),
+    )
 
 
 class SyncPipelineStack(cdk.Stack):
@@ -160,45 +184,20 @@ class SyncPipelineStack(cdk.Stack):
         runs = self.results_bucket.arn_for_objects("runs/*")
         submitters = self.results_bucket.arn_for_objects("submitters/*")
 
-        # Each Lambda directory with its requirements.txt
-        bundling = cdk.BundlingOptions(
-            image=_RUNTIME.bundling_image,
-            platform="linux/arm64",
-            command=[
-                "bash",
-                "-c",
-                "shopt -s nullglob"
-                " && pip install --no-cache-dir -r requirements.txt -t /asset-output"
-                " && cp *.py *.json /asset-output/"
-                # synapseclient's wheel installs a sample home/runner/.synapseConfig data file
-                " && rm -rf /asset-output/home",
-            ],
-        )
-
         # -------------------
         # Prepare Lambda: sidecar event → the run context, after the receipt checks
         # -------------------
         # The Prepare bundle also gets the pinned rddc-sidecar files for _ARCH, which are built
         # only when this stack is bundled
         rddc_files = rddc_sidecar.prepare_files(_RDDC_TARGET) if self.bundling_required else None
-        # Its requirements are installed, then every staged file but requirements.txt is copied in
-        prepare_bundling = cdk.BundlingOptions(
-            image=_RUNTIME.bundling_image,
-            platform=_ARCH.docker_platform,
-            command=[
-                "bash",
-                "-c",
-                "pip install --no-cache-dir -r requirements.txt -t /asset-output"
-                " && cp * /asset-output/ && rm /asset-output/requirements.txt",
-            ],
-        )
+        prepare_code = _code("lambda_prepare", rddc_files)
         self.prepare_fn = lambda_.Function(
             self,
             "PrepareFunction",
             runtime=_RUNTIME,
             architecture=_ARCH,
             handler="prepare.handler",
-            code=lambda_.Code.from_asset(_prepare_stage(rddc_files), bundling=prepare_bundling),
+            code=prepare_code,
             environment=results_env,
             # Parses the whole sidecar in memory, and validates every file entry
             timeout=cdk.Duration.minutes(15),
@@ -251,7 +250,7 @@ class SyncPipelineStack(cdk.Stack):
             runtime=_RUNTIME,
             architecture=_ARCH,
             handler="sync.handler",
-            code=lambda_.Code.from_asset("src/lambda_sync", bundling=bundling),
+            code=_code("lambda_sync"),
             environment=synapse_env,
             # Each invocation indexes files_per_batch files, a few Synapse calls each
             timeout=cdk.Duration.minutes(15),
@@ -269,7 +268,7 @@ class SyncPipelineStack(cdk.Stack):
             runtime=_RUNTIME,
             architecture=_ARCH,
             handler="sync.resolve_storage",
-            code=lambda_.Code.from_asset("src/lambda_sync", bundling=bundling),
+            code=_code("lambda_sync"),
             environment=synapse_env,
             timeout=cdk.Duration.minutes(2),
             memory_size=512,
@@ -289,7 +288,7 @@ class SyncPipelineStack(cdk.Stack):
             runtime=_RUNTIME,
             architecture=_ARCH,
             handler="finalize.handler",
-            code=lambda_.Code.from_asset("src/lambda_sync", bundling=bundling),
+            code=_code("lambda_sync"),
             environment={**synapse_env, **results_env},
             # A large batch's report, built in memory, after a walk of the batch's Synapse folder
             # 50 files per call
@@ -324,7 +323,7 @@ class SyncPipelineStack(cdk.Stack):
             runtime=_RUNTIME,
             architecture=_ARCH,
             handler="submitter.wait",
-            code=lambda_.Code.from_asset("src/lambda_prepare", bundling=bundling),
+            code=prepare_code,
             environment={**results_env, "SUBMITTER_WAIT_SECONDS": str(wait_seconds)},
             # submitter.wait returns by itself once the wait is over
             timeout=cdk.Duration.seconds(wait_seconds + 60),
@@ -611,7 +610,7 @@ class SyncPipelineStack(cdk.Stack):
             runtime=_RUNTIME,
             architecture=_ARCH,
             handler="submitter.record",
-            code=lambda_.Code.from_asset("src/lambda_prepare", bundling=bundling),
+            code=prepare_code,
             environment={**results_env, "SYNAPSE_AWS_ACCOUNT_ID": synapse_aws_account_id},
             timeout=cdk.Duration.seconds(30),
             memory_size=256,
