@@ -6,7 +6,8 @@ releases the batch's lock.
 Input:  the execution's state: Prepare's run context, "storage" (ResolveStorage's result)
         unless that failed, "submitter" (WaitForSubmitter's: {"submittedBy", "recorded"}) if
         that ran, and "error" ({"Error", "Cause"}) when a later step failed and was caught.
-Output: {"outcome": "SUCCEEDED" | "SUCCEEDED_WITH_FINDINGS" | "FAILED"}
+Output: {"outcome": "SUCCEEDED" | "SUCCEEDED_WITH_FINDINGS" | "FAILED"}, and a FAILED run's
+        "cause" (failure_cause), the Fail state's cause
 
 Every run that has storage, rejected and failed runs included, publishes its report, logged in
 as the bucket's service account (the PAT in patSecretArn). It also deletes each provenance
@@ -21,11 +22,17 @@ its rows, what it published, and how its uploader was decided.
 The lock is deleted only if it still names this execution. Reading it, then deleting it, cannot
 race another run: Prepare takes a lock over only when DescribeExecution says its holder is not
 running, and this execution is running until Finalize returns.
+
+Last, the run's run_finalized log line (run_metrics) gives CloudWatch the run's metrics, and the
+dashboard's run explorer its list of runs.
 """
 
 import json
 import logging
 import os
+import time
+from collections import Counter
+from datetime import datetime
 
 import boto3
 from botocore.exceptions import ClientError
@@ -43,6 +50,9 @@ telemetry.setup("finalize")
 s3 = boto3.client("s3")
 
 RESULTS_BUCKET = os.environ["RESULTS_BUCKET"]
+# The run metrics' namespace (<PROJECT_NAME>/Intake) and Environment dimension (the env's name)
+METRICS_NAMESPACE = os.environ["METRICS_NAMESPACE"]
+ENVIRONMENT = os.environ["ENVIRONMENT"]
 
 NOT_PROCESSED = {"status": "ERROR", "message": "not processed"}
 # A file of a rejected batch, as prepare.REJECTED marks it
@@ -52,18 +62,23 @@ NO_SUBMITTER = {
     True: "`submittedBy` is unknown: the sidecar was not uploaded with Synapse STS credentials",
     False: "`submittedBy` is unknown: CloudTrail's record of the upload did not arrive in time",
 }
-# An outcome.json row's keys: the report's columns, then the row's annotations
-ROW_KEYS = [*report.COLUMNS, "annotations"]
+# An outcome.json row's keys: the report's columns, then the row's annotations and a failed
+# file's error, which the report leaves out
+ROW_KEYS = [*report.COLUMNS, "annotations", "error"]
 
 
 @telemetry.traced("finalize")
 def handler(event, _context):
     try:
-        rows = report_rows(event)
+        rows, failed_batches = report_rows(event)
         failed = "error" in event
-        published = _publish(event, rows, failed=failed) if "storage" in event else None
-        failed = failed or ("storage" in event and published is None)
+        published, report_error = (
+            _publish(event, rows, failed=failed) if "storage" in event else (None, None)
+        )
+        failed = failed or report_error is not None
         result = {"outcome": outcome(rows, rejected=event["rejected"], failed=failed)}
+        if result["outcome"] == "FAILED":
+            result["cause"] = failure_cause(event, rows, failed_batches, report_error)
         write_outcome(event, rows, result, published)
     finally:
         release_lock(event["bucket"], event["prefix"], event["executionArn"])
@@ -74,23 +89,109 @@ def handler(event, _context):
             **telemetry.status_counts(rows),
         }
     )
-    logger.info(json.dumps({"event": "run_finalized", "runId": event["runId"], **result}))
+    # Printed, not logged: CloudWatch takes metrics only from a log event that is all JSON
+    print(json.dumps(run_metrics(event, rows, result["outcome"], len(failed_batches))), flush=True)
     return result
 
 
-@telemetry.tracer.start_as_current_span("merge results")
-def report_rows(event: dict) -> list:
+def failure_cause(event: dict, rows: list, failed_batches: list, report_error: str | None) -> str:
     """
-    The receipt's rows, each that qualified (status None) completed with its file's Map
-    result: REGISTERED or ERROR, its message, fileHandleId and entityId. A file without a result
-    (its batch never ran, or the Map did not) is ERROR "not processed". When WaitForSubmitter
-    found no uploader, the sidecar's row comes first, METADATA_MISSING, missing submittedBy,
-    its message the cause (NO_SUBMITTER): a batch that WaitForSubmitter ran for was not
-    rejected, so Prepare wrote no row for it.
+    Why the run FAILED, each part at most 300 characters: the caught step's error, the failed
+    batches and the first one's error, the ERROR rows and their 3 most common messages, then
+    the 3 most common errors of the failed files (their exceptions' types and messages), and
+    why the report was not published.
+    """
+    parts = []
+    if "error" in event:
+        parts.append(f"{event['error']['Error']}: {_error_message(event['error'].get('Cause'))}")
+    if failed_batches:
+        parts.append(f"{len(failed_batches)} batches failed: {failed_batches[0]}")
+    errors = Counter(row.get("message") for row in rows if row["status"] == "ERROR")
+    if errors:
+        top = "; ".join(str(message) for message, _ in errors.most_common(3))
+        parts.append(f"{errors.total()} files ERROR: {top}")
+    texts = Counter(row["error"] for row in rows if row.get("error"))
+    parts += [text for text, _ in texts.most_common(3)]
+    if report_error:
+        parts.append(f"report not published: {report_error}")
+    return "; ".join(part[:300] for part in parts)
+
+
+def _error_message(cause) -> str:
+    """A Lambda error's errorMessage, from its Cause (JSON text); else the Cause itself."""
+    try:
+        return json.loads(cause)["errorMessage"]
+    except (TypeError, ValueError, KeyError):
+        return str(cause)
+
+
+def run_metrics(event: dict, rows: list, run_outcome: str, batches_failed: int) -> dict:
+    """
+    The run_finalized log line, in CloudWatch's embedded metric format: in METRICS_NAMESPACE,
+    Runs (1) by Environment and Outcome, and Files (the data files' rows: every row but the
+    sidecar's own), DurationSeconds (since the execution started), BatchesFailed (the Map's) and
+    a count per status of those files by Environment. runId, bucket, prefix, batchId, rejected,
+    submitter (how the uploader was decided) and sidecarStatus (the sidecar's own row's status;
+    None when it has no row) are properties of the line, not dimensions.
+    """
+    now = time.time()
+    # The sidecar's own row's relativePath, as Prepare names it
+    own = event["sidecarKey"][len(event["prefix"]) :]
+    files = [row for row in rows if row["relativePath"] != own]
+    metrics = {
+        "Files": len(files),
+        "DurationSeconds": round(now - datetime.fromisoformat(event["startTime"]).timestamp(), 3),
+        "BatchesFailed": batches_failed,
+        **Counter(row["status"] for row in files if row["status"]),
+    }
+    return {
+        "_aws": {
+            "Timestamp": int(now * 1000),
+            "CloudWatchMetrics": [
+                {
+                    "Namespace": METRICS_NAMESPACE,
+                    "Dimensions": [["Environment", "Outcome"]],
+                    "Metrics": [{"Name": "Runs", "Unit": "Count"}],
+                },
+                {
+                    "Namespace": METRICS_NAMESPACE,
+                    "Dimensions": [["Environment"]],
+                    "Metrics": [
+                        {"Name": name, "Unit": "Seconds" if name == "DurationSeconds" else "Count"}
+                        for name in metrics
+                    ],
+                },
+            ],
+        },
+        "event": "run_finalized",
+        "runId": event["runId"],
+        "bucket": event["bucket"],
+        "prefix": event["prefix"],
+        "batchId": event["batchId"],
+        "rejected": event["rejected"],
+        "submitter": submitter(event),
+        "sidecarStatus": next((r["status"] for r in rows if r["relativePath"] == own), None),
+        "Environment": ENVIRONMENT,
+        "Outcome": run_outcome,
+        "Runs": 1,
+        **metrics,
+    }
+
+
+@telemetry.tracer.start_as_current_span("merge results")
+def report_rows(event: dict) -> tuple[list, list]:
+    """
+    (rows, the failed batches' errors from map_results()). The rows are the receipt's, each one
+    that qualified (status None) completed with its file's Map result: REGISTERED or ERROR,
+    its message, fileHandleId and entityId, and a failed file's error. A file without a result
+    (its batch never ran, or the Map did not) is ERROR "not processed". When WaitForSubmitter found no uploader, a
+    METADATA_MISSING row for the sidecar, missing submittedBy, comes first, with the reason
+    (NO_SUBMITTER) as its message: WaitForSubmitter runs only for a batch that was not rejected,
+    so Prepare wrote no row for the sidecar.
     """
     saved = json.loads(_read(event["receiptKey"]))
     rows = saved["rows"]
-    results = map_results(event["mapResultsPrefix"])
+    results, failed_batches = map_results(event["mapResultsPrefix"], event["runId"])
     for row in rows:
         if row["status"] is None:
             row.update(results.get(row["relativePath"], NOT_PROCESSED))
@@ -104,13 +205,14 @@ def report_rows(event: dict) -> list:
                 "message": NO_SUBMITTER[event["submitter"]["recorded"]],
             },
         )
-    return rows
+    return rows, failed_batches
 
 
-def _publish(event: dict, rows: list, *, failed: bool) -> dict | None:
+def _publish(event: dict, rows: list, *, failed: bool) -> tuple[dict | None, str | None]:
     """
-    Add the ORPHANED rows, then publish the report and message the run's outcome: what was
-    published, and the batch's Synapse folder. None if either failed: the error is logged.
+    Add the ORPHANED rows, then publish the report and message the run's outcome. Returns (what
+    was published, with the batch's Synapse folder, None), or (None, the error's text) if any of
+    it failed; the error is logged.
     """
     secret_arn = event["patSecretArn"]
     try:
@@ -119,7 +221,7 @@ def _publish(event: dict, rows: list, *, failed: bool) -> dict | None:
         for activity_id in {event["storage"].get("activityId")} | {
             row.get("previousActivityId") for row in rows
         }:
-            _drop_unused_activity(syn, activity_id)
+            _drop_unused_activity(syn, activity_id, event["runId"])
         folder_id = report.batch_folder(syn, event["storage"]["projectId"], event["prefix"])
         rows.extend(report.orphaned_rows(syn, event, folder_id, rows))
         run_outcome = outcome(rows, rejected=event["rejected"], failed=failed)
@@ -131,11 +233,11 @@ def _publish(event: dict, rows: list, *, failed: bool) -> dict | None:
         _clients.pop(secret_arn, None)
         trace.get_current_span().record_exception(e)
         logger.exception(json.dumps({"event": "report_failed", "runId": event["runId"]}))
-        return None
-    return published
+        return None, telemetry.error_text(e)
+    return published, None
 
 
-def _drop_unused_activity(syn, activity_id: str | None) -> None:
+def _drop_unused_activity(syn, activity_id: str | None, run_id: str) -> None:
     """
     Delete a provenance activity if Synapse links no file to it: the run's own when it
     wrote nothing (e.g. every file was unchanged), or an earlier run's once this run's
@@ -148,22 +250,26 @@ def _drop_unused_activity(syn, activity_id: str | None) -> None:
         if not syn.restGET(f"/activity/{activity_id}/generated?limit=1")["results"]:
             syn.restDELETE(f"/activity/{activity_id}")
     except Exception:
-        logger.exception(json.dumps({"event": "activity_delete_failed", "activityId": activity_id}))
+        logger.exception(
+            json.dumps(
+                {"event": "activity_delete_failed", "runId": run_id, "activityId": activity_id}
+            )
+        )
 
 
-def map_results(prefix: str) -> dict:
+def map_results(prefix: str, run_id: str) -> tuple[dict, list]:
     """
-    {relativePath: result} from the Map Run's ResultWriter files under prefix/: the sync
-    Lambda's results of each SUCCEEDED batch, and ERROR "indexing failed (<the batch's Error>)"
-    for each file of a FAILED (failed, timed-out or aborted) one, whose Cause is logged, not
-    reported. PENDING batches never ran. A Map Run that failed may have written no manifest: then
-    there is no result.
+    ({relativePath: result}, ["<Error>: <errorMessage>" of each FAILED batch]) from the Map Run's
+    ResultWriter files under prefix/. The results are the sync Lambda's results of each SUCCEEDED
+    batch, and ERROR "indexing failed (<the batch's Error>)" for each file of a FAILED (failed,
+    timed-out or aborted) one, whose Cause is logged, not reported. PENDING batches never ran. A
+    Map Run that failed may have written no manifest: then there is no result.
     """
     listing = s3.list_objects_v2(Bucket=RESULTS_BUCKET, Prefix=f"{prefix}/")
     manifests = [
         o["Key"] for o in listing.get("Contents", []) if o["Key"].endswith("/manifest.json")
     ]
-    results = {}
+    results, failed = {}, []
     for manifest in manifests:
         files = json.loads(_read(manifest))["ResultFiles"]
         # Each batch's Input and Output are JSON strings
@@ -172,11 +278,24 @@ def map_results(prefix: str) -> dict:
                 results[result["relativePath"]] = result
         for batch in _records(files.get("FAILED", [])):
             error, cause = batch.get("Error"), batch.get("Cause")
-            logger.warning(json.dumps({"event": "batch_failed", "error": error, "cause": cause}))
+            items = json.loads(batch["Input"])["Items"]
+            logger.warning(
+                json.dumps(
+                    {
+                        "event": "batch_failed",
+                        "runId": run_id,
+                        "error": error,
+                        "cause": cause,
+                        "files": len(items),
+                        "firstKey": items[0]["key"],
+                    }
+                )
+            )
+            failed.append(f"{error}: {_error_message(cause)}")
             message = f"indexing failed ({error})" if error else "indexing failed"
-            for item in json.loads(batch["Input"])["Items"]:
+            for item in items:
                 results[item["relativePath"]] = {"status": "ERROR", "message": message}
-    return results
+    return results, failed
 
 
 def _records(result_files: list):
@@ -203,8 +322,10 @@ def write_outcome(event: dict, rows: list, result: dict, published: dict | None)
         "runId": event["runId"],
         "bucket": event["bucket"],
         "prefix": event["prefix"],
+        "sidecarKey": event["sidecarKey"],
         "batchId": event["batchId"],
         "outcome": result["outcome"],
+        "cause": result.get("cause"),
         "rejected": event["rejected"],
         "submittedBy": event.get("submitter", {}).get("submittedBy"),
         "submitter": submitter(event),

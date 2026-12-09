@@ -5,16 +5,16 @@ First step of a sync execution: check a sidecar and its folder, and turn the sid
 Input (the state machine's payload):
     {"detail": <the EventBridge event's detail: {"bucket": {"name"}, "object": {"key"},
                 "request-id", ...}>,
-     "runId", "executionArn",
+     "runId", "executionArn", "startTime" (the execution's, for Finalize's run duration),
      "sources": {<bucket>: {"project_name", "source_id", "contributor_id",
                             "service_account_id", "pat_secret_arn",
                             "notify": {"contributors", "failure", "success"}}}}
 Output, the run context:
-    {"runId", "executionArn", "bucket", "prefix", "sidecarKey", "sidecarRequestId",
+    {"runId", "executionArn", "startTime", "bucket", "prefix", "sidecarKey", "sidecarRequestId",
      "sidecarVersionId", "sourceId", "contributorId", "batchId", "sidecarId",
-     "sidecarVersion", "projectName", "runAsPrincipalId", "patSecretArn",
-     "notify", "annotationKeys", "receiptKey", "itemsKey", "mapResultsPrefix", "itemCount",
-     "rejected", "busy", "traceparent"}
+     "sidecarVersion", "projectName", "runAsPrincipalId", "patSecretArn", "notify",
+     "annotationKeys", "receiptKey", "itemsKey", "mapResultsPrefix", "itemCount", "rejected",
+     "busy", "traceparent"}
 
 1. Open the sidecar (its key, size and version; not yet its content) and take its folder's lock.
    If a running execution holds it, return busy: true and do nothing else.
@@ -103,6 +103,7 @@ def handler(event, _context):
     context = {
         "runId": run_id,
         "executionArn": event["executionArn"],
+        "startTime": event["startTime"],
         "bucket": bucket,
         "prefix": prefix,
         "sidecarKey": key,
@@ -130,10 +131,11 @@ def handler(event, _context):
         "busy": False,
         "traceparent": telemetry.traceparent(),
     }
-    if not take_lock(bucket, prefix, event["executionArn"]):
+    taken, holder = take_lock(bucket, prefix, event["executionArn"])
+    if not taken:
         span.set_attribute("rapid.busy", True)
         sidecar["Body"].close()
-        logger.info(json.dumps({"event": "batch_busy", "bucket": bucket, "prefix": prefix}))
+        logger.info(_lock_line("batch_busy", event["executionArn"], bucket, prefix, holder))
         return {**context, "busy": True}
 
     body = sidecar["Body"].read()
@@ -245,20 +247,21 @@ def lock_key(bucket: str, prefix: str) -> str:
 
 
 @telemetry.tracer.start_as_current_span("take lock")
-def take_lock(bucket: str, prefix: str, execution_arn: str) -> bool:
+def take_lock(bucket: str, prefix: str, execution_arn: str) -> tuple[bool, str | None]:
     """
     Take the batch's lock: an object naming the execution that holds it, written only if
     absent (If-None-Match). A lock that this execution already holds (a retried invocation) is
     kept. A lock whose execution is no longer running (it timed out, was aborted, or ran out of
     memory before Finalize) is taken over, only if unchanged since it was read (If-Match).
-    Returns False if a running execution holds it.
+    A takeover is logged, lock_taken_over, with the earlier holder. Returns (False, the holder's
+    ARN) if a running execution holds it, else (True, None).
     """
     key = lock_key(bucket, prefix)
     body = json.dumps({"executionArn": execution_arn})
     while True:
         try:
             s3.put_object(Bucket=RESULTS_BUCKET, Key=key, Body=body, IfNoneMatch="*")
-            return True
+            return True, None
         except ClientError as e:
             # 409: a delete of the lock raced this write
             if _code(e) not in ("PreconditionFailed", "ConditionalRequestConflict"):
@@ -271,11 +274,13 @@ def take_lock(bucket: str, prefix: str, execution_arn: str) -> bool:
             continue  # the lock was released after the write failed
         holder = json.loads(held["Body"].read())["executionArn"]
         if holder == execution_arn:
-            return True
+            return True, None
         if _running(holder):
-            return False
+            return False, holder
         if _take_over(key, body, held["ETag"]):
-            return True
+            trace.get_current_span().set_attribute("rapid.lock.taken_over", True)
+            logger.warning(_lock_line("lock_taken_over", execution_arn, bucket, prefix, holder))
+            return True, None
 
 
 def _take_over(key: str, body: str, etag: str) -> bool:
@@ -296,6 +301,14 @@ def _running(execution_arn: str) -> bool:
         if _code(e) != "ExecutionDoesNotExist":
             raise
         return False
+
+
+def _lock_line(event: str, execution_arn: str, bucket: str, prefix: str, holder: str) -> str:
+    """A log line about the lock: the run and the lock's holder, each by its run ID (name)."""
+    run_id, holder_id = (arn.rpartition(":")[2] for arn in (execution_arn, holder))
+    return json.dumps(
+        {"event": event, "runId": run_id, "bucket": bucket, "prefix": prefix, "holder": holder_id}
+    )
 
 
 @telemetry.tracer.start_as_current_span("read sidecar")

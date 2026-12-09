@@ -14,6 +14,12 @@
       "description": "The Step Functions execution's ARN.",
       "type": "string"
     },
+    "startTime": {
+      "title": "Start time",
+      "description": "When the execution started (ISO 8601), for Finalize's run duration.",
+      "type": "string",
+      "format": "date-time"
+    },
     "bucket": {
       "title": "Bucket",
       "description": "The sidecar's bucket, a `BUCKETS` `bucket_name`.",
@@ -144,6 +150,7 @@
   "required": [
     "runId",
     "executionArn",
+    "startTime",
     "bucket",
     "prefix",
     "sidecarKey",

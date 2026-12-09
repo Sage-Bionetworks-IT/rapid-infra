@@ -9,6 +9,8 @@ repos:
     rev: v6.0.0
     hooks:
       - id: end-of-file-fixer
+        # Skips a byte-for-byte copy: Synapse's logo (tools/copy_synapse_theme.py)
+        exclude: ^src/web/icons/.*$
       - id: mixed-line-ending
       - id: trailing-whitespace
       - id: check-json

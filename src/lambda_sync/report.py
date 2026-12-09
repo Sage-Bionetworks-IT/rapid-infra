@@ -10,9 +10,9 @@ A run's report, published by Finalize (finalize.py) to the bucket's Synapse proj
   provider bucket, and stores it as a new version of the batch's RecordSet,
   `intake-report <sourceId> <batchId>` in the project's intake-reports folder, with one
   record per (batchId, relativePath): batchId is unique within the source, since a batch's
-  folder is <sourceId>/<batchId>/ (receipt.check_sidecar). Then one Synapse message to the
-  run's notify lists for its outcome: a notice, the report's link and the run ID, never a path
-  or a finding, since Synapse delivers it by email.
+  folder is <sourceId>/<batchId>/ (receipt.check_sidecar). Then publish sends one Synapse
+  message to the run's notify lists for its outcome: a notice, the report's link and the run ID,
+  never a path or a finding, since Synapse delivers it by email.
 
 Every call is made as the bucket's service account, which uploads the CSV and so may use it
 (Synapse lets only a file handle's creator put it in an entity).

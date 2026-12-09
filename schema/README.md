@@ -1,13 +1,13 @@
 # RAPID intake
 
-<!-- Written by tools/make_schema_docs.py from schema/src/: edit those, then run it. -->
+<!-- Written by tools/make_schema_docs.py from schema/src/: edit the files there, then run it. -->
 
 The config files of rapid-infra (AwsConfig, SynapseTemplate) and the objects its pipeline writes. Each object is in definitions, by name.
 
-Every schema, as one draft-07 document: [rapid-config.schema.json](rapid-config.schema.json); as OpenAPI 3.1 components: [openapi.json](openapi.json).
+Every schema, as one draft-07 document: [rapid-config.schema.json](rapid-config.schema.json); as OpenAPI 3.1 components: [openapi.json](openapi.json). How intake is used, step by step: [using.md](using.md).
 
 - Configuration: [AwsConfig](#awsconfig), [Sync](#sync), [Telemetry](#telemetry), [Bucket](#bucket), [Principals](#principals), [SynapseTemplate](#synapsetemplate), [Project](#project), [Acl](#acl), [Notify](#notify)
-- Pipeline objects: [FileAnnotations](#fileannotations), [FileStatus](#filestatus), [Outcome](#outcome), [ReportRow](#reportrow), [RunContext](#runcontext), [RunOutcome](#runoutcome)
+- Pipeline objects: [FileAnnotations](#fileannotations), [FileStatus](#filestatus), [Outcome](#outcome), [OutcomeRow](#outcomerow), [ReportRow](#reportrow), [RunContext](#runcontext), [RunOutcome](#runoutcome)
 
 ## Adding a provider
 
@@ -38,19 +38,19 @@ projects:
       view:                          # a permission level: view, download, edit, edit_delete or admin
         team_ids: [1000001]          # Synapse team IDs
         user_ids: [2000001]          # Synapse user IDs
-    sts_acl:                         # optional: the sts folder's sharing settings, exactly
-      edit_delete:                   # upload credentials need it; none: only the service account
-        team_ids: [1000001]
+    sts_acl:                         # optional: the sts folder's exact sharing settings
+      edit_delete:                   # the level Synapse requires for upload credentials
+        team_ids: [1000001]          # Synapse team IDs
     report_acl:                      # optional: more principals with access to the reports only
       download:                      # the level that opens and downloads a report
-        team_ids: [1000002]
-    notify:                          # optional: messaged after each run, at most 50
-      contributors:                  # distinct IDs in all
-        user_ids: [2000001]
-      failure:
-        team_ids: [1000005]
-      success:
-        user_ids: [2000002]
+        team_ids: [1000002]          # Synapse team IDs
+    notify:                          # optional: who is messaged after each run, 50 distinct IDs at most
+      contributors:                  # messaged when a batch has findings
+        user_ids: [2000001]          # Synapse user IDs
+      failure:                       # messaged when a batch has findings or a run fails
+        team_ids: [1000005]          # Synapse team IDs
+      success:                       # messaged when a batch has findings or a run registers every file
+        user_ids: [2000002]          # Synapse user IDs
 ```
 
 ## AwsConfig
@@ -226,7 +226,7 @@ failure:
 | `SIZE_MISMATCH` | **Size mismatch.** The file has an S3 size other than its `contentSize`, or a `contentSize` that is not `<n> B`. Not registered. |
 | `CHECKSUM_MISSING` | **Checksum missing.** The file has no `md5`, or one that is not 32 lowercase hex digits. Not registered. |
 | `UNEXPECTED` | **Unexpected.** The file is in S3, not in the sidecar, or is another sidecar. Not registered. |
-| `METADATA_MISSING` | **Metadata missing.** The sidecar's row when no `submittedBy` is known: `missingMetadata` is `["submittedBy"]`. |
+| `METADATA_MISSING` | **Metadata missing.** The sidecar's row when no `submittedBy` is known: `missingMetadata` is `["submittedBy"]`, and the row does not stop the batch's files from being registered. |
 | `ERROR` | **Error.** The sidecar's row of a rejected batch, with every issue in `message`; a file not registered because its batch was rejected; or a file that failed (`indexing failed`) or got no result because its Map batch, or the whole Map, never ran (`not processed`). |
 | `ORPHANED` | **Orphaned.** A file under the batch's Synapse folder that is in neither the sidecar nor S3. It is not deleted. |
 
@@ -239,6 +239,14 @@ failure:
 | `SUCCEEDED` | **Succeeded.** Every row qualified or is `REGISTERED`. |
 | `SUCCEEDED_WITH_FINDINGS` | **Succeeded with findings.** The batch was rejected, or a row's status is neither `REGISTERED` nor null (qualified). The execution succeeds. |
 | `FAILED` | **Failed.** A step failed, a file is `ERROR` in a batch that was not rejected, or the report could not be published. The execution fails, which emails `ALARM_EMAIL`. |
+
+## OutcomeRow
+
+**Outcome row.** One of a run outcome's `rows`: a report row (ReportRow), with its annotations in `annotations`, and `error`, which the report leaves out.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `error` (required) | string or null |  | **Error.** A failed file's error (an `ERROR` row whose message is `indexing failed (<type>)`): its exception's type and message, at most 500 characters, as Sync's `file_sync` line logs it. The report, which every principal with `download` on it can read, leaves it out. Null for any other row, and for each file of a failed Map batch (`cause` has the first failed batch's error). |
 
 ## ReportRow
 
@@ -253,7 +261,7 @@ failure:
 | `observedSize` (required) | integer or null |  | **Observed size.** The size S3 lists, in bytes. |
 | `expectedMd5` (required) | string or null |  | **Expected MD5.** The sidecar's `md5`. |
 | `checksumVerification` (required) | string<br>always "UNVERIFIED" |  | **Checksum verification.** Always `UNVERIFIED`: no MD5 is ever verified. |
-| `missingMetadata` (required) | array of string |  | **Missing metadata.** The metadata keys the file lacks. |
+| `missingMetadata` (required) | array of string |  | **Missing metadata.** The metadata keys the row lacks: `["submittedBy"]` on the sidecar's `METADATA_MISSING` row, and empty on every other row. |
 | `s3VersionId` (required) | string or null |  | **S3 version.** The S3 version ID of the file's latest version. |
 | `fileHandleId` (required) | string or null |  | **File handle.** The file's Synapse file handle ID. |
 | `entityId` (required) | string or null |  | **Entity.** The file's Synapse entity and version, `syn<id>.<version>`. |
@@ -268,6 +276,7 @@ failure:
 |---|---|---|---|
 | `runId` (required) | string |  | **Run ID.** The Step Functions execution's name. |
 | `executionArn` (required) | string |  | **Execution ARN.** The Step Functions execution's ARN. |
+| `startTime` (required) | string<br>format date-time |  | **Start time.** When the execution started (ISO 8601), for Finalize's run duration. |
 | `bucket` (required) | string |  | **Bucket.** The sidecar's bucket, a `BUCKETS` `bucket_name`. |
 | `prefix` (required) | string |  | **Batch folder.** The sidecar's folder, which is the batch, ending in `/`; empty for a sidecar at the bucket's root, which is rejected. |
 | `sidecarKey` (required) | string |  | **Sidecar key.** The sidecar's S3 key. |
@@ -300,8 +309,10 @@ failure:
 | `runId` (required) | string |  | **Run ID.** The Step Functions execution's name. |
 | `bucket` (required) | string |  | **Bucket.** The sidecar's bucket, a `BUCKETS` `bucket_name`. |
 | `prefix` (required) | string |  | **Batch folder.** The sidecar's folder, which is the batch, ending in `/`; empty for a sidecar at the bucket's root. |
+| `sidecarKey` (required) | string |  | **Sidecar key.** The sidecar's S3 key: the row whose `relativePath` is this key relative to `prefix` is the sidecar's own row, not a data file's. |
 | `batchId` (required) | string |  | **Batch.** The name of the batch's report: the run context's `batchId`. |
 | `outcome` (required) | [Outcome](#outcome) |  | **Outcome.** The run's outcome, Finalize's `outcome`. |
+| `cause` (required) | string or null |  | **Cause.** Why a `FAILED` run failed, the Fail state's cause: the caught step's error, the failed Map batches and the first one's error, the `ERROR` rows and their 3 most common messages, the failed files' 3 most common errors, and why the report was not published, each at most 300 characters. Null for any other outcome. |
 | `rejected` (required) | boolean |  | **Rejected.** Whether the batch was rejected, by Prepare's checks or because another folder holds its `batchId`: then no file was registered, and the sidecar's row has every issue in `message`. |
 | `submittedBy` (required) | string or null |  | **Submitted by.** The Synapse user whose STS credentials uploaded the sidecar; null when it is unknown (`submitter` says why). |
 | `submitter` (required) | one of "SYNAPSE_STS", "OTHER_CREDENTIALS", "NO_RECORD", "NOT_CHECKED" |  | **Uploader.** How `submittedBy` was decided, from the CloudTrail record of the sidecar's upload (WaitForSubmitter). |
@@ -310,4 +321,4 @@ failure:
 | `published.recordSetId` (required) | string |  | **Report.** The batch's RecordSet, `intake-report <sourceId> <batchId>` in the project's `intake-reports` folder. |
 | `published.recordSetVersion` (required) | integer |  | **Report version.** The RecordSet's version this run stored. |
 | `published.batchFolderId` (required) | string or null |  | **Synapse folder.** The Synapse folder at the batch's S3 folder, where its files are registered; null when there is none. |
-| `rows` (required) | array of [ReportRow](#reportrow) |  | **Rows.** The report's rows as Finalize published them, each with its annotations in `annotations`, as in the receipt. |
+| `rows` (required) | array of [OutcomeRow](#outcomerow) |  | **Rows.** The report's rows as Finalize published them, each with its annotations in `annotations`, as in the receipt, and a failed file's `error`. |

@@ -36,7 +36,7 @@
     {
       "const": "METADATA_MISSING",
       "title": "Metadata missing",
-      "description": "The sidecar's row when no `submittedBy` is known: `missingMetadata` is `[\"submittedBy\"]`."
+      "description": "The sidecar's row when no `submittedBy` is known: `missingMetadata` is `[\"submittedBy\"]`, and the row does not stop the batch's files from being registered."
     },
     {
       "const": "ERROR",

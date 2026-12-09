@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 import report
+from tests.unit.fakes import FakeRecordSet
 
 FILE = "org.sagebionetworks.repo.model.FileEntity"
 FOLDER = "org.sagebionetworks.repo.model.Folder"
@@ -75,23 +76,6 @@ def _walk(syn, path, folder_id):
 def fake_upload(syn, text, **kwargs):
     syn.uploads.append((text, kwargs))
     return f"fh{len(syn.uploads)}"
-
-
-class FakeRecordSet:
-    def __init__(self, **kwargs):
-        self.kwargs = kwargs
-
-    def store(self, *, synapse_client):
-        # Like RecordSet.store() with create_or_update: find by parent and name, then add a version
-        syn, kwargs = synapse_client, self.kwargs
-        key = (kwargs["parent_id"], kwargs["name"])
-        if key not in syn.entities:
-            syn.entities[key] = {"id": syn.new_id(), "type": "RecordSet", "version": 0}
-        entity = syn.entities[key]
-        entity["version"] += 1
-        syn.record_sets.setdefault(entity["id"], []).append(kwargs)
-        self.id, self.version_number = entity["id"], entity["version"]
-        return self
 
 
 @pytest.fixture
@@ -275,12 +259,13 @@ def test_each_run_stores_a_new_version_of_the_batchs_record_set(syn):
         assert stored["csv_descriptor"].line_end == "\n"
 
 
-def test_publish_returns_the_record_set_and_the_version_it_stored(syn):
-    first = report.publish(syn, RUN, [_row("a.csv")], "SUCCEEDED")
+def test_publish_returns_the_record_set_and_its_version(syn):
+    first = report.publish(syn, RUN, [_row("a.csv", "MISSING")], FINDINGS)
     second = report.publish(syn, {**RUN, "runId": "run-2"}, [_row("a.csv")], "SUCCEEDED")
+
     record_set_id = syn.entities[("syn101", "intake-report src-01 fx-01")]["id"]
     assert first == {"recordSetId": record_set_id, "recordSetVersion": 1}
-    assert second == {"recordSetId": record_set_id, "recordSetVersion": 2}
+    assert second == {**first, "recordSetVersion": 2}
 
 
 def test_a_rejected_run_writes_only_its_report_and_a_message(syn):

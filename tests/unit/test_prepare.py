@@ -29,6 +29,7 @@ KEY = f"{PREFIX}_sidecar.json"
 RESULTS = "results"
 LOCK = f"locks/{BUCKET}/{PREFIX}lock.json"
 ARN = "arn:aws:states:us-east-1:111111111111:execution:sync:run-1"
+STARTED = "2026-12-09T12:00:00.000Z"
 OTHER = "arn:aws:states:us-east-1:111111111111:execution:sync:run-0"
 VISITS = "registry/visits.csv"
 PATIENTS = "fhir/Patient.ndjson"
@@ -113,6 +114,7 @@ def run(key=KEY, bucket=BUCKET, execution_arn=ARN):
         "detail": {"bucket": {"name": bucket}, "object": {"key": key}, "request-id": "req-1"},
         "runId": "run-1",
         "executionArn": execution_arn,
+        "startTime": STARTED,
         "sources": copy.deepcopy(SOURCES),
     }
     return prepare.handler(event, None)
@@ -139,6 +141,7 @@ def test_good_batch(s3):
     assert context == {
         "runId": "run-1",
         "executionArn": ARN,
+        "startTime": STARTED,
         "bucket": BUCKET,
         "prefix": PREFIX,
         "sidecarKey": KEY,
@@ -1016,7 +1019,16 @@ def test_another_sidecar_in_the_folder_or_below_it_rejects(s3, other, issue):
     assert rows(s3)[relative]["message"] == "another sidecar"
 
 
-def test_lock_held_by_a_running_execution_is_busy_and_nothing_else_is_done(s3, executions):
+def _lock_lines(caplog):
+    """{event: line} of Prepare's batch_busy and lock_taken_over lines."""
+    lines = [json.loads(m) for m in caplog.messages if m.startswith("{")]
+    return {
+        line["event"]: line for line in lines if line["event"] in ("batch_busy", "lock_taken_over")
+    }
+
+
+def test_lock_held_by_a_running_execution_is_busy_and_nothing_else_is_done(s3, executions, caplog):
+    caplog.set_level("INFO")
     sidecar, files = good()
     upload(s3, sidecar, files)
     body = UnreadableBody()
@@ -1031,10 +1043,12 @@ def test_lock_held_by_a_running_execution_is_busy_and_nothing_else_is_done(s3, e
     assert lock_holder(s3) == OTHER
     assert not [k for b, k in s3.objects if b == RESULTS and k.startswith("runs/")]
     assert s3.listed == []
+    # The line names the lock's holder by its run ID
+    assert _lock_lines(caplog)["batch_busy"]["holder"] == "run-0"
 
 
 @pytest.mark.parametrize("status", ["SUCCEEDED", "FAILED", "TIMED_OUT", "ABORTED", None])
-def test_lock_of_an_execution_that_is_not_running_is_taken_over(s3, executions, status):
+def test_lock_of_an_execution_that_is_not_running_is_taken_over(s3, executions, status, caplog):
     sidecar, files = good()
     upload(s3, sidecar, files)
     s3.put(RESULTS, LOCK, json.dumps({"executionArn": OTHER}).encode())
@@ -1046,15 +1060,18 @@ def test_lock_of_an_execution_that_is_not_running_is_taken_over(s3, executions, 
     assert context["busy"] is False
     assert context["rejected"] is False
     assert lock_holder(s3) == ARN
+    line = _lock_lines(caplog)["lock_taken_over"]
+    assert (line["runId"], line["holder"]) == ("run-1", "run-0")
 
 
-def test_lock_this_execution_holds_is_kept(s3):
+def test_lock_this_execution_holds_is_kept(s3, caplog):
     # A retried invocation of the same execution
     sidecar, files = good()
     upload(s3, sidecar, files)
     s3.put(RESULTS, LOCK, json.dumps({"executionArn": ARN}).encode())
     assert run()["busy"] is False
     assert lock_holder(s3) == ARN
+    assert _lock_lines(caplog) == {}
 
 
 def test_lock_taken_over_by_another_run_first_is_busy(s3, monkeypatch):
@@ -1159,6 +1176,7 @@ def run_generated(s3, sidecar, files):
         "detail": {"bucket": {"name": RDDC_BUCKET}, "object": {"key": key}, "request-id": "req-1"},
         "runId": "run-1",
         "executionArn": ARN,
+        "startTime": STARTED,
         "sources": {RDDC_BUCKET: copy.deepcopy(RDDC_SOURCE)},
     }
     return prepare.handler(event, None), {

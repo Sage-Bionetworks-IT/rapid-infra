@@ -96,6 +96,11 @@ class FakeS3:
         # As S3 does: by key, and each key's versions newest first (sorted() is stable)
         return {"Versions": sorted(versions, key=lambda v: v["Key"])}
 
+    def list_objects_v2(self, Bucket, Prefix):
+        keys = [k for b, k in sorted(self.objects) if b == Bucket and k.startswith(Prefix)]
+        # As S3 does, no Contents when nothing matches
+        return {"Contents": [{"Key": k} for k in keys]} if keys else {}
+
     def delete_object(self, Bucket, Key):
         if (Bucket, Key) in self.objects:
             self.delete(Bucket, Key)

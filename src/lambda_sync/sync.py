@@ -18,18 +18,19 @@ resolve_storage  once per execution, before the Map:
 handler          one batch of the Distributed Map (SYNC.files_per_batch files of items.json):
     Input:  {"Items": [{"relativePath", "key", "size", "md5", "contentType"?, "annotations",
                         ...}],
-             "BatchInput": {"bucket", "prefix", "projectId", "dataStorageLocationId",
+             "BatchInput": {"runId", "bucket", "prefix", "projectId", "dataStorageLocationId",
                             "patSecretArn", "activityId", "sourceId", "batchId",
                             "contributorId", "sidecarId", "sidecarVersion",
-                            "submittedBy", "annotationKeys"}}
+                            "submittedBy", "annotationKeys", "traceparent"}}
     Output: {"results": [{"relativePath", "status": "REGISTERED" | "ERROR", "message",
-                          "fileHandleId", "entityId"}]}, in the order of Items
+                          "fileHandleId", "entityId", "error"?}]}, in the order of Items
     Each file is indexed on its own (indexer.index_file), with the MD5, size, content type and
     annotations in its item, and the batch's attribution annotations: no S3 object is
     read. Only the annotations the run owns are compared and replaced: annotationKeys, the
-    attribution annotations and the extensions' (indexer.py). Each file it writes is linked to
-    the activity. A file's error is its ERROR result, and the other files go on. A failed
-    login, or a Lambda timeout, fails the batch: Step Functions retries it (indexing is
+    attribution annotations and every ext. annotation (indexer.py). Each file written is linked to
+    the activity. A file that raises gets an ERROR result, with its exception's type and
+    message in error (at most 500 characters), and the other files go on. A failed login, or a
+    Lambda timeout, fails the batch: Step Functions retries it (indexing is
     idempotent), then counts it against the map's tolerated failure percentage.
 
 Both log in as the bucket's service account, with the PAT in the secret patSecretArn. Each file
@@ -108,7 +109,13 @@ def resolve_storage(event, _context):
     trace.get_current_span().set_attribute("rapid.project.id", project_id)
     logger.info(
         json.dumps(
-            {"event": "storage_location", "bucket": bucket, "project_name": project_name, **result}
+            {
+                "event": "storage_location",
+                "runId": event["runId"],
+                "bucket": bucket,
+                "project_name": project_name,
+                **result,
+            }
         )
     )
     return result
@@ -150,6 +157,8 @@ def handler(event, _context):
 
 def _sync(batch: dict, item: dict) -> dict:
     secret_arn = batch["patSecretArn"]
+    # The file that the stage_timeout line names if the Lambda times out
+    telemetry.in_flight["key"] = item["key"]
     # Not caught: a login error fails the batch, which Step Functions retries
     syn = _synapse(secret_arn)
     with telemetry.tracer.start_as_current_span("index file") as span:
@@ -184,21 +193,26 @@ def _sync(batch: dict, item: dict) -> dict:
         except Exception as e:
             _clients.pop(secret_arn, None)
             folder_ids.clear()
+            error = telemetry.error_text(e)
             span.record_exception(e)
-            span.set_status(StatusCode.ERROR)
+            # The status description repeats exception.message, and is redacted along with it
+            span.set_status(StatusCode.ERROR, error)
             result = {
                 "status": "ERROR",
-                # The exception's message stays in the log line below, out of the report
+                # The report's message has the exception's type only; error, with its type
+                # and message, is for the log line, outcome.json and the run's cause
                 "message": f"indexing failed ({type(e).__name__})",
                 "fileHandleId": None,
                 "entityId": None,
+                "error": error,
             }
-            logger.exception(_log_line(item, result))
+            logger.exception(_log_line(batch, item, result))
         else:
             span.set_attributes(
                 {"rapid.file.result": result["message"], "rapid.entity.id": result["entityId"]}
             )
-            logger.info(_log_line(item, result))
+            logger.info(_log_line(batch, item, result))
+        span.set_attribute("rapid.file.status", result["status"])
     return {"relativePath": item["relativePath"], **result}
 
 
@@ -210,10 +224,11 @@ def _synapse(secret_arn: str) -> synapseclient.Synapse:
         syn = synapseclient.Synapse(
             skip_checks=True, cache_root_dir="/tmp/.synapseCache", silent=True, cache_client=False
         )
-        syn.login(authToken=pat, silent=True)
+        with telemetry.tracer.start_as_current_span("synapse login"):
+            syn.login(authToken=pat, silent=True)
         _clients[secret_arn] = syn
     return _clients[secret_arn]
 
 
-def _log_line(item: dict, result: dict) -> str:
-    return json.dumps({"event": "file_sync", "key": item["key"], **result})
+def _log_line(batch: dict, item: dict, result: dict) -> str:
+    return json.dumps({"event": "file_sync", "runId": batch["runId"], "key": item["key"], **result})

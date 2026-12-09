@@ -1,14 +1,20 @@
 import asyncio
+import json
+import logging
 from types import SimpleNamespace
 
 import httpx
 import pytest
 import requests
 import synapseclient
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from synapseclient.core import retry
 from synapseclient.core.exceptions import SynapseHTTPError
 
 import sync
+import telemetry
 from report import MESSAGE_RETRY
 
 SECRET_A, SECRET_B = "arn:secret:1234567", "arn:secret:7654321"
@@ -105,6 +111,7 @@ def _batch(*paths, secret_arn=SECRET_A):
             for path in paths
         ],
         "BatchInput": {
+            "runId": "run-2",
             "bucket": "provider-a",
             "prefix": "src-01/b-01/",
             "batchId": "b-01",
@@ -252,6 +259,19 @@ def test_attribution_without_a_value_is_left_out(env):
     assert kwargs["content_type"] is None
 
 
+def test_each_files_log_line_names_its_run(env, caplog):
+    caplog.set_level(logging.INFO)
+    sync.handler(_batch("1.csv"), None)
+    (line,) = [r.getMessage() for r in caplog.records if '"file_sync"' in r.getMessage()]
+    # The dashboard's per-run file table reads these keys
+    assert json.loads(line) == {
+        "event": "file_sync",
+        "runId": "run-2",
+        "key": "src-01/b-01/1.csv",
+        **REGISTERED,
+    }
+
+
 def test_a_files_error_does_not_lose_the_others(env, caplog):
     results = sync.handler(_batch("1.csv", "boom.csv", "2.csv"), None)["results"]
     assert results == [
@@ -262,12 +282,46 @@ def test_a_files_error_does_not_lose_the_others(env, caplog):
             "message": "indexing failed (RuntimeError)",
             "fileHandleId": None,
             "entityId": None,
+            # For outcome.json and the run's cause; the report has the message only
+            "error": "RuntimeError: Synapse 503",
         },
         {"relativePath": "2.csv", **REGISTERED},
     ]
     assert len(env["index"]) == 3
-    # The exception's message is logged, not reported
     assert "Synapse 503" in caplog.text
+
+
+def _spans(monkeypatch, redact=frozenset()):
+    """An in-memory exporter of telemetry.tracer's spans, with the attributes in redact redacted."""
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(telemetry.RedactingExporter(exporter, redact)))
+    monkeypatch.setattr(telemetry, "tracer", provider.get_tracer("test"))
+    return exporter
+
+
+@pytest.mark.parametrize(
+    "redact, description",
+    [(set(), "RuntimeError: Synapse 503"), ({"exception.message"}, "[REDACTED]")],
+)
+def test_a_files_error_is_on_its_log_line_and_its_span(
+    env, caplog, monkeypatch, redact, description
+):
+    exporter = _spans(monkeypatch, redact)
+    caplog.set_level(logging.INFO)
+
+    sync.handler(_batch("1.csv", "boom.csv"), None)
+
+    lines = {line["key"]: line for line in map(json.loads, caplog.messages) if "key" in line}
+    assert "error" not in lines["src-01/b-01/1.csv"]
+    assert lines["src-01/b-01/boom.csv"]["error"] == "RuntimeError: Synapse 503"
+    spans = exporter.get_finished_spans()
+    files = {s.attributes["rapid.file.name"]: s for s in spans if s.name == "index file"}
+    assert files["1.csv"].attributes["rapid.file.status"] == "REGISTERED"
+    assert files["boom.csv"].attributes["rapid.file.status"] == "ERROR"
+    assert files["boom.csv"].status.description == description
+    # The file a stage_timeout line would name
+    assert telemetry.in_flight == {"key": "src-01/b-01/boom.csv"}
 
 
 def test_a_files_error_clears_the_folder_cache(env):
@@ -284,10 +338,15 @@ def test_a_failed_login_fails_the_batch(env):
     assert env["index"] == []
 
 
-def test_login_reused_while_warm(env):
+def test_login_reused_while_warm(env, monkeypatch):
+    spans = _spans(monkeypatch)
     sync.handler(_batch("1.csv", "2.csv"), None)
     sync.handler(_batch("3.csv"), None)
     assert len(env["login"]) == 1
+    # The login has its own span, before the first file's
+    names = [span.name for span in spans.get_finished_spans()]
+    assert names.count("synapse login") == 1
+    assert names.index("synapse login") < names.index("index file")
 
 
 def test_one_login_per_service_account(env):

@@ -177,7 +177,12 @@ def test_the_recorder_takes_the_user_from_the_sts_session_name(s3, identity, sub
 
 def _run():
     """Part of the run context."""
-    return {"bucket": "provider-a", "sidecarKey": SIDECAR, "sidecarRequestId": "req-7"}
+    return {
+        "runId": "run-1",
+        "bucket": "provider-a",
+        "sidecarKey": SIDECAR,
+        "sidecarRequestId": "req-7",
+    }
 
 
 def test_the_waiter_returns_the_uploader_of_the_upload_that_started_the_run(s3, clock):
@@ -188,14 +193,23 @@ def test_the_waiter_returns_the_uploader_of_the_upload_that_started_the_run(s3, 
     assert clock.sleeps == []
 
 
-def test_the_waiter_polls_until_the_record_arrives(s3, clock):
+def test_the_waiter_polls_until_the_record_arrives(s3, clock, caplog):
     def arrive(sleeps):
         if sleeps == 3:
             s3.objects[RECORD] = b'{"submittedBy": "7000001"}'
 
     clock.on_sleep = arrive
+    caplog.set_level("INFO")
     assert submitter.wait(_run(), None) == {"submittedBy": "7000001", "recorded": True}
     assert clock.sleeps == [submitter.POLL_SECONDS] * 3
+    # The line says how long the run waited
+    (line,) = [json.loads(m) for m in caplog.messages if "submitter_found" in m]
+    assert line == {
+        "event": "submitter_found",
+        "runId": "run-1",
+        "waitedSeconds": 30,
+        "known": True,
+    }
 
 
 def test_a_record_of_no_synapse_user_is_returned_at_once(s3, clock):

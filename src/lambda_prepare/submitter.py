@@ -12,7 +12,8 @@ record  the target of the EventBridge rule on that event (PutObject or CompleteM
     the same object.
 
 wait    the WaitForSubmitter state, for a batch that is not rejected:
-    Input:  the run context (prepare.py): {"bucket", "sidecarKey", "sidecarRequestId", ...}
+    Input:  the run context (prepare.py): {"runId", "bucket", "sidecarKey",
+            "sidecarRequestId", ...}
     Output: {"submittedBy": the user ID, or None; "recorded": whether the record arrived}
     Polls for the record of the upload that started the run, keyed by the upload's S3 request
     ID (which CloudTrail records too), for up to SUBMITTER_WAIT_SECONDS (CloudTrail usually
@@ -120,18 +121,33 @@ def record(event, _context):
 @telemetry.traced("wait for submitter")
 def wait(event, _context):
     key = submitter_key(event["bucket"], event["sidecarKey"], event["sidecarRequestId"])
-    deadline = time.monotonic() + int(os.environ["SUBMITTER_WAIT_SECONDS"])
+    started = time.monotonic()
+    deadline = started + int(os.environ["SUBMITTER_WAIT_SECONDS"])
     span = trace.get_current_span()
     while True:
         try:
             found = json.loads(s3.get_object(Bucket=RESULTS_BUCKET, Key=key)["Body"].read())
-            span.set_attribute("rapid.submitter.known", found["submittedBy"] is not None)
+            known = found["submittedBy"] is not None
+            span.set_attribute("rapid.submitter.known", known)
+            # known is false when the sidecar was not uploaded with Synapse STS credentials
+            logger.info(
+                json.dumps(
+                    {
+                        "event": "submitter_found",
+                        "runId": event["runId"],
+                        "waitedSeconds": round(time.monotonic() - started, 1),
+                        "known": known,
+                    }
+                )
+            )
             return {"submittedBy": found["submittedBy"], "recorded": True}
         except ClientError as e:
             if e.response["Error"]["Code"] != "NoSuchKey":
                 raise
         if time.monotonic() >= deadline:
-            logger.warning(json.dumps({"event": "submitter_unknown", "key": key}))
+            logger.warning(
+                json.dumps({"event": "submitter_unknown", "runId": event["runId"], "key": key})
+            )
             span.set_attribute("rapid.submitter.known", False)
             return {"submittedBy": None, "recorded": False}
         time.sleep(POLL_SECONDS)
