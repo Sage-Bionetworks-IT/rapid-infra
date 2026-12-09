@@ -1,5 +1,7 @@
 import json
+import re
 from fnmatch import fnmatchcase
+from pathlib import Path
 
 import aws_cdk as cdk
 import pytest
@@ -9,7 +11,7 @@ from aws_cdk.assertions import Match, Template
 from src.alarms import LambdaErrorAlarms
 from src.synapse_template import load_template, project_settings
 from src.synapse_bucket_stack import SynapseBucketStack
-from src.sync_pipeline_stack import SyncPipelineStack
+from src.sync_pipeline_stack import SyncPipelineStack, _explorer_bundle
 from src.utils import load_context_config
 
 BUCKET = {
@@ -83,6 +85,8 @@ def pipeline_template(app):
         sync_config=SYNC,
         synapse_aws_account_id="325565585839",
         alarm_email="alerts@example.org",
+        project_name="rapid",
+        env_name="dev",
     )
     cdk.Aspects.of(app).add(LambdaErrorAlarms(alarm_topic=stack.alarm_topic))
     return Template.from_stack(stack)
@@ -361,6 +365,8 @@ def test_prepare_gets_each_buckets_settings_in_its_payload(pipeline_template):
         "detail.$": "$",
         "runId.$": "$$.Execution.Name",
         "executionArn.$": "$$.Execution.Id",
+        # For Finalize's run duration
+        "startTime.$": "$$.Execution.StartTime",
         "sources": {
             "rapid-test-a": {
                 "project_name": "RAPID A",
@@ -455,6 +461,9 @@ def test_finalize_reads_runs_writes_their_outcome_and_releases_locks(pipeline_te
     assert finalize_fn["Environment"]["Variables"] == {
         "RESULTS_BUCKET": {"Ref": results},
         "PYTHONWARNINGS": "default::DeprecationWarning",
+        # The run metrics' (finalize.run_metrics)
+        "METRICS_NAMESPACE": "rapid/Intake",
+        "ENVIRONMENT": "dev",
     }
     # SYNC.finalize_memory_mb: a large batch's report, and the walk of its Synapse folder
     assert finalize_fn["MemorySize"] == 2560
@@ -497,6 +506,8 @@ def test_state_machine_maps_over_the_items_in_batches(pipeline_template):
     assert sync_files["ItemBatcher"] == {
         "MaxItemsPerBatch": 3,
         "BatchInput": {
+            # On each file's log line and the batch's span
+            "runId.$": "$.runId",
             "bucket.$": "$.bucket",
             "prefix.$": "$.prefix",
             "batchId.$": "$.batchId",
@@ -566,7 +577,12 @@ def test_state_machine_flow(pipeline_template):
         "Choices": [{"Variable": "$.finalize.outcome", "StringEquals": "FAILED", "Next": "Failed"}],
         "Default": "Synced",
     }
-    assert states["Failed"]["Type"] == "Fail"
+    # Finalize says why
+    assert states["Failed"] == {
+        "Type": "Fail",
+        "Error": "SyncFailed",
+        "CausePath": "$.finalize.cause",
+    }
     assert states["Synced"] == {"Type": "Succeed"}
 
 
@@ -698,6 +714,18 @@ def test_the_waiter_waits_submitter_wait_seconds(pipeline_template):
     assert waiter_arn in sm["Properties"]["DefinitionString"]["Fn::Join"][1]
 
 
+def test_cloudwatch_alarms_may_publish_to_the_alarm_topic(pipeline_template):
+    # The topic's policy replaces SNS's default one: without this, every alarm's action failed
+    # ("CloudWatch Alarms is not authorized to perform: SNS:Publish")
+    (policy,) = pipeline_template.find_resources("AWS::SNS::TopicPolicy").values()
+    statements = policy["Properties"]["PolicyDocument"]["Statement"]
+    (alarms,) = [
+        s for s in statements if s.get("Principal") == {"Service": "cloudwatch.amazonaws.com"}
+    ]
+    assert (alarms["Effect"], alarms["Action"]) == ("Allow", "sns:Publish")
+    assert set(alarms["Condition"]) == {"StringEquals", "ArnLike"}
+
+
 def test_failure_email(pipeline_template):
     pipeline_template.has_resource_properties(
         "AWS::SNS::Subscription", {"Protocol": "email", "Endpoint": "alerts@example.org"}
@@ -706,6 +734,36 @@ def test_failure_email(pipeline_template):
         "AWS::Events::Rule",
         {"EventPattern": Match.object_like({"source": ["aws.states"]})},
     )
+
+
+def test_failure_email_is_valid_json_with_the_executions_json_in_it(pipeline_template):
+    # EventBridge puts a value inside a quoted string unescaped. The input and the cause are
+    # JSON text, so quoting them made every message invalid: SNS got none.
+    (rule,) = [
+        r
+        for r in pipeline_template.find_resources("AWS::Events::Rule").values()
+        if r["Properties"]["EventPattern"]["source"] == ["aws.states"]
+    ]
+    template = rule["Properties"]["Targets"][0]["InputTransformer"]["InputTemplate"]
+    if isinstance(template, dict):
+        template = "".join(
+            p if isinstance(p, str) else "us-east-1" for p in template["Fn::Join"][1]
+        )
+    arn = "arn:aws:states:us-east-1:111111111111:execution:sync:run-1"
+    sent = re.sub(
+        r"<detail-[a-z]+>|<time>",
+        lambda _: json.dumps('{"errorMessage": "x"}'),
+        template.replace("<detail-executionArn>", arn),
+    )
+    message = json.loads(sent)
+    assert message["input"] == message["cause"] == '{"errorMessage": "x"}'
+    assert message["console"].endswith(f"/executions/details/{arn}")
+    # The run ID (the execution's name) and the time, each its own field
+    paths = rule["Properties"]["Targets"][0]["InputTransformer"]["InputPathsMap"]
+    assert (
+        re.search(r'"runId": ?<detail-name>', template) and paths["detail-name"] == "$.detail.name"
+    )
+    assert re.search(r'"time": ?<time>', template) and paths["time"] == "$.time"
 
 
 TELEMETRY = {"enabled": True, "redact_attributes": ["rapid.file.path", "exception.message"]}
@@ -743,7 +801,12 @@ def _telemetry_env(function):
 def test_telemetry_gives_every_lambda_the_xray_endpoint_and_the_right_to_send_to_it(app):
     template = _telemetry_template(app, TELEMETRY)
     functions = template.find_resources("AWS::Lambda::Function").values()
-    assert sorted(f["Properties"]["Handler"] for f in functions) == sorted(STAGES)
+    assert sorted(f["Properties"]["Handler"] for f in functions) == sorted(
+        [*STAGES, "explorer.handler"]
+    )
+    # The run explorer is no stage of a run: it sends no spans
+    assert _telemetry_env(_function(template, "explorer.handler")) == {}
+    assert _grants(template, "explorer.handler", "xray") == set()
     for handler, stage in STAGES.items():
         env = _telemetry_env(_function(template, handler))
         assert {**env, "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": None} == {
@@ -842,10 +905,15 @@ def test_every_pipeline_lambda_has_errors_alarm(pipeline_template):
     functions = pipeline_template.find_resources("AWS::Lambda::Function")
     alarms = _alarms(pipeline_template, "Errors").values()
     assert {a["Dimensions"][0]["Value"]["Ref"] for a in alarms} == set(functions)
-    assert len(alarms) == len(functions) == 6
+    assert len(alarms) == len(functions) == 7
     for props in alarms:
-        _assert_plain_lambda_errors_alarm(props, props["Dimensions"][0]["Value"]["Ref"])
+        function_id = props["Dimensions"][0]["Value"]["Ref"]
+        _assert_plain_lambda_errors_alarm(props, function_id)
         assert props["AlarmActions"][0]["Ref"].startswith("AlarmTopic")
+        # An error is counted at its invocation's start: a timeout's is a timeout late
+        timeout = functions[function_id]["Properties"].get("Timeout", 3)
+        assert (props["EvaluationPeriods"] - 1) * 300 >= timeout
+        assert props["DatapointsToAlarm"] == 1
     assert {a["AlarmName"] for a in alarms} == {
         "test-pipeline-PrepareFunction-errors",
         "test-pipeline-SyncFunction-errors",
@@ -853,6 +921,7 @@ def test_every_pipeline_lambda_has_errors_alarm(pipeline_template):
         "test-pipeline-FinalizeFunction-errors",
         "test-pipeline-WaitForSubmitterFunction-errors",
         "test-pipeline-SubmitterRecorderFunction-errors",
+        "test-pipeline-ExplorerFunction-errors",
     }
 
 
@@ -868,6 +937,291 @@ def test_rule_dlq_age_alarms(pipeline_template):
         assert props["AlarmActions"][0]["Ref"].startswith("AlarmTopic")
     dimensions = json.dumps([a["Dimensions"] for a in alarms])
     assert "SidecarRuleDLQ" in dimensions and "SubmitterRuleDLQ" in dimensions
+
+
+def test_a_failure_email_eventbridge_could_not_send_alarms(pipeline_template):
+    (props,) = _alarms(pipeline_template, "FailedInvocations").values()
+    # A plain alarm, as Vanta's checks read them: no metric math
+    assert "Metrics" not in props
+    (rule,) = [
+        logical_id
+        for logical_id, r in pipeline_template.find_resources("AWS::Events::Rule").items()
+        if r["Properties"]["EventPattern"]["source"] == ["aws.states"]
+    ]
+    assert (props["Namespace"], props["Statistic"], props["Threshold"]) == ("AWS/Events", "Sum", 1)
+    assert props["Dimensions"] == [{"Name": "RuleName", "Value": {"Ref": rule}}]
+    assert props["AlarmActions"][0]["Ref"].startswith("AlarmTopic")
+
+
+def test_the_dlq_widget_shows_each_rules_failed_invocations(pipeline_template):
+    _, body = _dashboard(pipeline_template)
+    (widget,) = [w for w in body["widgets"] if "DLQ" in w["properties"].get("title", "")]
+    failed = [m[3] for m in widget["properties"]["metrics"] if m[1] == "FailedInvocations"]
+    assert failed == list(pipeline_template.find_resources("AWS::Events::Rule"))
+
+
+def _dashboard(template):
+    """The dashboard's name and body, each Ref and Fn::GetAtt in it its logical ID (_render)."""
+    (dashboard,) = template.find_resources("AWS::CloudWatch::Dashboard").values()
+    props = dashboard["Properties"]
+    return props["DashboardName"], json.loads(_render(props["DashboardBody"]))
+
+
+def _queries(body):
+    """{title: ([its log groups], its query)} of the body's Logs Insights widgets."""
+    found = {}
+    for widget in body["widgets"]:
+        if widget["type"] == "log":
+            query = widget["properties"]["query"]
+            found[widget["properties"]["title"]] = (
+                re.findall(r"SOURCE '([^']+)' \| ", query),
+                re.sub(r"SOURCE '[^']+' \| ", "", query),
+            )
+    return found
+
+
+def _log_group(template, handler):
+    return _function(template, handler)["LoggingConfig"]["LogGroup"]["Ref"]
+
+
+def test_dashboard_queries_read_every_log_group_of_the_stack_and_no_other(pipeline_template):
+    name, body = _dashboard(pipeline_template)
+    assert name == "test-pipeline"
+    groups = {group for sources, _ in _queries(body).values() for group in sources}
+    assert groups == set(pipeline_template.find_resources("AWS::Logs::LogGroup"))
+    assert len(body["widgets"]) == 21
+
+
+def test_step_functions_logs_every_event_but_no_states_data(pipeline_template):
+    # The dashboard's stage timings come from each state's Entered and Exited events
+    (sm,) = pipeline_template.find_resources("AWS::StepFunctions::StateMachine").values()
+    config = sm["Properties"]["LoggingConfiguration"]
+    assert (config["Level"], config["IncludeExecutionData"]) == ("ALL", False)
+
+
+def test_dashboard_queries_filter_on_the_pipelines_log_lines(pipeline_template):
+    _, body = _dashboard(pipeline_template)
+    queries = _queries(body)
+    finalize, sync = (
+        _log_group(pipeline_template, h) for h in ("finalize.handler", "sync.handler")
+    )
+    # Every Lambda's and the state machine's
+    every = set(pipeline_template.find_resources("AWS::Logs::LogGroup"))
+
+    sources, query = queries["Recent runs: how each ended, its files by status and seconds"]
+    assert sources == [finalize]
+    # finalize.run_metrics' line
+    assert query.startswith('filter event = "run_finalized"\n')
+    assert all(
+        f'if(ispresent({status}), concat({status}, " {status} "), "")' in query
+        for status in ("REGISTERED", "ORPHANED", "ERROR")
+    )
+    # The data files' counts, then the sidecar's own row, which is no file
+    assert 'if(ispresent(sidecarStatus), concat("+ sidecar ", sidecarStatus), "")' in query
+    assert "| display time, batch, outcome, files, seconds, `run ID`\n" in query
+
+    (machine_logs,) = every - {
+        _log_group(pipeline_template, handler) for handler in [*STAGES, "explorer.handler"]
+    }
+    sources, query = queries["Failed, aborted and timed-out runs: why each stopped"]
+    assert sources == [machine_logs]
+    # The executions themselves, not a Map batch's child execution
+    assert query.startswith(
+        'filter type in ["ExecutionFailed", "ExecutionAborted", "ExecutionTimedOut"]'
+        " and execution_arn like /execution:[^\\/:]+:[^:\\/]+$/\n"
+    )
+    assert "| display time, outcome, error, `run ID`, cause\n" in query
+
+    sources, query = queries["Stage durations, all runs: which stage is slow"]
+    assert sources == [machine_logs]
+    assert query.startswith("filter type like /^(Task|Map)State(Entered|Exited)$/\n")
+    assert "by state, execution_arn\n| stats count(*) as times" in query
+
+    sources, query = queries["Files indexed per minute"]
+    assert sources == [sync]
+    assert query == 'filter event = "file_sync"\n| stats count(*) as files by bin(1m)'
+
+    sources, query = queries["Synapse HTTP status codes"]
+    storage = _log_group(pipeline_template, "sync.resolve_storage")
+    assert sources == [storage, sync, finalize]
+    assert query.startswith('filter @message like "HTTP Request:"\n| parse @message /')
+    assert "(?<code>\\d{3})/" in query
+    assert 'sum(strcontains(code, "429")) as throttled' in query
+    assert 'sum(startsWith(code, "5")) as server_errors by bin(5m)' in query
+
+
+def test_no_log_widget_shows_whole_log_lines(pipeline_template):
+    _, body = _dashboard(pipeline_template)
+    queries = _queries(body)
+    assert len(queries) == 6
+    for title, (_, query) in queries.items():
+        commands = query.split("\n| ")
+        # Without any of them, Logs Insights shows each line's @timestamp and @message
+        columns = [c for c in commands if c.startswith(("display ", "fields "))]
+        columns += [c.rpartition(" by ")[2] for c in commands if c.startswith("stats ")]
+        assert columns, title
+        assert all("@message" not in c for c in columns), title
+
+
+@pytest.mark.parametrize("telemetry", [None, TELEMETRY])
+def test_the_run_explorer_is_the_one_run_area_with_no_run_id_box(app, telemetry):
+    template = _telemetry_template(app, telemetry)
+    _, body = _dashboard(template)
+    # Every log widget is of all runs: the explorer shows one run
+    assert "variables" not in body
+    assert {title for title in _queries(body)} == {
+        "Recent runs: how each ended, its files by status and seconds",
+        "Failed, aborted and timed-out runs: why each stopped",
+        "Files indexed per minute",
+        "Stage durations, all runs: which stage is slow",
+        "Cold starts, memory and timeouts: each Lambda's health",
+        "Synapse HTTP status codes",
+    }
+    (header,) = [w for w in body["widgets"] if "## One run" in w["properties"].get("markdown", "")]
+    (widget,) = [w for w in body["widgets"] if w["type"] == "custom"]
+    # Below the header, full width and tall
+    assert (widget["y"], widget["x"], widget["width"]) == (header["y"] + header["height"], 0, 24)
+    assert widget["height"] >= 15
+    assert widget["properties"]["endpoint"] == _function_id(template, "explorer.handler")
+    assert widget["properties"]["updateOn"] == {
+        "refresh": True,
+        "resize": False,
+        "timeRange": True,
+    }
+    assert widget == body["widgets"][-1]
+
+
+def test_the_alarm_widget_lists_every_alarm_of_the_stack(pipeline_template):
+    _, body = _dashboard(pipeline_template)
+    (widget,) = [w for w in body["widgets"] if w["type"] == "alarm"]
+    # LambdaErrorAlarms' by the name it gives them (at synth, after the stack), the others by ARN
+    listed = {arn.rpartition(":alarm:")[2] or arn for arn in widget["properties"]["alarms"]}
+    alarms = pipeline_template.find_resources("AWS::CloudWatch::Alarm")
+    assert listed == {a["Properties"].get("AlarmName", id_) for id_, a in alarms.items()}
+    assert len(listed) == 11
+
+
+def test_the_run_metrics_are_graphed_for_this_environment(pipeline_template):
+    _, body = _dashboard(pipeline_template)
+    metrics = [
+        metric
+        for widget in body["widgets"]
+        if widget["type"] == "metric"
+        for metric in widget["properties"]["metrics"]
+        if metric[0] == "rapid/Intake"
+    ]
+    assert {metric[1] for metric in metrics} == {
+        "Runs",
+        "DurationSeconds",
+        *("REGISTERED", "MISSING", "SIZE_MISMATCH", "CHECKSUM_MISSING", "UNEXPECTED"),
+        *("METADATA_MISSING", "ERROR", "ORPHANED"),
+    }
+    assert all(metric[2:4] == ["Environment", "dev"] for metric in metrics)
+
+
+def test_the_dashboard_shows_each_lambdas_cold_starts_memory_and_the_maps_concurrency(
+    pipeline_template,
+):
+    _, body = _dashboard(pipeline_template)
+    sources, query = _queries(body)["Cold starts, memory and timeouts: each Lambda's health"]
+    assert set(sources) == {
+        _log_group(pipeline_template, handler) for handler in [*STAGES, "explorer.handler"]
+    }
+    assert query.startswith(
+        'filter @type = "REPORT"\n| parse @log /-(?<lambda>[A-Za-z]+)FunctionLogs/\n'
+        "| stats count(*) as invocations, "
+    )
+    assert " by lambda" in query
+    # CloudFormation names each log group for its logical ID, <Label>FunctionLogs<hash>
+    assert all(re.fullmatch("[A-Za-z]+FunctionLogs[0-9A-F]{8}", id_) for id_ in sources)
+    (widget,) = [w for w in body["widgets"] if w["properties"].get("title") == "Sync concurrency"]
+    sync = _function_id(pipeline_template, "sync.handler")
+    assert [metric[:4] for metric in widget["properties"]["metrics"]] == [
+        ["AWS/Lambda", "ConcurrentExecutions", "FunctionName", sync]
+    ] * 2
+    # SYNC.max_concurrency
+    (annotation,) = widget["properties"]["annotations"]["horizontal"]
+    assert annotation["value"] == 7
+
+
+@pytest.mark.parametrize("telemetry", [TELEMETRY, None])
+def test_the_run_explorer_reads_only_the_runs_and_the_pipelines_logs(app, telemetry):
+    template = _telemetry_template(app, telemetry)
+    explorer = _function(template, "explorer.handler")
+    # The prefix CloudWatch recommends for a custom widget's function
+    assert explorer["FunctionName"] == "customWidget-test-pipeline-explorer"
+    assert (explorer["Runtime"], explorer["Architectures"]) == ("python3.13", ["arm64"])
+    assert (explorer["MemorySize"], explorer["Timeout"]) == (512, 60)
+    results, machine = _results(template), _logical_id(template, "AWS::StepFunctions::StateMachine")
+    # Its run's lines: every Lambda's but the recorder's (and its own)
+    run_logs = [
+        _log_group(template, handler)
+        for handler in STAGES
+        if handler not in ("submitter.record", "finalize.handler")
+    ] + [_log_group(template, "finalize.handler")]
+    (machine_logs,) = set(template.find_resources("AWS::Logs::LogGroup")) - {
+        _log_group(template, handler) for handler in [*STAGES, "explorer.handler"]
+    }
+    spans = ["aws/spans"] if telemetry else []
+    assert {k: _render(v) for k, v in explorer["Environment"]["Variables"].items()} == {
+        "STATE_MACHINE_ARN": machine,
+        "RESULTS_BUCKET": results,
+        "FINALIZE_LOG_GROUP": _log_group(template, "finalize.handler"),
+        "SYNC_LOG_GROUP": _log_group(template, "sync.handler"),
+        "RUN_LOG_GROUPS": ",".join(run_logs),
+        "STATE_MACHINE_LOG_GROUP": machine_logs,
+        "SPANS_LOG_GROUP": "".join(spans),
+    }
+    role = _role(template, "explorer.handler")
+    assert _role_grants(template, role, "s3") == {
+        ("s3:GetObject", f"{results}/runs/*"),
+        ("s3:ListBucket", results),
+    }
+    assert _role_grants(template, role, "states") == {
+        ("states:ListExecutions", machine),
+        *(
+            (action, f"arn:aws:states:AWS::Region:AWS::AccountId:execution:{machine}:*")
+            for action in ("states:DescribeExecution", "states:GetExecutionHistory")
+        ),
+    }
+    log_group = "arn:aws:logs:AWS::Region:AWS::AccountId:log-group:"
+    assert _role_grants(template, role, "logs") == {
+        ("logs:StopQuery", "*"),
+        *(
+            (action, f"{log_group}{group}{end}")
+            for action in ("logs:StartQuery", "logs:GetQueryResults")
+            for group in [*run_logs, machine_logs, *spans]
+            for end in ("", ":*")
+        ),
+    }
+    # And no other service
+    actions = {
+        action
+        for document in _policies(template, role)
+        for statement in document["Statement"]
+        for action in (
+            statement["Action"] if isinstance(statement["Action"], list) else [statement["Action"]]
+        )
+    }
+    assert {action.partition(":")[0] for action in actions} == {"s3", "states", "logs"}
+
+
+def test_the_explorers_code_is_its_modules_the_schema_and_the_theme():
+    bundle = Path(_explorer_bundle())
+    assert {str(p.relative_to(bundle)) for p in bundle.rglob("*") if p.is_file()} == {
+        "explorer.py",
+        "render.py",
+        # Its help's
+        "rapid-config.schema.json",
+        "web/NOTICE",
+        "web/synapse-theme.css",
+        "web/icons/file.svg",
+        "web/icons/standardDataModel.svg",
+        "web/icons/synapse-logo.svg",
+    }
+    assert (bundle / "rapid-config.schema.json").read_text() == (
+        Path("schema/rapid-config.schema.json").read_text()
+    )
 
 
 @pytest.mark.parametrize("env", ["dev", "prod", "sandbox"])

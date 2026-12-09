@@ -526,6 +526,28 @@
         }
       ]
     },
+    "OutcomeRow": {
+      "title": "Outcome row",
+      "description": "One of a run outcome's `rows`: a report row (ReportRow), with its annotations in `annotations`, and `error`, which the report leaves out.",
+      "allOf": [
+        {
+          "$ref": "#/definitions/ReportRow"
+        }
+      ],
+      "properties": {
+        "error": {
+          "title": "Error",
+          "description": "A failed file's error (an `ERROR` row whose message is `indexing failed (<type>)`): its exception's type and message, at most 500 characters, as Sync's `file_sync` line logs it. The report, which anyone who can view the project can read, leaves it out. Null for any other row, and for each file of a failed Map batch (`cause` has the first failed batch's error).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "error"
+      ]
+    },
     "Principals": {
       "title": "Principals",
       "description": "Synapse principals, by kind. Team IDs and user IDs share one ID space, so the kind is stated here: `tools/setup_synapse_projects.py` checks each ID against Synapse before it changes anything, and synth rejects an ID that a project lists as a team in one place and as a user in another. Either list may be left out.",
@@ -781,6 +803,12 @@
           "description": "The Step Functions execution's ARN.",
           "type": "string"
         },
+        "startTime": {
+          "title": "Start time",
+          "description": "When the execution started (ISO 8601), for Finalize's run duration.",
+          "type": "string",
+          "format": "date-time"
+        },
         "bucket": {
           "title": "Bucket",
           "description": "The sidecar's bucket, a `BUCKETS` `bucket_name`.",
@@ -949,6 +977,7 @@
       "required": [
         "runId",
         "executionArn",
+        "startTime",
         "bucket",
         "prefix",
         "sidecarKey",
@@ -998,6 +1027,11 @@
           "description": "The sidecar's folder, which is the batch, ending in `/`; empty for a sidecar at the bucket's root.",
           "type": "string"
         },
+        "sidecarKey": {
+          "title": "Sidecar key",
+          "description": "The sidecar's S3 key: the row whose `relativePath` is this key in `prefix` is the sidecar's own, not a data file's.",
+          "type": "string"
+        },
         "batchId": {
           "title": "Batch",
           "description": "The name of the batch's report and tasks: the run context's `batchId`, or its `folderBatchId` when another folder holds that `batchId`.",
@@ -1007,6 +1041,14 @@
           "$ref": "#/definitions/Outcome",
           "title": "Outcome",
           "description": "The run's outcome, Finalize's `outcome`."
+        },
+        "cause": {
+          "title": "Cause",
+          "description": "Why a `FAILED` run failed, the Fail state's cause: the caught step's error, the failed Map batches and the first one's error, the `ERROR` rows and their 3 most common messages, the failed files' 3 most common errors, and why the report was not published, each at most 300 characters. Null for any other outcome.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "rejected": {
           "title": "Rejected",
@@ -1109,10 +1151,10 @@
         },
         "rows": {
           "title": "Rows",
-          "description": "The report's rows as Finalize published them, each with its annotations in `annotations`, as in the receipt.",
+          "description": "The report's rows as Finalize published them, each with its annotations in `annotations`, as in the receipt, and a failed file's `error`.",
           "type": "array",
           "items": {
-            "$ref": "#/definitions/ReportRow"
+            "$ref": "#/definitions/OutcomeRow"
           }
         }
       },
@@ -1120,8 +1162,10 @@
         "runId",
         "bucket",
         "prefix",
+        "sidecarKey",
         "batchId",
         "outcome",
+        "cause",
         "rejected",
         "submittedBy",
         "submitter",

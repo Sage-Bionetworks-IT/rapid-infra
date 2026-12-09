@@ -244,6 +244,26 @@ a:hover {
   text-decoration-color: var(--synapse-primary-action-color);
   text-decoration-thickness: 2px;
 }
+header nav {
+  display: flex;
+  align-self: stretch;
+  gap: calc(3 * var(--synapse-spacing));
+  margin: calc(-2 * var(--synapse-spacing)) 0 calc(-2 * var(--synapse-spacing))
+    calc(2 * var(--synapse-spacing));
+}
+header nav a {
+  display: flex;
+  align-items: center;
+  color: var(--synapse-text-secondary);
+  text-decoration: none;
+  border-bottom: 3px solid transparent;
+}
+header nav a:hover, header nav a[aria-current] {
+  color: var(--synapse-primary-action-color);
+}
+header nav a[aria-current] {
+  border-bottom-color: var(--synapse-primary-action-color);
+}
 </style>
 </head>
 <body>
@@ -318,7 +338,7 @@ a:hover {
       stroke="#62AC62"
       stroke-width="1.25"
     />
-  </svg><h1>RAPID intake</h1></header>
+  </svg><h1>RAPID intake</h1><nav><a href="index.html" aria-current="page">Reference</a><a href="using.html">Using intake</a></nav></header>
 <main>
 <p>The config files of rapid-infra (AwsConfig, SynapseTemplate) and the objects its pipeline writes. Each object is in definitions, by name.</p>
 <p>The same, as one draft-07 document: <a href="rapid-config.schema.json">rapid-config.schema.json</a>; as OpenAPI 3.1 components: <a href="openapi.json">openapi.json</a>.</p>
@@ -339,6 +359,7 @@ a:hover {
 <li><a href="#FileAnnotations">FileAnnotations</a> File annotations</li>
 <li><a href="#FileStatus">FileStatus</a> File status</li>
 <li><a href="#Outcome">Outcome</a> Outcome</li>
+<li><a href="#OutcomeRow">OutcomeRow</a> Outcome row</li>
 <li><a href="#ReportRow">ReportRow</a> Report row</li>
 <li><a href="#RunContext">RunContext</a> Run context</li>
 <li><a href="#RunOutcome">RunOutcome</a> Run outcome</li>
@@ -614,6 +635,16 @@ failure:
 <tr id="Outcome.FAILED"><td><code>FAILED</code></td><td><b>Failed.</b> A step failed, a file is <code>ERROR</code> in a batch that was not rejected, or the report could not be published. The execution fails, which emails <code>ALARM_EMAIL</code>.</td></tr>
 </table>
 </section>
+<section id="OutcomeRow">
+<div><svg width="30" height="30" viewBox="0 0 30 30" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M4.49999 0.900281C4.16834 0.901452 3.89999 1.16981 3.89999 1.50028V28.5003C3.89999 28.6597 3.96328 28.8132 4.07578 28.9257C4.18828 29.0382 4.34062 29.1015 4.50001 29.1015H25.5C25.6594 29.1015 25.8129 29.0382 25.9254 28.9257C26.0379 28.8132 26.1012 28.6597 26.1012 28.5003V8.10028H19.4988C19.3406 8.10028 19.1871 8.037 19.0746 7.9245C18.9621 7.812 18.8988 7.65966 18.8988 7.50027V0.900269L4.49999 0.900281ZM20.0988 1.25068V6.90028H25.7484L20.0988 1.25068ZM12.0012 5.40028H16.5C16.8316 5.40028 17.1012 5.66981 17.1012 6.00145C17.1012 6.3331 16.8316 6.60145 16.5 6.60145H12.0012C11.6695 6.60145 11.4 6.33309 11.4 6.00145C11.4 5.6698 11.6696 5.40028 12.0012 5.40028ZM8.99999 9.90028H21C21.3316 9.90028 21.6012 10.1698 21.6012 10.5014C21.6012 10.8331 21.3316 11.1014 21 11.1014H8.99999C8.66834 11.1014 8.39999 10.8331 8.39999 10.5014C8.39999 10.1698 8.66835 9.90028 8.99999 9.90028ZM8.99999 14.4003H21C21.3316 14.4003 21.6012 14.6698 21.6012 15.0014C21.6012 15.3331 21.3316 15.6014 21 15.6014H8.99999C8.66834 15.6014 8.39999 15.3331 8.39999 15.0014C8.39999 14.6698 8.66835 14.4003 8.99999 14.4003ZM8.99999 18.9003H21C21.3316 18.9003 21.6012 19.1698 21.6012 19.5014C21.6012 19.8331 21.3316 20.1014 21 20.1014H8.99999C8.66834 20.1014 8.39999 19.8331 8.39999 19.5014C8.39999 19.1698 8.66835 18.9003 8.99999 18.9003ZM8.99999 23.4003H21C21.3316 23.4003 21.6012 23.6698 21.6012 24.0014C21.6012 24.3331 21.3316 24.6014 21 24.6014H8.99999C8.66834 24.6014 8.39999 24.3331 8.39999 24.0014C8.39999 23.6698 8.66835 23.4003 8.99999 23.4003Z" fill="#ABABAC"/>
+</svg><h2>OutcomeRow</h2><span class="title">Outcome row</span></div>
+<p>One of a run outcome's <code>rows</code>: a report row (ReportRow), with its annotations in <code>annotations</code>, and <code>error</code>, which the report leaves out.</p>
+<table>
+<tr><th>Field</th><th>Type</th><th>Default</th><th>Description</th></tr>
+<tr id="OutcomeRow.error"><td><code>error</code><br>required</td><td>string or null</td><td></td><td><b>Error.</b> A failed file's error (an <code>ERROR</code> row whose message is <code>indexing failed (&lt;type&gt;)</code>): its exception's type and message, at most 500 characters, as Sync's <code>file_sync</code> line logs it. The report, which anyone who can view the project can read, leaves it out. Null for any other row, and for each file of a failed Map batch (<code>cause</code> has the first failed batch's error).</td></tr>
+</table>
+</section>
 <section id="ReportRow">
 <div><svg width="30" height="30" viewBox="0 0 30 30" fill="none" xmlns="http://www.w3.org/2000/svg">
 <path d="M4.49999 0.900281C4.16834 0.901452 3.89999 1.16981 3.89999 1.50028V28.5003C3.89999 28.6597 3.96328 28.8132 4.07578 28.9257C4.18828 29.0382 4.34062 29.1015 4.50001 29.1015H25.5C25.6594 29.1015 25.8129 29.0382 25.9254 28.9257C26.0379 28.8132 26.1012 28.6597 26.1012 28.5003V8.10028H19.4988C19.3406 8.10028 19.1871 8.037 19.0746 7.9245C18.9621 7.812 18.8988 7.65966 18.8988 7.50027V0.900269L4.49999 0.900281ZM20.0988 1.25068V6.90028H25.7484L20.0988 1.25068ZM12.0012 5.40028H16.5C16.8316 5.40028 17.1012 5.66981 17.1012 6.00145C17.1012 6.3331 16.8316 6.60145 16.5 6.60145H12.0012C11.6695 6.60145 11.4 6.33309 11.4 6.00145C11.4 5.6698 11.6696 5.40028 12.0012 5.40028ZM8.99999 9.90028H21C21.3316 9.90028 21.6012 10.1698 21.6012 10.5014C21.6012 10.8331 21.3316 11.1014 21 11.1014H8.99999C8.66834 11.1014 8.39999 10.8331 8.39999 10.5014C8.39999 10.1698 8.66835 9.90028 8.99999 9.90028ZM8.99999 14.4003H21C21.3316 14.4003 21.6012 14.6698 21.6012 15.0014C21.6012 15.3331 21.3316 15.6014 21 15.6014H8.99999C8.66834 15.6014 8.39999 15.3331 8.39999 15.0014C8.39999 14.6698 8.66835 14.4003 8.99999 14.4003ZM8.99999 18.9003H21C21.3316 18.9003 21.6012 19.1698 21.6012 19.5014C21.6012 19.8331 21.3316 20.1014 21 20.1014H8.99999C8.66834 20.1014 8.39999 19.8331 8.39999 19.5014C8.39999 19.1698 8.66835 18.9003 8.99999 18.9003ZM8.99999 23.4003H21C21.3316 23.4003 21.6012 23.6698 21.6012 24.0014C21.6012 24.3331 21.3316 24.6014 21 24.6014H8.99999C8.66834 24.6014 8.39999 24.3331 8.39999 24.0014C8.39999 23.6698 8.66835 23.4003 8.99999 23.4003Z" fill="#ABABAC"/>
@@ -645,6 +676,7 @@ failure:
 <tr><th>Field</th><th>Type</th><th>Default</th><th>Description</th></tr>
 <tr id="RunContext.runId"><td><code>runId</code><br>required</td><td>string</td><td></td><td><b>Run ID.</b> The Step Functions execution's name.</td></tr>
 <tr id="RunContext.executionArn"><td><code>executionArn</code><br>required</td><td>string</td><td></td><td><b>Execution ARN.</b> The Step Functions execution's ARN.</td></tr>
+<tr id="RunContext.startTime"><td><code>startTime</code><br>required</td><td>string<br>format date-time</td><td></td><td><b>Start time.</b> When the execution started (ISO 8601), for Finalize's run duration.</td></tr>
 <tr id="RunContext.bucket"><td><code>bucket</code><br>required</td><td>string</td><td></td><td><b>Bucket.</b> The sidecar's bucket, a <code>BUCKETS</code> <code>bucket_name</code>.</td></tr>
 <tr id="RunContext.prefix"><td><code>prefix</code><br>required</td><td>string</td><td></td><td><b>Batch folder.</b> The sidecar's folder, which is the batch, ending in <code>/</code>; empty for a sidecar at the bucket's root, which is rejected.</td></tr>
 <tr id="RunContext.sidecarKey"><td><code>sidecarKey</code><br>required</td><td>string</td><td></td><td><b>Sidecar key.</b> The sidecar's S3 key.</td></tr>
@@ -683,8 +715,10 @@ failure:
 <tr id="RunOutcome.runId"><td><code>runId</code><br>required</td><td>string</td><td></td><td><b>Run ID.</b> The Step Functions execution's name.</td></tr>
 <tr id="RunOutcome.bucket"><td><code>bucket</code><br>required</td><td>string</td><td></td><td><b>Bucket.</b> The sidecar's bucket, a <code>BUCKETS</code> <code>bucket_name</code>.</td></tr>
 <tr id="RunOutcome.prefix"><td><code>prefix</code><br>required</td><td>string</td><td></td><td><b>Batch folder.</b> The sidecar's folder, which is the batch, ending in <code>/</code>; empty for a sidecar at the bucket's root.</td></tr>
+<tr id="RunOutcome.sidecarKey"><td><code>sidecarKey</code><br>required</td><td>string</td><td></td><td><b>Sidecar key.</b> The sidecar's S3 key: the row whose <code>relativePath</code> is this key in <code>prefix</code> is the sidecar's own, not a data file's.</td></tr>
 <tr id="RunOutcome.batchId"><td><code>batchId</code><br>required</td><td>string</td><td></td><td><b>Batch.</b> The name of the batch's report and tasks: the run context's <code>batchId</code>, or its <code>folderBatchId</code> when another folder holds that <code>batchId</code>.</td></tr>
 <tr id="RunOutcome.outcome"><td><code>outcome</code><br>required</td><td><a href="#Outcome">Outcome</a></td><td></td><td><b>Outcome.</b> The run's outcome, Finalize's <code>outcome</code>.</td></tr>
+<tr id="RunOutcome.cause"><td><code>cause</code><br>required</td><td>string or null</td><td></td><td><b>Cause.</b> Why a <code>FAILED</code> run failed, the Fail state's cause: the caught step's error, the failed Map batches and the first one's error, the <code>ERROR</code> rows and their 3 most common messages, the failed files' 3 most common errors, and why the report was not published, each at most 300 characters. Null for any other outcome.</td></tr>
 <tr id="RunOutcome.rejected"><td><code>rejected</code><br>required</td><td>boolean</td><td></td><td><b>Rejected.</b> Whether the batch was rejected, by Prepare's checks or because another folder holds its <code>batchId</code>: then no file was registered, and the sidecar's row has every issue in <code>message</code>.</td></tr>
 <tr id="RunOutcome.submittedBy"><td><code>submittedBy</code><br>required</td><td>string or null</td><td></td><td><b>Submitted by.</b> The Synapse user whose STS credentials uploaded the sidecar; null when it is unknown (<code>submitter</code> says why).</td></tr>
 <tr id="RunOutcome.submitter"><td><code>submitter</code><br>required</td><td>one of &quot;SYNAPSE_STS&quot;, &quot;OTHER_CREDENTIALS&quot;, &quot;NO_RECORD&quot;, &quot;NOT_CHECKED&quot;</td><td></td><td><b>Uploader.</b> How <code>submittedBy</code> was decided, from the CloudTrail record of the sidecar's upload (WaitForSubmitter).</td></tr>
@@ -695,7 +729,7 @@ failure:
 <tr id="RunOutcome.published.filesTaskId"><td><code>published.filesTaskId</code><br>required</td><td>integer or null</td><td></td><td><b>Files task.</b> The batch's file-based curation task, <code>files:&lt;sourceId&gt;:&lt;batchId&gt;</code>, on the FileView; null until a run registers a file.</td></tr>
 <tr id="RunOutcome.published.fileViewId"><td><code>published.fileViewId</code><br>required</td><td>string or null</td><td></td><td><b>File view.</b> The batch's FileView, <code>files &lt;sourceId&gt; &lt;batchId&gt;</code>, of every file under its Synapse folder; null until a run registers a file.</td></tr>
 <tr id="RunOutcome.published.batchFolderId"><td><code>published.batchFolderId</code><br>required</td><td>string or null</td><td></td><td><b>Synapse folder.</b> The Synapse folder at the batch's S3 folder, where its files are registered; null when there is none.</td></tr>
-<tr id="RunOutcome.rows"><td><code>rows</code><br>required</td><td>array of <a href="#ReportRow">ReportRow</a></td><td></td><td><b>Rows.</b> The report's rows as Finalize published them, each with its annotations in <code>annotations</code>, as in the receipt.</td></tr>
+<tr id="RunOutcome.rows"><td><code>rows</code><br>required</td><td>array of <a href="#OutcomeRow">OutcomeRow</a></td><td></td><td><b>Rows.</b> The report's rows as Finalize published them, each with its annotations in <code>annotations</code>, as in the receipt, and a failed file's <code>error</code>.</td></tr>
 </table>
 </section>
 </main>

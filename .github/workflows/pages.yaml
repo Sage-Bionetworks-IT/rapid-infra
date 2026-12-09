@@ -1,5 +1,6 @@
-# Publish schema/ (the config reference, index.html) to GitHub Pages on every push to dev. It does
-# nothing until the repository variable PAGES_ENABLED is true (README "Configuration reference")
+# Publish schema/ (the config reference, index.html, and its Using intake tab, using.html) to GitHub
+# Pages on every push to dev. It does nothing until the repository variable PAGES_ENABLED is true
+# (README "Configuration reference")
 name: pages
 
 on:

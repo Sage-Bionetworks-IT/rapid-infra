@@ -9,7 +9,12 @@ import pytest
 # Lambda handlers import their siblings, and telemetry.py (which bundling copies in from src/), as
 # top-level modules, as they do in the Lambda bundle
 ROOT = Path(__file__).parents[1]
-for _dir in (ROOT / "src" / "lambda_prepare", ROOT / "src" / "lambda_sync", ROOT / "src"):
+for _dir in (
+    ROOT / "src" / "lambda_prepare",
+    ROOT / "src" / "lambda_sync",
+    ROOT / "src" / "lambda_explorer",
+    ROOT / "src",
+):
     if str(_dir) not in sys.path:
         sys.path.insert(0, str(_dir))
 
@@ -21,6 +26,16 @@ os.environ.update(
     AWS_ACCESS_KEY_ID="testing",
     AWS_SECRET_ACCESS_KEY="testing",
     RESULTS_BUCKET="results",
+    METRICS_NAMESPACE="rapid/Intake",
+    ENVIRONMENT="dev",
+    AWS_REGION="us-east-1",
+    # The run explorer's
+    STATE_MACHINE_ARN="arn:aws:states:us-east-1:111111111111:stateMachine:Sync",
+    FINALIZE_LOG_GROUP="finalize-logs",
+    SYNC_LOG_GROUP="sync-logs",
+    RUN_LOG_GROUPS="prepare-logs,sync-logs,finalize-logs",
+    STATE_MACHINE_LOG_GROUP="machine-logs",
+    SPANS_LOG_GROUP="aws/spans",
 )
 os.environ.pop("AWS_PROFILE", None)
 

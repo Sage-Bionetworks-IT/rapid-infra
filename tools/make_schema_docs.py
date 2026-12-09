@@ -7,6 +7,8 @@ Write schema/'s generated files from the JSON Schemas in schema/src/ (src/config
   object, each type linked to its object
 - index.html: the same as a static page, styled and with icons from src/web/
   (tools/copy_synapse_theme.py), with no script
+- USING.md and using.html: the page's second tab, how intake is used step by step, from
+  schema/src/using.yaml
 
     python tools/make_schema_docs.py
 
@@ -36,16 +38,24 @@ HOW_TO = (
     "does; the AwsConfig and SynapseTemplate tables below describe every key."
 )
 NOTE = "Written by tools/make_schema_docs.py from schema/src/: edit those, then run it."
+USING = SCHEMA_DIR / "src" / "using.yaml"
+# The page's tabs: (file, label)
+TABS = [("index.html", "Reference"), ("using.html", "Using intake")]
+# In using.yaml, [label](#Name): a link to the reference's object or row Name
+LINK = re.compile(r"\[([^\]]+)\]\(#([^)]+)\)")
 
 
 def outputs() -> dict:
     """{path: text} of every generated file."""
     document = bundle()
+    using = yaml.safe_load(USING.read_text())
     return {
         SCHEMA_DIR / "rapid-config.schema.json": _json(document),
         SCHEMA_DIR / "openapi.json": _json(openapi(document)),
         SCHEMA_DIR / "README.md": markdown(document),
         SCHEMA_DIR / "index.html": page(document),
+        SCHEMA_DIR / "USING.md": using_markdown(document, using),
+        SCHEMA_DIR / "using.html": using_page(document, using),
     }
 
 
@@ -201,7 +211,7 @@ def markdown(document: dict) -> str:
         "",
         "The same, as one draft-07 document: [rapid-config.schema.json](rapid-config.schema.json); "
         "as OpenAPI 3.1 components: [openapi.json](openapi.json); as a page: "
-        "[index.html](index.html).",
+        "[index.html](index.html). How intake is used, step by step: [USING.md](USING.md).",
         "",
     ]
     lines += [
@@ -253,13 +263,11 @@ def _text(text: str) -> str:
 def page(document: dict) -> str:
     definitions = document["definitions"]
     objects = order(definitions)
-    icons = {name: (WEB / "icons" / name).read_text().strip() for name in ("synapse-logo.svg",)}
     object_icon = {
         True: (WEB / "icons" / "standardDataModel.svg").read_text().strip(),
         False: (WEB / "icons" / "file.svg").read_text().strip(),
     }
     body = [
-        f"<header>{icons['synapse-logo.svg']}<h1>{html.escape(document['title'])}</h1></header>",
         "<main>",
         f"<p>{_text(document['description'])}</p>",
         '<p>The same, as one draft-07 document: <a href="rapid-config.schema.json">'
@@ -320,6 +328,16 @@ def page(document: dict) -> str:
         ]
         body.append("</section>")
     body.append("</main>")
+    return _html(document["title"], "index.html", document, body)
+
+
+def _html(title: str, tab: str, document: dict, body: list) -> str:
+    """The page's tab (a TABS file): the header, with a link to each tab, then body."""
+    logo = (WEB / "icons" / "synapse-logo.svg").read_text().strip()
+    current = ' aria-current="page"'
+    tabs = "".join(
+        f'<a href="{file}"{current if file == tab else ""}>{label}</a>' for file, label in TABS
+    )
     style = (WEB / "synapse-theme.css").read_text()
     return "\n".join(
         [
@@ -328,17 +346,78 @@ def page(document: dict) -> str:
             "<head>",
             '<meta charset="utf-8">',
             '<meta name="viewport" content="width=device-width, initial-scale=1">',
-            f"<title>{html.escape(document['title'])}</title>",
+            f"<title>{html.escape(title)}</title>",
             f"<!-- {NOTE} -->",
             f"<style>\n{style}</style>",
             "</head>",
             "<body>",
+            f"<header>{logo}<h1>{html.escape(document['title'])}</h1><nav>{tabs}</nav></header>",
             *body,
             "</body>",
             "</html>",
             "",
         ]
     )
+
+
+def _md_linked(text: str) -> str:
+    """_md, with each [label](#Name) linked to Name's heading in README.md."""
+    return LINK.sub(lambda m: f"[{m[1]}](README.md#{m[2].split('.')[0].lower()})", _md(text))
+
+
+def _html_linked(text: str) -> str:
+    """_text, with each [label](#Name) linked to Name in index.html."""
+    return LINK.sub(lambda m: f'<a href="index.html#{m[2]}">{m[1]}</a>', _text(text))
+
+
+def using_markdown(document: dict, using: dict) -> str:
+    lines = [
+        f"# {document['title']}: {using['title']}",
+        "",
+        f"<!-- {NOTE} -->",
+        "",
+        _md_linked(using["description"]),
+        "",
+        "Every key and object: [README.md](README.md). As a page: [using.html](using.html).",
+    ]
+    for section in using["sections"]:
+        columns = section["table"]["columns"]
+        lines += ["", f"## {section['heading']}", ""]
+        if "text" in section:
+            lines += [_md_linked(section["text"]), ""]
+        lines += ["| " + " | ".join(columns) + " |", "|" + "---|" * len(columns)]
+        lines += [
+            "| " + " | ".join(_md_linked(cell) for cell in row) + " |"
+            for row in section["table"]["rows"]
+        ]
+        if "notes" in section:
+            lines += [""] + [f"- {_md_linked(note)}" for note in section["notes"]]
+    return "\n".join(lines) + "\n"
+
+
+def using_page(document: dict, using: dict) -> str:
+    body = ["<main>", f"<p>{_html_linked(using['description'])}</p>"]
+    for section in using["sections"]:
+        body += [f'<section id="{section["id"]}">', f"<h2>{html.escape(section['heading'])}</h2>"]
+        if "text" in section:
+            body.append(f"<p>{_html_linked(section['text'])}</p>")
+        body.append(
+            "<table><tr>"
+            + "".join(f"<th>{html.escape(c)}</th>" for c in section["table"]["columns"])
+            + "</tr>"
+        )
+        body += [
+            "<tr>" + "".join(f"<td>{_html_linked(cell)}</td>" for cell in row) + "</tr>"
+            for row in section["table"]["rows"]
+        ]
+        body.append("</table>")
+        if "notes" in section:
+            body.append(
+                "<ul>" + "".join(f"<li>{_html_linked(n)}</li>" for n in section["notes"]) + "</ul>"
+            )
+        body.append("</section>")
+    body.append("</main>")
+    return _html(f"{using['title']} · {document['title']}", "using.html", document, body)
 
 
 def main() -> None:

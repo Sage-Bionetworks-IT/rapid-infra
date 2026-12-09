@@ -1,4 +1,5 @@
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -9,6 +10,7 @@ import receipt
 import report
 import sync
 from src.config_schema import bundle
+from src.dashboard import OUTCOMES, STATUSES
 from src.synapse_template import ASSIGNEES, NOTIFY_LISTS, PERMISSIONS, find_refs, load_template
 from src.utils import load_context_config
 
@@ -29,6 +31,14 @@ def test_the_examples_are_configs_synth_and_setup_accept(tmp_path):
     buckets = {b["bucket_name"] for b in load_context_config("dev", str(tmp_path))["BUCKETS"]}
     template = load_template(make_schema_docs.EXAMPLES / "SynapseTemplate.yaml")
     assert {ref.bucket for _, ref in find_refs(template, "")} == buckets
+
+
+def test_the_using_tab_links_name_reference_anchors():
+    outputs = make_schema_docs.outputs()
+    page = outputs[make_schema_docs.SCHEMA_DIR / "index.html"]
+    using = outputs[make_schema_docs.SCHEMA_DIR / "using.html"]
+    for name in re.findall(r'href="index.html#([^"]+)"', using):
+        assert f'id="{name}"' in page, f"using.yaml links #{name}, which index.html lacks"
 
 
 def test_the_bundle_is_a_draft_07_schema():
@@ -92,5 +102,11 @@ def test_the_assignees_and_notify_lists_are_the_templates():
     assert list(DEFINITIONS["Notify"]["properties"]) == list(NOTIFY_LISTS)
 
 
-def test_the_outcomes_are_the_reports():
-    assert [value["const"] for value in DEFINITIONS["Outcome"]["oneOf"]] == list(report.RECIPIENTS)
+def test_the_outcomes_are_the_reports_and_the_dashboards():
+    outcomes = [value["const"] for value in DEFINITIONS["Outcome"]["oneOf"]]
+    assert outcomes == list(report.RECIPIENTS) == list(OUTCOMES)
+
+
+def test_the_file_statuses_are_the_dashboards():
+    statuses = [value["const"] for value in DEFINITIONS["FileStatus"]["oneOf"]]
+    assert statuses == [None, *STATUSES]

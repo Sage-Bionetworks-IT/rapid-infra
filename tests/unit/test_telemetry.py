@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 from types import SimpleNamespace
 
 import httpx
@@ -14,6 +15,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from opentelemetry.trace import StatusCode
 
 import telemetry
+from src.dashboard import SYNAPSE_STATUSES
 
 ENDPOINT = "https://xray.us-east-1.amazonaws.com/v1/traces"
 
@@ -250,6 +252,9 @@ def test_a_logged_urls_query_string_is_removed(caplog):
     assert line == (
         'HTTP Request: PUT https://s3.amazonaws.com/proddata.sagebase.org/a/b.csv "HTTP/1.1 200 OK"'
     )
+    # The dashboard's parse of the status code
+    parse = re.search(r"/(.*)/", SYNAPSE_STATUSES[1])[1].replace("(?<", "(?P<")
+    assert re.search(parse, line)["code"] == "200"
 
 
 def test_listing_span_name_cuts_each_span_name_at_its_first_colon():

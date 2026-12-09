@@ -140,6 +140,26 @@ a:hover {
   text-decoration-color: var(--synapse-primary-action-color);
   text-decoration-thickness: 2px;
 }
+header nav {
+  display: flex;
+  align-self: stretch;
+  gap: calc(3 * var(--synapse-spacing));
+  margin: calc(-2 * var(--synapse-spacing)) 0 calc(-2 * var(--synapse-spacing))
+    calc(2 * var(--synapse-spacing));
+}
+header nav a {
+  display: flex;
+  align-items: center;
+  color: var(--synapse-text-secondary);
+  text-decoration: none;
+  border-bottom: 3px solid transparent;
+}
+header nav a:hover, header nav a[aria-current] {
+  color: var(--synapse-primary-action-color);
+}
+header nav a[aria-current] {
+  border-bottom-color: var(--synapse-primary-action-color);
+}
 """
 
 
