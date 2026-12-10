@@ -1,0 +1,27 @@
+# config/synapse/dev.yaml
+projects:
+  - name: RAPID dev provider example # Synapse project names are global
+    bucket: $ref.BucketName.rapid-dev-provider-example  # the BucketName output of its stack
+    sts_folder: sts                  # optional: the STS shim folder's name in the project
+    acl:                             # optional: the project's sharing settings, exactly
+      view:                          # view, download, edit, edit_delete or admin
+        team_ids: [3629180]          # Synapse team IDs
+        user_ids: [7000001]          # Synapse user IDs
+    sts_acl:                         # optional: the sts folder's, exactly: who can upload
+      edit_delete:                   # (none: only the service account)
+        team_ids: [3629180]
+    assignees:                       # optional: one team or user each
+      upload:                        # assigned the project's upload task
+        team_ids: [3629181]
+      files:                         # assigned each batch's files task
+        team_ids: [3629182]
+    metadata_schema: org.example-intake.files-0.1.0  # optional: a Synapse JSON Schema $id
+                                     # each file's annotations follow
+    report_schema: org.example-intake.report-0.1.0   # optional: one each report row follows
+    notify:                          # optional: messaged after each run, at most 50
+      contributors:                  # distinct IDs in all
+        user_ids: [7000001]
+      failure:
+        team_ids: [3412395]
+      success:
+        user_ids: [3412396]

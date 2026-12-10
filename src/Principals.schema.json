@@ -1,0 +1,38 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Principals",
+  "description": "Synapse principals, by kind. Team IDs and user IDs share one ID space, so the kind is stated here: `tools/setup_synapse_projects.py` checks each ID against Synapse before it changes anything, and synth rejects an ID that a project lists as a team in one place and as a user in another. Either list may be left out.",
+  "type": "object",
+  "properties": {
+    "team_ids": {
+      "title": "Team IDs",
+      "description": "Synapse team IDs: every member of a team gets what the team is given. The setup script checks each is a team with `POST /teamList`.",
+      "type": "array",
+      "items": {
+        "title": "Team ID",
+        "description": "A Synapse team's ID.",
+        "type": "integer",
+        "minimum": 1
+      },
+      "uniqueItems": true,
+      "default": [],
+      "examples": [[3629180]]
+    },
+    "user_ids": {
+      "title": "User IDs",
+      "description": "Synapse user IDs. The setup script checks each is a user with `GET /userGroupHeaders/batch`.",
+      "type": "array",
+      "items": {
+        "title": "User ID",
+        "description": "A Synapse user's ID.",
+        "type": "integer",
+        "minimum": 1
+      },
+      "uniqueItems": true,
+      "default": [],
+      "examples": [[7000001]]
+    }
+  },
+  "additionalProperties": false,
+  "examples": [{"team_ids": [3629180], "user_ids": [7000001]}]
+}

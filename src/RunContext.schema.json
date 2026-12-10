@@ -1,0 +1,202 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Run context",
+  "description": "Prepare's output, the only thing the run's later states read; also the `runContext` of the run's receipt, `runs/<runId>/receipt.json` in the results bucket. The project, account and IDs come from config, never from the sidecar.",
+  "type": "object",
+  "properties": {
+    "runId": {
+      "title": "Run ID",
+      "description": "The Step Functions execution's name.",
+      "type": "string"
+    },
+    "executionArn": {
+      "title": "Execution ARN",
+      "description": "The Step Functions execution's ARN.",
+      "type": "string"
+    },
+    "startTime": {
+      "title": "Start time",
+      "description": "When the execution started (ISO 8601), for Finalize's run duration.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "bucket": {
+      "title": "Bucket",
+      "description": "The sidecar's bucket, a `BUCKETS` `bucket_name`.",
+      "type": "string"
+    },
+    "prefix": {
+      "title": "Batch folder",
+      "description": "The sidecar's folder, which is the batch, ending in `/`; empty for a sidecar at the bucket's root, which is rejected.",
+      "type": "string"
+    },
+    "sidecarKey": {
+      "title": "Sidecar key",
+      "description": "The sidecar's S3 key.",
+      "type": "string"
+    },
+    "sidecarVersionId": {
+      "title": "Sidecar version",
+      "description": "The sidecar's S3 version ID; null when the bucket is not versioned.",
+      "type": ["string", "null"]
+    },
+    "sidecarRequestId": {
+      "title": "Sidecar upload request",
+      "description": "The S3 request ID of the sidecar's upload, which its CloudTrail record has too: WaitForSubmitter finds the uploader by it.",
+      "type": "string"
+    },
+    "sourceId": {
+      "title": "Source",
+      "description": "The bucket's `source_id`.",
+      "type": "string"
+    },
+    "contributorId": {
+      "title": "Contributor",
+      "description": "The bucket's `contributor_id`.",
+      "type": "string"
+    },
+    "batchId": {
+      "title": "Batch",
+      "description": "The name of the batch's report and tasks: the sidecar's `batchId` if its `url` is its own folder, else a name made from the folder (`_root` for the bucket's root).",
+      "type": "string"
+    },
+    "folderBatchId": {
+      "title": "Folder batch",
+      "description": "The name made from the batch's folder, which names its report, tasks and message instead of `batchId` when another folder holds that `batchId` (Finalize).",
+      "type": "string"
+    },
+    "sidecarId": {
+      "title": "Sidecar",
+      "description": "The sidecar's `@id`, which every file the run indexes is annotated with; null for a rejected batch.",
+      "type": ["string", "null"]
+    },
+    "sidecarVersion": {
+      "title": "Sidecar version",
+      "description": "The sidecar's RDDC version, which every file the run indexes is annotated with; null for a rejected batch.",
+      "type": ["string", "null"]
+    },
+    "projectName": {
+      "title": "Project",
+      "description": "The name of the bucket's Synapse project.",
+      "type": "string"
+    },
+    "runAsPrincipalId": {
+      "title": "Service account",
+      "description": "The bucket's `service_account_id`, which every Synapse call is made as.",
+      "type": "string"
+    },
+    "patSecretArn": {
+      "title": "PAT secret",
+      "description": "The ARN of the pipeline's secret holding the service account's Synapse PAT.",
+      "type": "string"
+    },
+    "filesAssigneeId": {
+      "title": "Files assignee",
+      "description": "The principal the batch's files task is assigned to: the project's `assignees.files`; null: unassigned.",
+      "type": ["string", "null"]
+    },
+    "metadataSchema": {
+      "title": "Metadata schema",
+      "description": "The project's `metadata_schema`, which each file's annotations must follow; null: none.",
+      "type": ["string", "null"]
+    },
+    "reportSchema": {
+      "title": "Report schema",
+      "description": "The project's `report_schema`, which Finalize binds to the batch's RecordSet; null: none.",
+      "type": ["string", "null"]
+    },
+    "notify": {
+      "title": "Notify",
+      "description": "The project's `notify`, every list with its principals' IDs, teams and users alike.",
+      "type": "object",
+      "additionalProperties": {
+        "title": "Principal IDs",
+        "description": "A list's Synapse team and user IDs.",
+        "type": "array",
+        "items": {
+          "title": "Principal ID",
+          "description": "A Synapse team or user ID.",
+          "type": "string"
+        }
+      }
+    },
+    "annotationKeys": {
+      "title": "Annotation keys",
+      "description": "The file annotations (FileAnnotations) the run owns, sorted: every one that `receipt.file_metadata` can set from a file's sidecar entry and class. Sync compares and replaces only these, those under `ext.` and the run's own attribution annotations.",
+      "type": "array",
+      "items": {
+        "title": "Annotation key",
+        "description": "An annotation's name.",
+        "type": "string"
+      }
+    },
+    "receiptKey": {
+      "title": "Receipt",
+      "description": "The run's receipt in the results bucket: `runs/<runId>/receipt.json`, with the run context, the issues and the report rows.",
+      "type": "string"
+    },
+    "itemsKey": {
+      "title": "Items",
+      "description": "The files to register, in the results bucket: `runs/<runId>/items.json`; empty when the batch is rejected.",
+      "type": "string"
+    },
+    "mapResultsPrefix": {
+      "title": "Map results",
+      "description": "Where the Distributed Map writes its results, for Finalize: `runs/<runId>/map` in the results bucket.",
+      "type": "string"
+    },
+    "itemCount": {
+      "title": "Item count",
+      "description": "How many files are listed for registering.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "rejected": {
+      "title": "Rejected",
+      "description": "Whether the batch is rejected: then no file is registered.",
+      "type": "boolean"
+    },
+    "busy": {
+      "title": "Busy",
+      "description": "Whether another execution holds the batch folder's lock: then this one ends at once, as `BatchBusy`, and does nothing else.",
+      "type": "boolean"
+    },
+    "traceparent": {
+      "title": "Trace parent",
+      "description": "The W3C traceparent of Prepare's span, the root of the run's trace, so that each later state's span is its child; empty when tracing is off.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "runId",
+    "executionArn",
+    "startTime",
+    "bucket",
+    "prefix",
+    "sidecarKey",
+    "sidecarVersionId",
+    "sidecarRequestId",
+    "sourceId",
+    "contributorId",
+    "batchId",
+    "folderBatchId",
+    "sidecarId",
+    "sidecarVersion",
+    "projectName",
+    "runAsPrincipalId",
+    "patSecretArn",
+    "filesAssigneeId",
+    "metadataSchema",
+    "reportSchema",
+    "notify",
+    "annotationKeys",
+    "receiptKey",
+    "itemsKey",
+    "mapResultsPrefix",
+    "itemCount",
+    "rejected",
+    "busy",
+    "traceparent"
+  ],
+  "additionalProperties": false
+}

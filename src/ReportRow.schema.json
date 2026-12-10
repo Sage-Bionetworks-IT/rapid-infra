@@ -1,0 +1,91 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Report row",
+  "description": "One row of a run's report: in its receipt's `rows`, and as a record of the batch's RecordSet, `intake-report <sourceId> <batchId>` in the project's `intake-reports` folder, keyed by `batchId` and `relativePath`. One per file in the sidecar, in S3 or under the batch's Synapse folder, plus the sidecar's own row when it has an issue or a warning. Its columns are in this order, then one column per annotation key a row has (FileAnnotations), sorted. In the CSV, a list is JSON, a boolean `true` or `false`, and a missing value an empty cell.",
+  "type": "object",
+  "properties": {
+    "batchId": {
+      "title": "Batch",
+      "description": "The run context's `batchId`.",
+      "type": "string"
+    },
+    "relativePath": {
+      "title": "Relative path",
+      "description": "The file's path, relative to the batch folder.",
+      "type": "string"
+    },
+    "status": {
+      "$ref": "#/definitions/FileStatus",
+      "title": "Status",
+      "description": "What the file is after the run."
+    },
+    "expectedSize": {
+      "title": "Expected size",
+      "description": "The sidecar's `contentSize`, in bytes.",
+      "type": ["integer", "null"]
+    },
+    "observedSize": {
+      "title": "Observed size",
+      "description": "The size S3 lists, in bytes.",
+      "type": ["integer", "null"]
+    },
+    "expectedMd5": {
+      "title": "Expected MD5",
+      "description": "The sidecar's `md5`.",
+      "type": ["string", "null"]
+    },
+    "checksumVerification": {
+      "title": "Checksum verification",
+      "description": "Always `UNVERIFIED`: no MD5 is ever verified.",
+      "const": "UNVERIFIED"
+    },
+    "missingMetadata": {
+      "title": "Missing metadata",
+      "description": "The metadata keys the file lacks.",
+      "type": "array",
+      "items": {
+        "title": "Key",
+        "description": "A metadata key.",
+        "type": "string"
+      }
+    },
+    "s3VersionId": {
+      "title": "S3 version",
+      "description": "The S3 version ID of the file's latest version.",
+      "type": ["string", "null"]
+    },
+    "fileHandleId": {
+      "title": "File handle",
+      "description": "The file's Synapse file handle ID.",
+      "type": ["string", "null"]
+    },
+    "entityId": {
+      "title": "Entity",
+      "description": "The file's Synapse entity and version, `syn<id>.<version>`.",
+      "type": ["string", "null"]
+    },
+    "message": {
+      "title": "Message",
+      "description": "Why the file has its status: every finding, or every issue on a rejected sidecar's row.",
+      "type": ["string", "null"]
+    }
+  },
+  "required": [
+    "batchId",
+    "relativePath",
+    "status",
+    "expectedSize",
+    "observedSize",
+    "expectedMd5",
+    "checksumVerification",
+    "missingMetadata",
+    "s3VersionId",
+    "fileHandleId",
+    "entityId",
+    "message"
+  ],
+  "additionalProperties": {
+    "title": "Annotation",
+    "description": "One column per annotation key a row has (FileAnnotations); in the receipt, the row's `annotations`."
+  }
+}

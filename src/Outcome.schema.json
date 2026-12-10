@@ -1,0 +1,22 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Outcome",
+  "description": "A run's outcome, Finalize's `outcome`.",
+  "oneOf": [
+    {
+      "const": "SUCCEEDED",
+      "title": "Succeeded",
+      "description": "Every row qualified or is `REGISTERED`."
+    },
+    {
+      "const": "SUCCEEDED_WITH_FINDINGS",
+      "title": "Succeeded with findings",
+      "description": "The batch was rejected, or a row has another status. The execution succeeds."
+    },
+    {
+      "const": "FAILED",
+      "title": "Failed",
+      "description": "A step failed, a file is `ERROR` in a batch that was not rejected, or the report could not be published. The execution fails, which emails `ALARM_EMAIL`."
+    }
+  ]
+}
