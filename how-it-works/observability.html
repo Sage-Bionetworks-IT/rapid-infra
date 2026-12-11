@@ -1466,7 +1466,7 @@
 <tr>
 <td>The report</td>
 <td>Synapse, <a href="../reference/glossary.html#intake-reports-folder"><code>intake-reports</code></a></td>
-<td>each file's status and findings, for anyone with <a href="../reference/schemas.html#acl.view"><code>view</code></a> on the project</td>
+<td>each file's status and findings, for anyone with <a href="../reference/schemas.html#acl.download"><code>download</code></a> on it, from the project's <a href="../reference/schemas.html#project.project_acl"><code>project_acl</code></a> or its <a href="../reference/schemas.html#project.report_acl"><code>report_acl</code></a></td>
 </tr>
 <tr>
 <td>The run's files</td>
@@ -1495,7 +1495,7 @@
 </tr>
 </tbody>
 </table>
-<p><a href="../reference/glossary.html#outcome"><code>outcome.json</code></a> holds more than the report, such as a failed file's error type and message (at most 500 characters), how the uploader was decided and what the run published. A file of a failed <a href="../reference/glossary.html#map-batch">Map batch</a> has no error of its own there. The report leaves a failed file's error message out, since anyone who can view the project can read the report.</p>
+<p><a href="../reference/glossary.html#outcome"><code>outcome.json</code></a> holds more than the report, such as a failed file's error type and message (at most 500 characters), how the uploader was decided and what the run published. A file of a failed <a href="../reference/glossary.html#map-batch">Map batch</a> has no error of its own there. The report leaves a failed file's error message out, since every principal with <a href="../reference/schemas.html#acl.download"><code>download</code></a> on the report can read it.</p>
 <h2 id="the-dashboard">The dashboard<a class="headerlink" href="#the-dashboard" title="Permanent link">&para;</a></h2>
 <p>The <a href="../reference/glossary.html#pipeline-stack">pipeline stack</a>'s CloudWatch dashboard, named for the stack, shows these records in three parts (<a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/dashboard.py"><code>add_dashboard</code></a>):</p>
 <ul>
@@ -1592,6 +1592,7 @@
 <p>Turning telemetry on also turns on X-Ray <a href="https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch-Transaction-Search.html">Transaction Search</a>, a setting of the whole AWS account and region rather than of the stack (<a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/sync_pipeline_stack.py"><code>TransactionSearch</code></a>). Turning telemetry off, or deleting the <a href="../reference/glossary.html#pipeline-stack">pipeline stack</a>, turns it off for the whole account and region, so each environment's pipeline stack owns its account's setting.</p>
 </div>
 <p>While Transaction Search is on, X-Ray puts every span sent in that account and region in <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/sync_pipeline_stack.py"><code>aws/spans</code></a>, the pipeline's or not, and indexes 1% of them as trace summaries.</p>
+<p>An account and region hold one Transaction Search setting. A second pipeline stack there deploys with the CDK context <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/sync_pipeline_stack.py"><code>transaction_search_owned_elsewhere</code></a> set, as in <code>cdk deploy --context transaction_search_owned_elsewhere=true</code>, and leaves the setting to the stack that owns it.</p>
 
 
 
