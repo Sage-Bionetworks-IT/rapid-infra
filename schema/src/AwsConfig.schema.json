@@ -16,7 +16,7 @@
       "description": "The AWS account ID the environment deploys to: a deploy with credentials for any other account fails. Unset, the deploy's credentials choose the account.",
       "type": "string",
       "pattern": "^[0-9]{12}$",
-      "examples": ["631692904429"]
+      "examples": ["123456789012"]
     },
     "TAGS": {
       "title": "Tags",
@@ -71,11 +71,11 @@
     },
     "ALARM_EMAIL": {
       "title": "Alarm email",
-      "description": "The address every alarm emails (README \"Alarms\"). SNS first sends the address a subscription confirmation, and emails no alarm until it is confirmed. Empty: no email.",
+      "description": "The address every alarm emails. SNS first sends the address a subscription confirmation, and emails no alarm until it is confirmed. Empty: no email.",
       "type": "string",
       "pattern": "^([^@\\s]+@[^@\\s]+)?$",
       "default": "",
-      "examples": ["aws-rapid-dev@sagebase.org"]
+      "examples": ["rapid-alarms@example.org"]
     },
     "LAMBDA_ERROR_ALARMS": {
       "title": "Lambda error alarms",

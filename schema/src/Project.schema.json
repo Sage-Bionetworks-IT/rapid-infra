@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Project",
-  "description": "A provider's Synapse project, whose only upload destination is its bucket. `tools/setup_synapse_projects.py` sets it up after every deploy, logged in as the bucket's service account; a project made by hand would store uploads in Synapse's default storage until then.",
+  "description": "A provider's Synapse project, whose only upload destination is its bucket. `tools/setup_synapse_projects.py` sets the project up after every deploy, logged in as the bucket's service account. A project made by hand stores uploads in Synapse's default storage until the setup runs.",
   "type": "object",
   "properties": {
     "name": {
@@ -13,14 +13,14 @@
     },
     "bucket": {
       "title": "Bucket",
-      "description": "The project's bucket, as the `BucketName` output of its stack: `$ref.BucketName.<bucket_name>`, with a `BUCKETS` `bucket_name` of the environment's AWS config. The setup script resolves it from the deploy's CDK outputs. A bucket has one project.",
+      "description": "The project's bucket, `$ref.BucketName.<bucket_name>`: the `BucketName` output of the stack of the environment's `BUCKETS` entry with that `bucket_name`. The setup script resolves the reference from the deploy's CDK outputs. A bucket has one project.",
       "type": "string",
       "pattern": "^\\$ref\\.BucketName\\.[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$",
       "examples": ["$ref.BucketName.rapid-dev-provider-example"]
     },
     "sts_folder": {
       "title": "STS folder",
-      "description": "The name of the empty folder at the project's root with an STS storage location on the whole bucket, from which the principals that `sts_acl` gives `edit_delete` get read-write STS (temporary AWS) credentials to upload. Files are indexed at the project root, mirroring S3.",
+      "description": "The name of the folder that issues upload credentials. The folder is empty, at the project's root, with an STS storage location on the whole bucket. The principals that `sts_acl` gives `edit_delete` get read-write STS (temporary AWS) credentials from the folder. Files are indexed at the project's root, mirroring S3.",
       "type": "string",
       "pattern": "^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$",
       "default": "sts"
@@ -33,7 +33,7 @@
     "sts_acl": {
       "$ref": "#/definitions/Acl",
       "title": "STS folder sharing settings",
-      "description": "The sts folder's own sharing settings, not the project's, which the setup script makes Synapse match exactly before it sets the folder's STS location. Only the principals in `sts_acl` get upload (read-write STS) credentials, which Synapse issues only with `edit_delete`. None: only the service account can upload."
+      "description": "The `sts` folder's own sharing settings, which the setup script makes Synapse match exactly before it sets the folder's STS location. Only the principals in `sts_acl` get upload (read-write STS) credentials, which Synapse issues only with `edit_delete`. None: only the service account can upload."
     },
     "report_acl": {
       "$ref": "#/definitions/Acl",

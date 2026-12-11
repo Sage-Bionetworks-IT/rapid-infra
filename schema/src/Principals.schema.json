@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Principals",
-  "description": "Synapse principals, by kind. Team IDs and user IDs share one ID space, so the kind is stated here: `tools/setup_synapse_projects.py` checks each ID against Synapse before it changes anything, and synth rejects an ID that a project lists as a team in one place and as a user in another. Either list may be left out.",
+  "description": "Synapse principals, by kind: teams and users. Team IDs and user IDs share one ID space, so each ID's kind is stated. `tools/setup_synapse_projects.py` checks each ID against Synapse before it changes anything. Synth rejects an ID that a project lists as a team in one place and as a user in another. Either list may be left out.",
   "type": "object",
   "properties": {
     "team_ids": {

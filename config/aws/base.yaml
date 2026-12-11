@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=../../schema/rapid-config.schema.json#/definitions/AwsConfig
 # AWS resources (the CDK app). This file is loaded for every environment, then deep-merged with
 # config/aws/{env}.yaml: the env file wins, nested mappings merge key by key (an env file only
 # lists the keys it changes), and lists are replaced. Synapse resources are in

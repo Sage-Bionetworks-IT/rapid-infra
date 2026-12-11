@@ -10,7 +10,7 @@
   "properties": {
     "error": {
       "title": "Error",
-      "description": "A failed file's error (an `ERROR` row whose message is `indexing failed (<type>)`): its exception's type and message, at most 500 characters, as Sync's `file_sync` line logs it. The report, which every principal with `download` on it can read, leaves it out. Null for any other row, and for each file of a failed Map batch (`cause` has the first failed batch's error).",
+      "description": "A failed file's exception, its type and message, at most 500 characters, as Sync's `file_sync` line logs it. The file's row is `ERROR`, with the message `indexing failed (<type>)`. The report, which every principal with `download` on it can read, leaves the error out. Null for any other row, and for each file of a failed Map batch, whose error is the run's `cause`.",
       "type": ["string", "null"]
     }
   },

@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=../../schema/rapid-config.schema.json#/definitions/AwsEnvConfig
 # A personal test environment in the DPE prod account (profile dpe-prod-admin), not RAPID's prod.
 # Deployed from a laptop, never by CI:
 #   cdk deploy --context env=sandbox --all --profile dpe-prod-admin --outputs-file cdk-outputs.json

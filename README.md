@@ -229,7 +229,10 @@ object the pipeline writes, in a table per object. Its source is `schema/src/`, 
 (draft-07) per object, which synth validates the configs against (`src/config_schema.py`). From
 them, `tools/make_schema_docs.py` writes `docs/reference/schemas.md`,
 `schema/rapid-config.schema.json` (one draft-07 document) and `schema/openapi.json` (OpenAPI 3.1
-components). A unit test fails when they are stale, so after editing a schema:
+components). Each config file's first line points a YAML editor, such as VS Code with the Red Hat
+YAML extension, at its root in `schema/rapid-config.schema.json`. An env file under `config/aws/`
+uses `AwsEnvConfig`: AwsConfig with no mapping's key required, since synth merges the file over
+`base.yaml`. A unit test fails when the generated files are stale, so after editing a schema:
 
 ```console
 python tools/make_schema_docs.py

@@ -1,23 +1,23 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Run notifications",
-  "description": "Who is messaged after each run (`POST /message`), by outcome: one Synapse message per run, which Synapse delivers by email, with a notice, the report's link and the run ID, never a path or a finding. Each principal gets it once, and each member of a team gets it. A message goes to at most 50 recipients, counted before a team is expanded, so the lists hold at most 50 distinct IDs together. The setup script checks the service account may message each team. No message is sent when the lists are empty.",
+  "description": "Who is messaged after each run, by outcome. A run sends one Synapse message (`POST /message`), which Synapse delivers by email, with a notice, the report's link and the run ID, never a path or a finding. Each principal gets the message once, and so does each member of a team. A message goes to at most 50 recipients, counted before a team is expanded, so the lists hold at most 50 distinct IDs together. The setup script checks the service account may message each team. No message is sent when the lists are empty.",
   "type": "object",
   "properties": {
     "contributors": {
       "$ref": "#/definitions/Principals",
       "title": "Contributors",
-      "description": "Messaged about a batch with findings (`SUCCEEDED_WITH_FINDINGS`, a rejected batch too): fixing the batch and uploading a new sidecar runs intake again."
+      "description": "Messaged about a batch with findings (`SUCCEEDED_WITH_FINDINGS`), a rejected batch included."
     },
     "failure": {
       "$ref": "#/definitions/Principals",
       "title": "Failure",
-      "description": "Messaged about a batch with findings, and a failed run (`FAILED`): uploading the same sidecar again once the cause is fixed starts a run that registers what the failed run did not."
+      "description": "Messaged about a failed run (`FAILED`), and a batch with findings."
     },
     "success": {
       "$ref": "#/definitions/Principals",
       "title": "Success",
-      "description": "Messaged about a batch with findings, and a run that registered every file (`SUCCEEDED`)."
+      "description": "Messaged about a run that registered every file (`SUCCEEDED`), and a batch with findings."
     }
   },
   "additionalProperties": false,

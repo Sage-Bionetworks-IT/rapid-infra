@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Run context",
-  "description": "Prepare's output, the only thing the run's later states read; also the `runContext` of the run's receipt, `runs/<runId>/receipt.json` in the results bucket. The project, account and IDs come from config, never from the sidecar.",
+  "description": "Prepare's output, the only input the run's later states read. The run context is also the `runContext` of the run's receipt, `runs/<runId>/receipt.json` in the results bucket. The project, account and IDs come from config, never from the sidecar.",
   "type": "object",
   "properties": {
     "runId": {
@@ -102,7 +102,7 @@
     },
     "annotationKeys": {
       "title": "Annotation keys",
-      "description": "The file annotations (FileAnnotations) the run owns, sorted: every one that `receipt.file_metadata` can set from a file's sidecar entry and class. Sync compares and replaces only these, those under `ext.` and the run's own attribution annotations.",
+      "description": "The file annotations (FileAnnotations) the run owns, sorted: every one that `receipt.file_metadata` can set from a file's sidecar entry and class. Sync compares and replaces only these keys, the keys under `ext.` and the run's own attribution annotations.",
       "type": "array",
       "items": {
         "title": "Annotation key",
