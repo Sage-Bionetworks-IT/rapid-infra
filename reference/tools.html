@@ -2627,7 +2627,7 @@
 </tr>
 </tbody>
 </table>
-<h2 id="contribute-py"><code>tools/contribute.py</code><a class="headerlink" href="#contribute-py" title="Permanent link">&para;</a></h2>
+<h2 id="contribute-py"><a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/contribute.py"><code>tools/contribute.py</code></a><a class="headerlink" href="#contribute-py" title="Permanent link">&para;</a></h2>
 <p>Uploads a local batch folder to its sidecar's <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>url</code></a> with Synapse STS credentials, the sidecar last (<a class="autorefs autorefs-internal" title="contribute" href="api/tools.html#contribute.contribute"><code>contribute</code></a>).</p>
 <div class="highlight"><pre><span></span><code><span class="go">python tools/contribute.py --sts-folder &lt;sts folder ID&gt; &lt;local folder&gt;</span>
 </code></pre></div>
@@ -2658,7 +2658,7 @@
 <li><strong>Uploads:</strong> every file but the sidecar, its <a href="#rddc-sidecar-confirm"><code>.bak</code></a> and hidden files, each only where no object is. A file larger than 64 MiB goes up in parts.</li>
 <li><strong>Skips:</strong> a file already in the bucket. The script prints a line for each file it uploads or skips.</li>
 </ul>
-<h2 id="setup-synapse-projects-py"><code>tools/setup_synapse_projects.py</code><a class="headerlink" href="#setup-synapse-projects-py" title="Permanent link">&para;</a></h2>
+<h2 id="setup-synapse-projects-py"><a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/setup_synapse_projects.py"><code>tools/setup_synapse_projects.py</code></a><a class="headerlink" href="#setup-synapse-projects-py" title="Permanent link">&para;</a></h2>
 <p>Sets up the Synapse projects of a <a href="schemas.html#synapsetemplate">Synapse template</a> on the deployed buckets (<a class="autorefs autorefs-internal" title="setup_synapse_projects" href="api/tools.html#setup_synapse_projects"><code>setup_synapse_projects</code></a>). The <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/.github/workflows/aws-deploy.yaml"><code>synapse-setup</code></a> CI job runs it after every deploy.</p>
 <div class="highlight"><pre><span></span><code><span class="go">SYNAPSE_AUTH_TOKEN_&lt;id&gt;=&lt;token&gt; python tools/setup_synapse_projects.py \</span>
 <span class="go">  --template config/synapse/&lt;env&gt;.yaml --cdk-outputs cdk-outputs.json [--project &lt;name&gt;]</span>
@@ -2694,7 +2694,7 @@
 </tbody>
 </table>
 <p>For each project, the script checks every principal and schema in Synapse first. Then it finds or creates the project, its upload destination, the <a href="glossary.html#sts-folder"><code>sts</code></a> folder, the <a href="glossary.html#intake-reports-folder"><code>intake-reports</code></a> folder, its <a href="glossary.html#sharing-settings">sharing settings</a> and its <a href="glossary.html#upload-task"><code>upload</code></a> task. A project that fails does not stop the others.</p>
-<h2 id="make-fixtures-py"><code>tools/make_fixtures.py</code><a class="headerlink" href="#make-fixtures-py" title="Permanent link">&para;</a></h2>
+<h2 id="make-fixtures-py"><a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/make_fixtures.py"><code>tools/make_fixtures.py</code></a><a class="headerlink" href="#make-fixtures-py" title="Permanent link">&para;</a></h2>
 <p>Writes synthetic batches for testing the pipeline end to end: valid ones, changed ones, and one for each rejection and each file finding (<a class="autorefs autorefs-internal" title="make_fixtures" href="api/tools.html#make_fixtures"><code>make_fixtures</code></a>).</p>
 <div class="highlight"><pre><span></span><code><span class="go">python tools/make_fixtures.py --bucket &lt;bucket&gt; --source-id &lt;source_id&gt; \</span>
 <span class="go">  --contributor-id &lt;contributor_id&gt; --out ./fixtures [--batch-id fx-01] [--files 10000]</span>
@@ -2726,12 +2726,12 @@
 </tbody>
 </table>
 <p>Each directory under <a href="#make-fixtures-py-out"><code>--out</code></a> is one batch. <code>EXPECTED.md</code>, which the script also prints, gives the order to upload the batches in, how, and what each report should show. The content is fixed, so a new <a href="#make-fixtures-py-batch-id"><code>--batch-id</code></a> is the way to upload the batches again as new ones.</p>
-<h2 id="contribute-mock-data-py"><code>tools/contribute_mock_data.py</code><a class="headerlink" href="#contribute-mock-data-py" title="Permanent link">&para;</a></h2>
+<h2 id="contribute-mock-data-py"><a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/contribute_mock_data.py"><code>tools/contribute_mock_data.py</code></a><a class="headerlink" href="#contribute-mock-data-py" title="Permanent link">&para;</a></h2>
 <p>Contributes the mock FHIR dataset to the dev provider project with <a href="#contribute-py"><code>contribute.py</code></a>, under <code>&lt;sourceId&gt;/&lt;timestamp&gt;/</code>, so that runs never clash (<a class="autorefs autorefs-internal" title="contribute_mock_data" href="api/tools.html#contribute_mock_data"><code>contribute_mock_data</code></a>).</p>
 <div class="highlight"><pre><span></span><code><span class="go">python tools/contribute_mock_data.py</span>
 </code></pre></div>
 <p>Logs in with <a href="https://python-docs.synapse.org/en/stable/tutorials/authentication/#use-synapseconfig"><code>~/.synapseConfig</code></a> if it exists, else with <a href="https://python-docs.synapse.org/en/stable/tutorials/authentication/#use-environment-variable"><code>SYNAPSE_AUTH_TOKEN</code></a>.</p>
-<h2 id="make-schema-docs-py"><code>tools/make_schema_docs.py</code><a class="headerlink" href="#make-schema-docs-py" title="Permanent link">&para;</a></h2>
+<h2 id="make-schema-docs-py"><a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/make_schema_docs.py"><code>tools/make_schema_docs.py</code></a><a class="headerlink" href="#make-schema-docs-py" title="Permanent link">&para;</a></h2>
 <p>Writes the generated files from <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/schema/src"><code>schema/src/</code></a> (<a class="autorefs autorefs-internal" title="make_schema_docs" href="api/tools.html#make_schema_docs"><code>make_schema_docs</code></a>). Takes no arguments. A unit test fails while any output is stale.</p>
 <div class="highlight"><pre><span></span><code><span class="go">python tools/make_schema_docs.py</span>
 </code></pre></div>
@@ -2761,11 +2761,11 @@
 </tr>
 </tbody>
 </table>
-<h2 id="copy-synapse-theme-py"><code>tools/copy_synapse_theme.py</code><a class="headerlink" href="#copy-synapse-theme-py" title="Permanent link">&para;</a></h2>
+<h2 id="copy-synapse-theme-py"><a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/copy_synapse_theme.py"><code>tools/copy_synapse_theme.py</code></a><a class="headerlink" href="#copy-synapse-theme-py" title="Permanent link">&para;</a></h2>
 <p>Copies Synapse's palette, fonts, spacing and icons from a synapse-web-monorepo checkout into <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/web"><code>src/web/</code></a>, for the <a href="lambdas.html#explorerfunction">run explorer</a> (<a class="autorefs autorefs-internal" title="copy_synapse_theme" href="api/tools.html#copy_synapse_theme"><code>copy_synapse_theme</code></a>). It records the source commit and license in <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/web/NOTICE"><code>src/web/NOTICE</code></a>.</p>
 <div class="highlight"><pre><span></span><code><span class="go">python tools/copy_synapse_theme.py &lt;synapse-web-monorepo checkout&gt;</span>
 </code></pre></div>
-<h2 id="rddc-sidecar-build"><code>python -m src.rddc_sidecar</code><a class="headerlink" href="#rddc-sidecar-build" title="Permanent link">&para;</a></h2>
+<h2 id="rddc-sidecar-build"><a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/rddc_sidecar.py"><code>python -m src.rddc_sidecar</code></a><a class="headerlink" href="#rddc-sidecar-build" title="Permanent link">&para;</a></h2>
 <p>Downloads the pinned rddc-sidecar commit and builds its validator with Docker (<a class="autorefs autorefs-internal" title="src.rddc_sidecar" href="api/shared.html#src.rddc_sidecar"><code>src.rddc_sidecar</code></a>). It then prints the directory holding the binary, the sidecar schema and the class table.</p>
 <div class="highlight"><pre><span></span><code><span class="go">python -m src.rddc_sidecar [--target aarch64-unknown-linux-musl]</span>
 </code></pre></div>
@@ -2792,7 +2792,7 @@
 </tr>
 </tbody>
 </table>
-<h2 id="setup-sh"><code>tools/setup.sh</code><a class="headerlink" href="#setup-sh" title="Permanent link">&para;</a></h2>
+<h2 id="setup-sh"><a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/setup.sh"><code>tools/setup.sh</code></a><a class="headerlink" href="#setup-sh" title="Permanent link">&para;</a></h2>
 <p>Sets up a development machine. The dev container runs it when it is created (<a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/.devcontainer/devcontainer.json"><code>devcontainer.json</code></a>).</p>
 <div class="highlight"><pre><span></span><code><span class="go">./tools/setup.sh</span>
 </code></pre></div>
