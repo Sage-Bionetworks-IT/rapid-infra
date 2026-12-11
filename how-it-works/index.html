@@ -1333,7 +1333,7 @@
         R[("Results bucket")]
     end
     subgraph synapse["Synapse"]
-        P["Provider's project:&lt;br&gt;files, reports, tasks"]
+        P["Provider's project:&lt;br&gt;files and reports"]
     end
     C -- "files, then the sidecar" --&gt; B
     B -- "Object Created" --&gt; E
@@ -1352,7 +1352,7 @@
 <p>The CDK app deploys only AWS resources. Each provider's Synapse project is declared in <a href="../reference/schemas.html#synapsetemplate"><code>config/synapse/{env}.yaml</code></a> and set up after every deploy by <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/setup_synapse_projects.py"><code>tools/setup_synapse_projects.py</code></a>, which reads the deploy's outputs.</p>
 <p>The order matters. Synapse checks that a bucket's <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/synapse_bucket_stack.py"><code>owner.txt</code></a> lists the account creating a <a href="../reference/glossary.html#storage-location">storage location</a> on it. The deploy writes that file at the bucket's root, with the bucket's <a href="../reference/schemas.html#bucket.synapse_owners"><code>synapse_owners</code></a> and its <a href="../reference/glossary.html#service-account">service account</a>. A project that existed before its upload destination was set would store uploads in Synapse's default storage, so projects are never created by hand.</p>
 <h2 id="where-the-state-lives">Where the state lives<a class="headerlink" href="#where-the-state-lives" title="Permanent link">&para;</a></h2>
-<p>Synapse holds the lasting record: the registered files, each batch's report, the curation tasks and the provenance. Each run reads the files' current state from Synapse, never from an earlier run's records, so a run's working files can expire.</p>
+<p>Synapse holds the lasting record: the registered files, each batch's report and the provenance. Each run reads the files' current state from Synapse, never from an earlier run's records, so a run's working files can expire.</p>
 <p>The pipeline's <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/sync_pipeline_stack.py">results bucket</a> holds each run's working files under <a href="run.html"><code>runs/&lt;runId&gt;/</code></a>, which expire after <a href="../reference/schemas.html#sync.runs_retention_days"><code>SYNC.runs_retention_days</code></a> (365 by default). The results bucket also holds the batch locks under <a href="run.html#one-run-per-batch"><code>locks/</code></a> and the uploader records under <a href="run.html#waitforsubmitter"><code>submitters/</code></a>.</p>
 <h2 id="limits">Limits<a class="headerlink" href="#limits" title="Permanent link">&para;</a></h2>
 <p>A batch that outgrows a resource fails or times out. Each resource below is a config value (<a href="../develop/change-config.html">Changing the configuration</a>), and a run of the same sidecar registers only what an earlier run did not (<a href="run.html#sending-a-batch-again">Sending a batch again</a>).</p>
@@ -1416,7 +1416,7 @@
 <ul>
 <li><a href="run.html">A run, step by step</a>: one run through its stages, what every run guarantees, and what sending a batch again changes.</li>
 <li><a href="access.html">Storage and access</a>: who can upload, who can read, and what the bucket refuses.</li>
-<li><a href="synapse.html">What Synapse gets</a>: the files, annotations, report, tasks, message and provenance that a run writes.</li>
+<li><a href="synapse.html">What Synapse gets</a>: the files, annotations, report, message and provenance that a run writes.</li>
 <li><a href="observability.html">Observability</a>: the logs, metrics, traces and alarms, and what they keep out.</li>
 </ul>
 

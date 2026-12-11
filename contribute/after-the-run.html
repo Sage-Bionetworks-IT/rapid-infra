@@ -1639,12 +1639,6 @@ Run ID: &lt;run ID&gt;
 <td>Upload the same sidecar again with <a href="../reference/glossary.html#upload-credentials">upload credentials</a> from the <a href="../reference/glossary.html#sts-folder"><code>sts</code></a> folder, through <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/contribute.py"><code>contribute.py</code></a> or <a href="upload-with-other-tools.html">another tool</a>. The next run gives each file that has no <a href="../reference/schemas.html#fileannotations.submittedby"><code>submittedBy</code></a> its uploader.</td>
 </tr>
 <tr>
-<td><a id="fix-metadata"></a><a href="../reference/schemas.html#filestatus.metadata_missing"><code>METADATA_MISSING</code></a>, on a file's row</td>
-<td>The errors, at most 50</td>
-<td>The file's annotations do not follow the project's <a href="../reference/schemas.html#project.metadata_schema">metadata schema</a>, so the run does not write the file to Synapse. <a href="../reference/schemas.html#reportrow.missingmetadata"><code>missingMetadata</code></a> names the failing keys.</td>
-<td>Fix the sidecar fields that <a href="../reference/schemas.html#reportrow.missingmetadata"><code>missingMetadata</code></a> names, in a <a href="#send-a-corrected-batch">corrected batch</a>.</td>
-</tr>
-<tr>
 <td><a id="fix-missing"></a><a href="../reference/schemas.html#filestatus.missing"><code>MISSING</code></a></td>
 <td><code>not in S3</code></td>
 <td>The sidecar lists the file, and the bucket's folder did not hold it when the sidecar arrived, such as a file still uploading.</td>
@@ -1769,7 +1763,7 @@ Run ID: &lt;run ID&gt;
 <td>Upload the same sidecar again once every <a href="index.html#preconditions">precondition</a> holds.</td>
 </tr>
 <tr>
-<td><strong>Publishing failed.</strong> Storing the report, creating the <a href="../reference/glossary.html#files-task">files task</a> or sending the message failed, so the run is <a href="../reference/schemas.html#outcome.failed"><code>FAILED</code></a>.</td>
+<td><strong>Publishing failed.</strong> Storing the report or sending the message failed, so the run is <a href="../reference/schemas.html#outcome.failed"><code>FAILED</code></a>.</td>
 <td>May have the run's rows.</td>
 <td>See <a href="#a-failed-run">A failed run</a>.</td>
 </tr>
@@ -1780,7 +1774,7 @@ Run ID: &lt;run ID&gt;
 <ul>
 <li><strong>Wait for the earlier run to end.</strong> A run of the batch has ended once its message arrives, or at the latest <a href="../reference/schemas.html#sync.run_timeout_hours"><code>SYNC.run_timeout_hours</code></a> (24 by default) after its sidecar arrived. A sidecar uploaded while a run of the batch is going gets a <a href="../reference/glossary.html#batchbusy"><code>BatchBusy</code></a> run that does nothing (<a href="../how-it-works/run.html#two-uploads-at-once">Two uploads at once</a>).</li>
 <li><strong>Only the same bytes.</strong> A run rejects a sidecar whose bytes differ from the first one received in its folder, and <a href="../reference/glossary.html#upload-credentials">upload credentials</a> never replace or delete a data file (<a href="../how-it-works/run.html#a-received-batch-does-not-change">A received batch does not change</a>). A batch whose files or sidecar must change goes up as a <a href="#send-a-corrected-batch">corrected batch</a>.</li>
-<li><strong>Each run sends its own message.</strong> The batch's <a href="../reference/glossary.html#files-task">files task</a> is created only once, by the first run that registers a file.</li>
+<li><strong>Each run sends its own message</strong> about its outcome (<a href="../how-it-works/synapse.html#the-message">The message</a>).</li>
 <li><strong>Some things stay as the first run left them</strong>, such as each file's first <a href="../reference/schemas.html#fileannotations.submittedby"><code>submittedBy</code></a> (<a href="../how-it-works/run.html#what-a-second-run-leaves-alone">What a second run leaves alone</a>).</li>
 </ul>
 <h2 id="send-a-corrected-batch">Send a corrected batch<a class="headerlink" href="#send-a-corrected-batch" title="Permanent link">&para;</a></h2>
@@ -1791,7 +1785,7 @@ Run ID: &lt;run ID&gt;
 <li>Draft, confirm and validate the corrected sidecar with the new <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>batchId</code></a> (<a href="send-a-batch.html#draft-the-sidecar">Draft the sidecar</a>).</li>
 <li>Upload the folder with <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/contribute.py"><code>contribute.py</code></a> (<a href="send-a-batch.html#upload-the-batch">Upload the batch</a>).</li>
 </ol>
-<p><strong>Result:</strong> the new batch gets its own report, its own <a href="../reference/glossary.html#files-task">files task</a> and its own Synapse files. The earlier batch and its Synapse files stay as they are.</p>
+<p><strong>Result:</strong> the new batch gets its own report and its own Synapse files. The earlier batch and its Synapse files stay as they are.</p>
 <div class="admonition note">
 <p class="admonition-title">A corrected sidecar in the old folder is rejected</p>
 <p>Under the same name, it differs from the sidecar first received there, so its row says <code>the sidecar differs from the one first received in this folder</code>, and the old batch's report stays as it is. Under another name, the old sidecar is <a href="checks.html#the-sidecar-and-its-folder">another sidecar in its folder</a>.</p>

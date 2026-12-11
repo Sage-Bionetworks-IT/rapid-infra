@@ -1238,28 +1238,6 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#assignees" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Assignees
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#principal" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Principal
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
   <a href="#notify" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1565,28 +1543,6 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#assignees" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Assignees
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#principal" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Principal
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
   <a href="#notify" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1813,13 +1769,6 @@
 <span class="w">    </span><span class="nt">report_acl</span><span class="p">:</span><span class="w">                      </span><span class="c1"># optional: more principals with access to the reports only</span>
 <span class="w">      </span><span class="nt">download</span><span class="p">:</span><span class="w">                      </span><span class="c1"># the level that opens and downloads a report</span>
 <span class="w">        </span><span class="nt">team_ids</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">1000002</span><span class="p p-Indicator">]</span><span class="w">          </span><span class="c1"># Synapse team IDs</span>
-<span class="w">    </span><span class="nt">assignees</span><span class="p">:</span><span class="w">                       </span><span class="c1"># optional: the one team or user each task is assigned to</span>
-<span class="w">      </span><span class="nt">upload</span><span class="p">:</span><span class="w">                        </span><span class="c1"># the principal assigned the project's upload task</span>
-<span class="w">        </span><span class="nt">team_id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1000003</span><span class="w">             </span><span class="c1"># a Synapse team ID, or user_id: a user ID</span>
-<span class="w">      </span><span class="nt">files</span><span class="p">:</span><span class="w">                         </span><span class="c1"># the principal assigned each batch's files task</span>
-<span class="w">        </span><span class="nt">team_id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1000004</span><span class="w">             </span><span class="c1"># a Synapse team ID, or user_id: a user ID</span>
-<span class="w">    </span><span class="nt">metadata_schema</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">org.example-intake.files-0.1.0</span><span class="w">  </span><span class="c1"># optional: the JSON Schema of file annotations</span>
-<span class="w">    </span><span class="nt">report_schema</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">org.example-intake.report-0.1.0</span><span class="w">   </span><span class="c1"># optional: the JSON Schema of report rows</span>
 <span class="w">    </span><span class="nt">notify</span><span class="p">:</span><span class="w">                          </span><span class="c1"># optional: who is messaged after each run, 50 distinct IDs at most</span>
 <span class="w">      </span><span class="nt">contributors</span><span class="p">:</span><span class="w">                  </span><span class="c1"># messaged when a batch has findings</span>
 <span class="w">        </span><span class="nt">user_ids</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">2000001</span><span class="p p-Indicator">]</span><span class="w">          </span><span class="c1"># Synapse user IDs</span>
@@ -2081,7 +2030,7 @@
 <dt><a href="#bucket.service_account_id"><code>service_account_id</code></a></dt>
 <dd>The account's <a href="glossary.html#personal-access-token">personal access token</a> is the GitHub secret <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/setup_synapse_projects.py"><code>SYNAPSE_AUTH_TOKEN_&lt;id&gt;</code></a>, and one account can serve many buckets. The account must be <a href="glossary.html#certified-user">certified</a>, is added to <a href="glossary.html#owner-txt"><code>owner.txt</code></a>, and sets up the bucket's project, since only a <a href="glossary.html#storage-location">storage location</a>'s creator can index files into it.</dd>
 <dt><a href="#bucket.source_id"><code>source_id</code></a></dt>
-<dd>Synth checks the ID matches the pinned RDDC sidecar schema's <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>sourceId</code></a> pattern. The source ID labels every file, and names each batch's report and tasks. A batch's <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>batchId</code></a> is unique within its source.</dd>
+<dd>Synth checks the ID matches the pinned RDDC sidecar schema's <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>sourceId</code></a> pattern. The source ID labels every file, and names each batch's report. A batch's <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>batchId</code></a> is unique within its source.</dd>
 <dt><a href="#bucket.contributor_id"><code>contributor_id</code></a></dt>
 <dd>Synth checks the ID matches the pinned RDDC sidecar schema's <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>contributorId</code></a> pattern. The contributor ID labels every file.</dd>
 <dt><a href="#bucket.synapse_owners"><code>synapse_owners</code></a></dt>
@@ -2198,25 +2147,7 @@
 <td><a id="project.report_acl"></a><code>report_acl</code></td>
 <td><a href="#acl">Acl</a></td>
 <td></td>
-<td><strong>Report folder sharing settings.</strong> Principals who get access to the <a href="glossary.html#intake-reports-folder"><code>intake-reports</code></a> folder (its reports and file views) and not to the files a run registers.</td>
-</tr>
-<tr>
-<td><a id="project.assignees"></a><code>assignees</code></td>
-<td><a href="#assignees">Assignees</a></td>
-<td></td>
-<td><strong>Curation task assignees.</strong> The principal each of the project's <a href="glossary.html#curation-task">curation tasks</a> is assigned to. None: the tasks are unassigned.</td>
-</tr>
-<tr>
-<td><a id="project.metadata_schema"></a><code>metadata_schema</code></td>
-<td>string</td>
-<td></td>
-<td><strong>Metadata schema.</strong> A registered Synapse JSON Schema <a href="https://rest-docs.synapse.org/rest/org/sagebionetworks/repo/model/schema/JsonSchema.html"><code>$id</code></a> with its version, <code>&lt;organization&gt;-&lt;schema&gt;-&lt;x.y.z&gt;</code>, that each file's annotations must follow. Example: <code>"org.example-intake.files-0.1.0"</code>.</td>
-</tr>
-<tr>
-<td><a id="project.report_schema"></a><code>report_schema</code></td>
-<td>string</td>
-<td></td>
-<td><strong>Report schema.</strong> A registered Synapse JSON Schema <a href="https://rest-docs.synapse.org/rest/org/sagebionetworks/repo/model/schema/JsonSchema.html"><code>$id</code></a> with its version, which <a href="../how-it-works/run.html#finalize">Finalize</a> binds to each batch's <a href="glossary.html#recordset">RecordSet</a>. Example: <code>"org.example-intake.report-0.1.0"</code>.</td>
+<td><strong>Report folder sharing settings.</strong> Principals who get access to the <a href="glossary.html#intake-reports-folder"><code>intake-reports</code></a> folder (its reports) and not to the files a run registers.</td>
 </tr>
 <tr>
 <td><a id="project.notify"></a><code>notify</code></td>
@@ -2237,10 +2168,6 @@
 <dd>Only the principals in <code>sts_acl</code> get upload (read-write STS) credentials, which Synapse issues only with <a href="#acl.edit_delete"><code>edit_delete</code></a>. None: only the service account can upload.</dd>
 <dt><a href="#project.report_acl"><code>report_acl</code></a></dt>
 <dd>The setup script gives the folder its own sharing settings, which hold the project's <a href="#project.project_acl"><code>project_acl</code></a> and <code>report_acl</code> together: a principal in both gets the higher level. Opening and downloading a report takes <a href="#acl.download"><code>download</code></a>. None: the folder has the project's sharing settings.</dd>
-<dt><a href="#project.metadata_schema"><code>metadata_schema</code></a></dt>
-<dd>A file whose annotations do not follow the schema is <a href="#filestatus.metadata_missing"><code>METADATA_MISSING</code></a> and not registered. The <a href="../how-it-works/run.html#syncfiles">sync Lambda</a> checks a file's annotations from its <a href="glossary.html#sidecar">sidecar</a> item (<a href="#fileannotations">FileAnnotations</a>, without the run's attribution annotations) before it writes the file. The schema is bound to no entity, so it may reject properties it does not define. The setup script checks the schema is registered. None: nothing is checked. Matches <code>^[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)*-[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)*-[0-9]+\.[0-9]+\.[0-9]+$</code>.</dd>
-<dt><a href="#project.report_schema"><code>report_schema</code></a></dt>
-<dd>With the schema bound, a grid opened on the RecordSet validates every row, whose columns are the <a href="#reportrow">ReportRow</a> fields, then one per annotation key. The setup script checks the schema is registered. None: nothing is bound. Matches <code>^[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)*-[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)*-[0-9]+\.[0-9]+\.[0-9]+$</code>.</dd>
 </dl>
 </details>
 <h3 id="acl">Acl<a class="headerlink" href="#acl" title="Permanent link">&para;</a></h3>
@@ -2292,68 +2219,6 @@
 <span class="w">  </span><span class="nt">team_ids</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">1000001</span><span class="p p-Indicator">]</span>
 <span class="nt">edit_delete</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">team_ids</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">1000007</span><span class="p p-Indicator">]</span>
-</code></pre></div>
-<h3 id="assignees">Assignees<a class="headerlink" href="#assignees" title="Permanent link">&para;</a></h3>
-<p><strong>Curation task assignees.</strong> The principal each <a href="glossary.html#curation-task">curation task</a> is assigned to, as the task's <a href="https://rest-docs.synapse.org/rest/org/sagebionetworks/repo/model/curation/CurationTask.html"><code>assigneePrincipalId</code></a> (<a href="https://rest-docs.synapse.org/rest/POST/curation/task.html"><code>POST /curation/task</code></a>).</p>
-<ul>
-<li>Synapse assigns a task to one principal, so each key holds exactly one team or user.</li>
-<li>Every member of an assigned team can work the task.</li>
-<li>A task left out is unassigned.</li>
-</ul>
-<table>
-<thead>
-<tr>
-<th>Field</th>
-<th>Type</th>
-<th>Description</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><a id="assignees.upload"></a><code>upload</code></td>
-<td><a href="#principal">Principal</a></td>
-<td><strong>Upload task.</strong> The team or user assigned the project's file-based <a href="glossary.html#upload-task"><code>upload</code></a> task, which the setup script creates on the <a href="glossary.html#sts-folder"><code>sts</code></a> folder and the project's <a href="glossary.html#file-view"><code>files</code></a> file view.</td>
-</tr>
-<tr>
-<td><a id="assignees.files"></a><code>files</code></td>
-<td><a href="#principal">Principal</a></td>
-<td><strong>Files task.</strong> The team or user assigned each batch's file-based <a href="glossary.html#files-task"><code>files:&lt;sourceId&gt;:&lt;batchId&gt;</code></a> task, on the batch's file view.</td>
-</tr>
-</tbody>
-</table>
-<p>Example:</p>
-<div class="highlight"><pre><span></span><code><span class="nt">upload</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">team_id</span><span class="p">:</span><span class="w"> </span><span class="nv">1000003</span><span class="p p-Indicator">}</span>
-<span class="nt">files</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">team_id</span><span class="p">:</span><span class="w"> </span><span class="nv">1000004</span><span class="p p-Indicator">}</span>
-</code></pre></div>
-<h3 id="principal">Principal<a class="headerlink" href="#principal" title="Permanent link">&para;</a></h3>
-<p><strong>Principal.</strong> One Synapse principal, by kind: exactly one of <a href="#principal.team_id"><code>team_id</code></a> and <a href="#principal.user_id"><code>user_id</code></a>.</p>
-<ul>
-<li>Team IDs and user IDs share one ID space, so the ID's kind is stated.</li>
-<li><a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/setup_synapse_projects.py"><code>tools/setup_synapse_projects.py</code></a> checks the ID against Synapse before it changes anything.</li>
-</ul>
-<table>
-<thead>
-<tr>
-<th>Field</th>
-<th>Type</th>
-<th>Description</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><a id="principal.team_id"></a><code>team_id</code></td>
-<td>integer<br>at least 1</td>
-<td><strong>Team ID.</strong> A Synapse team's ID: every member of the team gets what the team is given. The setup script checks it is a team with <a href="https://rest-docs.synapse.org/rest/POST/teamList.html"><code>POST /teamList</code></a>. Example: <code>1000003</code>.</td>
-</tr>
-<tr>
-<td><a id="principal.user_id"></a><code>user_id</code></td>
-<td>integer<br>at least 1</td>
-<td><strong>User ID.</strong> A Synapse user's ID. The setup script checks it is a user with <a href="https://rest-docs.synapse.org/rest/GET/userGroupHeaders/batch.html"><code>GET /userGroupHeaders/batch</code></a>. Example: <code>2000001</code>.</td>
-</tr>
-</tbody>
-</table>
-<p>Example:</p>
-<div class="highlight"><pre><span></span><code><span class="p p-Indicator">{</span><span class="nt">team_id</span><span class="p">:</span><span class="w"> </span><span class="nv">1000003</span><span class="p p-Indicator">}</span>
 </code></pre></div>
 <h3 id="notify">Notify<a class="headerlink" href="#notify" title="Permanent link">&para;</a></h3>
 <p><strong>Run notifications.</strong> Who is messaged after each run, by outcome.</p>
@@ -2558,7 +2423,7 @@
 </tr>
 <tr>
 <td><a id="filestatus.metadata_missing"></a><code>METADATA_MISSING</code></td>
-<td><strong>Metadata missing.</strong> The sidecar's row when no <a href="glossary.html#submittedby"><code>submittedBy</code></a> is known, or a file whose annotations do not follow the project's <a href="#project.metadata_schema"><code>metadata_schema</code></a>.</td>
+<td><strong>Metadata missing.</strong> The sidecar's row when no <a href="glossary.html#submittedby"><code>submittedBy</code></a> is known: <a href="#reportrow.missingmetadata"><code>missingMetadata</code></a> is <code>["submittedBy"]</code>, and the row does not stop the batch's files from being registered.</td>
 </tr>
 <tr>
 <td><a id="filestatus.error"></a><code>ERROR</code></td>
@@ -2573,8 +2438,6 @@
 <details class="note">
 <summary>Details</summary>
 <dl>
-<dt><a href="#filestatus.metadata_missing"><code>METADATA_MISSING</code></a></dt>
-<dd>On the sidecar's row, <a href="#reportrow.missingmetadata"><code>missingMetadata</code></a> is <code>["submittedBy"]</code>, and the row does not stop the batch's files from being registered. On a file's row, <a href="#reportrow.missingmetadata"><code>missingMetadata</code></a> lists the keys that fail, <a href="#reportrow.message"><code>message</code></a> has the errors, and the file is not registered.</dd>
 <dt><a href="#filestatus.error"><code>ERROR</code></a></dt>
 <dd>The sidecar's row of a rejected batch has every issue in <a href="#reportrow.message"><code>message</code></a>, and each file of the batch is not registered. A file that failed has the message <code>indexing failed</code>, and one that got no result because its <a href="glossary.html#map-batch">Map batch</a>, or the whole Map, never ran has <code>not processed</code>.</dd>
 </dl>
@@ -2683,7 +2546,7 @@
 <tr>
 <td><a id="reportrow.missingmetadata"></a><code>missingMetadata</code> (required)</td>
 <td>array of string</td>
-<td><strong>Missing metadata.</strong> The metadata keys the file lacks, or that fail the project's <a href="#project.metadata_schema"><code>metadata_schema</code></a>.</td>
+<td><strong>Missing metadata.</strong> The metadata keys the row lacks: <code>["submittedBy"]</code> on the sidecar's <a href="#filestatus.metadata_missing"><code>METADATA_MISSING</code></a> row, and empty on every other row.</td>
 </tr>
 <tr>
 <td><a id="reportrow.s3versionid"></a><code>s3VersionId</code> (required)</td>
@@ -2780,7 +2643,7 @@
 <tr>
 <td><a id="runcontext.batchid"></a><code>batchId</code> (required)</td>
 <td>string</td>
-<td><strong>Batch.</strong> The name of the batch's report and tasks: the sidecar's <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>batchId</code></a>, or, for a rejected sidecar, a name made from its folder (<code>_root</code> for the bucket's root).</td>
+<td><strong>Batch.</strong> The name of the batch's report: the sidecar's <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>batchId</code></a>, or, for a rejected sidecar, a name made from its folder (<code>_root</code> for the bucket's root).</td>
 </tr>
 <tr>
 <td><a id="runcontext.sidecarid"></a><code>sidecarId</code> (required)</td>
@@ -2806,21 +2669,6 @@
 <td><a id="runcontext.patsecretarn"></a><code>patSecretArn</code> (required)</td>
 <td>string</td>
 <td><strong>PAT secret.</strong> The ARN of the pipeline's secret holding the <a href="glossary.html#service-account">service account</a>'s Synapse <a href="glossary.html#personal-access-token">personal access token</a> (PAT).</td>
-</tr>
-<tr>
-<td><a id="runcontext.filesassigneeid"></a><code>filesAssigneeId</code> (required)</td>
-<td>string or null</td>
-<td><strong>Files assignee.</strong> The principal the batch's files task is assigned to, from the project's <a href="#assignees.files"><code>assignees.files</code></a>, or null for an unassigned task.</td>
-</tr>
-<tr>
-<td><a id="runcontext.metadataschema"></a><code>metadataSchema</code> (required)</td>
-<td>string or null</td>
-<td><strong>Metadata schema.</strong> The project's <a href="#project.metadata_schema"><code>metadata_schema</code></a>, which each file's annotations must follow; null: none.</td>
-</tr>
-<tr>
-<td><a id="runcontext.reportschema"></a><code>reportSchema</code> (required)</td>
-<td>string or null</td>
-<td><strong>Report schema.</strong> The project's <a href="#project.report_schema"><code>report_schema</code></a>, which Finalize binds to the batch's <a href="glossary.html#recordset">RecordSet</a>; null: none.</td>
 </tr>
 <tr>
 <td><a id="runcontext.notify"></a><code>notify</code> (required)</td>
@@ -2914,7 +2762,7 @@
 <tr>
 <td><a id="runoutcome.batchid"></a><code>batchId</code> (required)</td>
 <td>string</td>
-<td><strong>Batch.</strong> The name of the batch's report and tasks: the <a href="#runcontext">run context</a>'s <a href="#runcontext.batchid"><code>batchId</code></a>.</td>
+<td><strong>Batch.</strong> The name of the batch's report: the <a href="#runcontext">run context</a>'s <a href="#runcontext.batchid"><code>batchId</code></a>.</td>
 </tr>
 <tr>
 <td><a id="runoutcome.outcome"></a><code>outcome</code> (required)</td>
@@ -2960,16 +2808,6 @@
 <td><a id="runoutcome.published.recordsetversion"></a><code>published.recordSetVersion</code> (required)</td>
 <td>integer</td>
 <td><strong>Report version.</strong> The RecordSet's version this run stored.</td>
-</tr>
-<tr>
-<td><a id="runoutcome.published.filestaskid"></a><code>published.filesTaskId</code> (required)</td>
-<td>integer or null</td>
-<td><strong>Files task.</strong> The batch's file-based <a href="glossary.html#curation-task">curation task</a>, <a href="glossary.html#files-task"><code>files:&lt;sourceId&gt;:&lt;batchId&gt;</code></a>, on the <a href="glossary.html#file-view">FileView</a>; null until a run registers a file.</td>
-</tr>
-<tr>
-<td><a id="runoutcome.published.fileviewid"></a><code>published.fileViewId</code> (required)</td>
-<td>string or null</td>
-<td><strong>File view.</strong> The batch's FileView, <a href="glossary.html#file-view"><code>files &lt;sourceId&gt; &lt;batchId&gt;</code></a>, of every file under its Synapse folder; null until a run registers a file.</td>
 </tr>
 <tr>
 <td><a id="runoutcome.published.batchfolderid"></a><code>published.batchFolderId</code> (required)</td>

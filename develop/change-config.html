@@ -1406,12 +1406,6 @@
 <h2 id="change-a-projects-synapse-setup">Change a project's Synapse setup<a class="headerlink" href="#change-a-projects-synapse-setup" title="Permanent link">&para;</a></h2>
 <p>Edit the project in <a href="../reference/schemas.html#synapsetemplate"><code>config/synapse/{env}.yaml</code></a>, and open a pull request with the change, as for an AWS setting.</p>
 <p><strong>Result:</strong> after the next deploy, the setup script makes the project's sharing and its <a href="../reference/glossary.html#sts-folder"><code>sts</code></a> folder's sharing match the file exactly, removing every principal the file does not list (<a href="../how-it-works/access.html#sharing-matches-config">Sharing matches config</a>).</p>
-<p>Three kinds of change reach only what comes after the deploy:</p>
-<ul>
-<li><strong><a href="../reference/schemas.html#project.assignees"><code>assignees</code></a></strong> reach only the <a href="../reference/glossary.html#curation-task">curation tasks</a> created after the deploy. Neither the setup script nor the pipeline updates a task.</li>
-<li><strong>The <a href="../reference/glossary.html#upload-task"><code>upload</code></a> task's instructions</strong> come from <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/setup_synapse_projects.py"><code>setup_synapse_projects.py</code></a>. A project's existing <code>upload</code> task keeps the instructions it was created with.</li>
-<li><strong><a href="../reference/schemas.html#project.metadata_schema"><code>metadata_schema</code></a> and <a href="../reference/schemas.html#project.report_schema"><code>report_schema</code></a></strong> apply to the runs after the deploy. Name a schema only once it is registered in Synapse, since the setup script checks each one before it changes the project.</li>
-</ul>
 <h2 id="what-synth-checks">What synth checks<a class="headerlink" href="#what-synth-checks" title="Permanent link">&para;</a></h2>
 <p>Synth validates the merged AWS config and the Synapse template against their <a href="../reference/schemas.html">schemas</a>. Each check that fails stops synth with the place of the error, such as <code>BUCKETS[0].bucket_name</code>.</p>
 <ul>

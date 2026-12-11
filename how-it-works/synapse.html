@@ -867,17 +867,6 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#curation-tasks" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Curation tasks
-      </span>
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
   <a href="#the-message" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1310,17 +1299,6 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#curation-tasks" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Curation tasks
-      </span>
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
   <a href="#the-message" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1460,12 +1438,6 @@
 <td>adds a version only when the rows differ</td>
 </tr>
 <tr>
-<td><a href="#curation-tasks">The files task</a> and its <a href="../reference/glossary.html#file-view">file view</a></td>
-<td>the project, the view in <a href="../reference/glossary.html#intake-reports-folder"><code>intake-reports</code></a></td>
-<td>the batch's first run that registers a file</td>
-<td>never changes them</td>
-</tr>
-<tr>
 <td><a href="#the-message">The message</a></td>
 <td>the <a href="../reference/schemas.html#project.notify"><code>notify</code></a> lists, by email</td>
 <td>each run that publishes a report</td>
@@ -1517,22 +1489,13 @@
 <ul>
 <li><strong>Not copied.</strong> The pipeline copies no subject IDs, descriptions, nested objects or file-handle fields, and none of the sidecar's own fields such as <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>contributorContact</code></a>. Subject IDs and contact details stay in the sidecar, in the bucket.</li>
 <li><strong>Only its own keys.</strong> A run compares and replaces only the keys it owns, so an annotation that someone adds to a file in Synapse is kept.</li>
-<li><strong>Checked before written.</strong> A project may name a registered Synapse JSON Schema as its <a href="../reference/schemas.html#project.metadata_schema"><code>metadata_schema</code></a>. Each file's annotations from its sidecar entry are then checked against it before the file is written (<a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/lambda_sync/sync.py"><code>metadata_errors</code></a>), and a file that does not follow it is <a href="../reference/schemas.html#filestatus.metadata_missing"><code>METADATA_MISSING</code></a> and not written.</li>
 </ul>
 <h2 id="the-report">The report<a class="headerlink" href="#the-report" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>A RecordSet per batch.</strong> Each batch's report is a <a href="../reference/glossary.html#recordset">RecordSet</a> in the project's <a href="../reference/glossary.html#intake-reports-folder"><code>intake-reports</code></a> folder, apart from the data folders. A run adds a version only when its rows differ from the latest version's (<a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/lambda_sync/report.py"><code>store_report</code></a>).</li>
 <li><strong>Apart from the data.</strong> The report's CSV is in Synapse's own storage, never in the <a href="../reference/glossary.html#provider">provider bucket</a>, so opening the report takes <a href="../reference/schemas.html#acl.download"><code>download</code></a> on it, from the project's <a href="../reference/schemas.html#project.project_acl"><code>project_acl</code></a> or its <a href="../reference/schemas.html#project.report_acl"><code>report_acl</code></a>, and no access to the bucket.</li>
-<li><strong>Validated, if the project asks.</strong> A project may name a <a href="../reference/schemas.html#project.report_schema"><code>report_schema</code></a>, which <a href="run.html#finalize">Finalize</a> binds to each batch's RecordSet. A curation grid opened on the RecordSet then validates every row against it.</li>
 </ul>
-<p>A project can name two schemas, <a href="../reference/schemas.html#project.metadata_schema"><code>metadata_schema</code></a> and <a href="../reference/schemas.html#project.report_schema"><code>report_schema</code></a>, because a report row holds the report's own columns as well as the file's annotations, and one schema could not be strict about both. <a href="../contribute/after-the-run.html#the-report">The report</a> describes the report's rows and columns.</p>
-<h2 id="curation-tasks">Curation tasks<a class="headerlink" href="#curation-tasks" title="Permanent link">&para;</a></h2>
-<p>Each project has one <a href="../reference/glossary.html#upload-task"><code>upload</code></a> task, which the <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/setup_synapse_projects.py">setup script</a> creates, and each batch one <a href="../reference/glossary.html#files-task">files task</a>, which the batch's first run that registers a file creates (<a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/lambda_sync/report.py"><code>publish</code></a>). <a href="../contribute/find-your-files.html#curation-tasks">Curation tasks</a> lists what each task is on and who it is assigned to.</p>
-<p>No task is updated once created, and no message announces a task.</p>
-<ul>
-<li><strong>Why.</strong> An update through synapseclient clears a due date set in Synapse.</li>
-<li><strong>Cost.</strong> A change to <a href="../reference/schemas.html#project.assignees"><code>assignees</code></a> reaches only the tasks created after it, and a task created while its key was unset stays unassigned.</li>
-</ul>
+<p><a href="../contribute/after-the-run.html#the-report">The report</a> describes the report's rows and columns.</p>
 <h2 id="the-message">The message<a class="headerlink" href="#the-message" title="Permanent link">&para;</a></h2>
 <p>Each run that publishes a report sends one Synapse message to the project's <a href="../reference/schemas.html#project.notify"><code>notify</code></a> lists for its outcome (<a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/lambda_sync/report.py"><code>send_message</code></a>). Synapse delivers messages by email, so the message carries only a notice, the report's link and the <a href="../reference/glossary.html#run-id">run ID</a>, never a path, file name or finding.</p>
 <p>The paths, names and findings stay in the report, behind the project's <a href="../reference/glossary.html#sharing-settings">sharing settings</a>. <a href="../contribute/after-the-run.html#outcomes">Outcomes</a> lists who gets each outcome's message.</p>

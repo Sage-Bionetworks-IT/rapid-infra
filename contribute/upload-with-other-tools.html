@@ -1412,7 +1412,7 @@
 <span class="kn">import</span><span class="w"> </span><span class="nn">synapseclient</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">synapseclient.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">Folder</span>
 
-<span class="n">STS_FOLDER_ID</span> <span class="o">=</span> <span class="s2">"syn123"</span>  <span class="c1"># your sts folder's Synapse ID, in the upload task's command</span>
+<span class="n">STS_FOLDER_ID</span> <span class="o">=</span> <span class="s2">"syn123"</span>  <span class="c1"># your sts folder's Synapse ID (Your values, in Before you start)</span>
 
 <span class="n">syn</span> <span class="o">=</span> <span class="n">synapseclient</span><span class="o">.</span><span class="n">login</span><span class="p">(</span><span class="n">authToken</span><span class="o">=</span><span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"SYNAPSE_AUTH_TOKEN"</span><span class="p">))</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">Folder</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="n">STS_FOLDER_ID</span><span class="p">)</span><span class="o">.</span><span class="n">get_sts_storage_token</span><span class="p">(</span>
@@ -1446,7 +1446,7 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">botocore.exceptions</span><span class="w"> </span><span class="kn">import</span> <span class="n">ClientError</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">synapseclient.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">Folder</span>
 
-<span class="n">STS_FOLDER_ID</span> <span class="o">=</span> <span class="s2">"syn123"</span>  <span class="c1"># your sts folder's Synapse ID, in the upload task's command</span>
+<span class="n">STS_FOLDER_ID</span> <span class="o">=</span> <span class="s2">"syn123"</span>  <span class="c1"># your sts folder's Synapse ID (Your values, in Before you start)</span>
 <span class="n">BUCKET</span> <span class="o">=</span> <span class="s2">"rapid-dev-provider-example"</span>  <span class="c1"># your bucket's name</span>
 <span class="n">FOLDER</span> <span class="o">=</span> <span class="s2">"example-source-dev/batch-01/"</span>  <span class="c1"># the batch's folder in the bucket, &lt;sourceId&gt;/&lt;batchId&gt;/</span>
 <span class="n">BATCH</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="s2">"my-batch"</span><span class="p">)</span>  <span class="c1"># your local batch folder, with _sidecar.json at its top</span>

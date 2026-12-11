@@ -1249,21 +1249,15 @@
 <dt><a id="batch"></a>Batch</dt>
 <dd>One delivery of files for a <a href="#source">source</a>: the folder <code>&lt;sourceId&gt;/&lt;batchId&gt;/</code> in a <a href="#provider">provider bucket</a>, with the data files and one <a href="#sidecar">sidecar</a> at its top. <a href="../contribute/send-a-batch.html">Sending a batch</a> prepares and uploads one.</dd>
 <dt><a id="batchid"></a><code>batchId</code></dt>
-<dd>The batch's ID in its <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar">sidecar</a>, unique within its source. The <code>batchId</code> names the batch's folder, <a href="#report">report</a>, <a href="#files-task">files task</a> and <a href="#provenance-activity">provenance activity</a> (<a href="../contribute/send-a-batch.html#naming-rules">Naming rules</a>).</dd>
+<dd>The batch's ID in its <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar">sidecar</a>, unique within its source. The <code>batchId</code> names the batch's folder, <a href="#report">report</a> and <a href="#provenance-activity">provenance activity</a> (<a href="../contribute/send-a-batch.html#naming-rules">Naming rules</a>).</dd>
 <dt><a id="batchbusy"></a><code>BatchBusy</code></dt>
 <dd>The <a href="../how-it-works/run.html">state machine</a>'s end state for a run that finds another run of the same batch holding the batch's <a href="#lock">lock</a>. A busy run reports nothing and sends no message (<a href="../how-it-works/run.html#one-run-per-batch">One run per batch</a>).</dd>
 <dt><a id="bucket-stack"></a>Bucket stack</dt>
 <dd>The CloudFormation stack of one provider bucket, <a href="../how-it-works/index.html#two-kinds-of-stack"><code>rapid-{env}-bucket-&lt;bucket_name&gt;</code></a>.</dd>
 <dt><a id="certified-user"></a>Certified user</dt>
 <dd>A Synapse user who has passed Synapse's certification quiz (<a href="https://help.synapse.org/synapse-docs/synapse-user-account-types">account types</a>). A <a href="#service-account">service account</a> must be a certified user (<a href="../how-it-works/access.html#the-service-account-is-the-boundary">The service account is the boundary</a>).</dd>
-<dt><a id="curation-task"></a>Curation task</dt>
-<dd>A Synapse task that points the people assigned to it at a folder and a <a href="#file-view">file view</a> (<a href="https://help.synapse.org/synapse-docs/curating-data">Curating data</a>). Each project has an <a href="#upload-task">upload task</a>, and each batch a <a href="#files-task">files task</a> (<a href="../contribute/find-your-files.html#curation-tasks">Curation tasks</a>).</dd>
 <dt><a id="distributed-map"></a>Distributed Map</dt>
 <dd>The Step Functions state that runs one child workflow per group of items (<a href="https://docs.aws.amazon.com/step-functions/latest/dg/state-map-distributed.html">Distributed Map</a>). The state machine's SyncFiles state is a Distributed Map, with one <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/lambda_sync/sync.py">Sync</a> invocation per <a href="#map-batch">Map batch</a> (<a href="../how-it-works/run.html#syncfiles">SyncFiles</a>).</dd>
-<dt><a id="file-view"></a>File view</dt>
-<dd>A Synapse table of the files under a folder, with a column per annotation (<a href="https://help.synapse.org/synapse-docs/views">Views</a>). Each batch with a registered file has a file view of its folder (<a href="../contribute/find-your-files.html#see-a-whole-batch-in-one-table">See a whole batch in one table</a>).</dd>
-<dt><a id="files-task"></a>Files task</dt>
-<dd>A batch's <a href="#curation-task">curation task</a>, <code>files:&lt;sourceId&gt;:&lt;batchId&gt;</code>, on the batch's folder and <a href="#file-view">file view</a>. The batch's first run that registers a file creates the files task (<a href="../contribute/find-your-files.html#curation-tasks">Curation tasks</a>).</dd>
 <dt><a id="finding"></a>Finding</dt>
 <dd>A report row whose <a href="schemas.html#filestatus">status</a> is not <a href="schemas.html#filestatus.registered"><code>REGISTERED</code></a>. <a href="../contribute/after-the-run.html#statuses">Statuses</a> gives each status's fix.</dd>
 <dt><a id="intake-reports-folder"></a><code>intake-reports</code> folder</dt>
@@ -1318,8 +1312,6 @@
 <dd>The Synapse user who uploaded the sidecar, annotated on each file (<a href="schemas.html#fileannotations.submittedby"><code>submittedBy</code></a>). <a href="../how-it-works/run.html#waitforsubmitter">WaitForSubmitter</a> finds the user in CloudTrail's record of the upload.</dd>
 <dt><a id="upload-credentials"></a>Upload credentials</dt>
 <dd>The read-write <a href="https://docs.aws.amazon.com/STS/latest/APIReference/welcome.html">AWS STS</a> (Security Token Service) credentials, valid 12 hours, that Synapse issues from the <a href="#sts-folder"><code>sts</code></a> folder (<a href="https://help.synapse.org/synapse-docs/compute-directly-on-data-in-synapse-or-s3">Compute directly on data</a>). <a href="../how-it-works/access.html#what-the-bucket-allows-an-upload">What the bucket allows an upload</a> lists what upload credentials may do.</dd>
-<dt><a id="upload-task"></a>Upload task</dt>
-<dd>A project's <a href="#curation-task">curation task</a>, <code>upload</code>, whose instructions give the commands to draft and upload a batch (<a href="../contribute/find-your-files.html#curation-tasks">Curation tasks</a>).</dd>
 </dl>
 
 

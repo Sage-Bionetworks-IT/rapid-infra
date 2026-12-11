@@ -1297,7 +1297,7 @@
 
 
 <h1 id="before-you-start">Before you start<a class="headerlink" href="#before-you-start" title="Permanent link">&para;</a></h1>
-<p>A batch reaches Synapse only once your provider is set up and you have upload access. This page lists those preconditions, the values every batch takes from your project, and the rules that every batch follows.</p>
+<p>A batch reaches Synapse only once your provider is set up and you have upload access. This page lists those preconditions, the values every batch takes from your provider's setup, and the rules that every batch follows.</p>
 <h2 id="preconditions">Preconditions<a class="headerlink" href="#preconditions" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -1309,9 +1309,9 @@
 </thead>
 <tbody>
 <tr>
-<td>Your provider is set up: its bucket, and its Synapse project with the <a href="../reference/glossary.html#sts-folder"><code>sts</code></a> folder, the <a href="../reference/glossary.html#intake-reports-folder"><code>intake-reports</code></a> folder, the file view <a href="../reference/glossary.html#file-view"><code>files</code></a> and the <a href="../reference/glossary.html#upload-task"><code>upload</code></a> task</td>
+<td>Your provider is set up: its bucket, and its Synapse project with the <a href="../reference/glossary.html#sts-folder"><code>sts</code></a> folder and the <a href="../reference/glossary.html#intake-reports-folder"><code>intake-reports</code></a> folder</td>
 <td>A bucket entry and a project entry in config, merged and deployed, as <a href="../develop/add-a-provider.html">Adding a provider</a> describes</td>
-<td>The project opens in Synapse, and its curation tasks include <a href="../reference/glossary.html#upload-task"><code>upload</code></a>.</td>
+<td>The project opens in Synapse, with its <a href="../reference/glossary.html#sts-folder"><code>sts</code></a> and <a href="../reference/glossary.html#intake-reports-folder"><code>intake-reports</code></a> folders.</td>
 </tr>
 <tr>
 <td>Upload access: <a href="../reference/schemas.html#acl.edit_delete"><code>edit_delete</code></a> on the <a href="../reference/glossary.html#sts-folder"><code>sts</code></a> folder</td>
@@ -1321,7 +1321,7 @@
 <tr>
 <td>View access: <a href="../reference/schemas.html#acl.view"><code>view</code></a> on the project</td>
 <td>The project's <a href="../reference/schemas.html#project.project_acl"><code>project_acl</code></a></td>
-<td>You can open the project and its <a href="../reference/glossary.html#upload-task"><code>upload</code></a> task. Upload access does not include view access (<a href="../how-it-works/access.html#uploading-and-reading-are-separate-grants">Uploading and reading are separate grants</a>).</td>
+<td>You can open the project. Upload access does not include view access (<a href="../how-it-works/access.html#uploading-and-reading-are-separate-grants">Uploading and reading are separate grants</a>).</td>
 </tr>
 <tr>
 <td>Report access: <a href="../reference/schemas.html#acl.download"><code>download</code></a> on the <a href="../reference/glossary.html#intake-reports-folder"><code>intake-reports</code></a> folder</td>
@@ -1346,13 +1346,13 @@
 </tbody>
 </table>
 <h2 id="your-values">Your values<a class="headerlink" href="#your-values" title="Permanent link">&para;</a></h2>
-<p>The <a href="../reference/glossary.html#upload-task"><code>upload</code></a> task's instructions give two commands with your bucket's values filled in: <a href="https://github.com/Sage-Bionetworks/rddc-sidecar#usage"><code>rddc-sidecar generate</code></a> and <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/contribute.py"><code>contribute.py</code></a>. The examples on these pages use the dev example bucket's values:</p>
+<p><a href="https://github.com/Sage-Bionetworks/rddc-sidecar#usage"><code>rddc-sidecar generate</code></a> and <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/contribute.py"><code>contribute.py</code></a> take four values from your provider's setup. The first three are in your bucket's entry in <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/config/aws"><code>config/aws/&lt;env&gt;.yaml</code></a>. The <a href="../reference/glossary.html#sts-folder"><code>sts</code></a> folder's Synapse ID is on the folder's page in Synapse, and in the summary of each deploy's <a href="../develop/add-a-provider.html#5-merge"><code>synapse-setup</code></a> job. The examples on these pages use the dev example bucket's values:</p>
 <table>
 <thead>
 <tr>
 <th>Value</th>
 <th>In the examples</th>
-<th>Yours, in the <a href="../reference/glossary.html#upload-task"><code>upload</code></a> task's instructions</th>
+<th>Passed as</th>
 </tr>
 </thead>
 <tbody>
@@ -1418,7 +1418,7 @@
 <ol>
 <li><a href="send-a-batch.html">Sending a batch</a>: prepare the folder, draft and validate the sidecar, upload, and wait for the message.</li>
 <li><a href="after-the-run.html">After the run</a>: read the outcome and the report, fix each finding, and send the batch again.</li>
-<li><a href="find-your-files.html">Finding your files</a>: the registered files, their annotations, the file view and the curation tasks.</li>
+<li><a href="find-your-files.html">Finding your files</a>: the registered files and their annotations.</li>
 </ol>
 
 
