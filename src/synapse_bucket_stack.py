@@ -26,16 +26,16 @@ class SynapseBucketStack(cdk.Stack):
       Synapse needs for uploads/downloads through Synapse clients
     - Synapse STS sessions (upload credentials, which Synapse issues for the whole
       bucket with read, list, write and delete) get only what uploading needs:
-      - DenyStsRead: no s3:GetObject* on any object. STS sessions never read data; Synapse's own
-        sessions (downloads, workers) are not STS sessions, so they are unaffected
-      - DenyStsDelete: no s3:DeleteObject* on any object
-      - DenyStsOverwrite: an object is created only with If-None-Match: *, so no upload replaces
-        an object, except a sidecar sent again to resume its batch
+        - DenyStsRead: no s3:GetObject* on any object. STS sessions never read data; Synapse's own
+          sessions (downloads, workers) are not STS sessions, so they are unaffected
+        - DenyStsDelete: no s3:DeleteObject* on any object
+        - DenyStsOverwrite: an object is created only with If-None-Match: *, so no upload replaces
+          an object, except a sidecar sent again to resume its batch
     - Versioned, so every version of every object is kept
     - Synapse's whole AWS account, STS sessions included:
-      - DenySynapseOwnerFileWrite: no s3:PutObject* or s3:DeleteObject* on a key ending in
-        owner.txt, at the root or under any prefix. Synapse never needs to write or delete an
-        owner.txt; this stack writes the root one as this account
+        - DenySynapseOwnerFileWrite: no s3:PutObject* or s3:DeleteObject* on a key ending in
+          owner.txt, at the root or under any prefix. Synapse never needs to write or delete an
+          owner.txt; this stack writes the root one as this account
     - owner.txt at the root, listing the Synapse users/teams allowed to create a storage
       location on the bucket (always including the bucket's service account)
     - CORS for browser uploads from synapse.org

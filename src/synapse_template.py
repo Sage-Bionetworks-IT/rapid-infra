@@ -5,7 +5,7 @@ CloudFormation outputs of a bucket's stack as $ref.<Output>.<bucket_name>, with 
 BUCKETS bucket_name; tools/setup_synapse_projects.py resolves them from the CDK outputs, the way
 a Terraform resource takes another's output.
 
-The template follows the SynapseTemplate schema (schema/src/, schema/README.md);
+The template follows the SynapseTemplate schema (schema/src/, docs/reference/schemas.md);
 config/synapse/example.yaml is an annotated example. No CDK imports: the setup
 script loads this without the CDK app. The CDK app reads only what the pipeline needs
 (project_settings).

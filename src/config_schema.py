@@ -2,7 +2,7 @@
 The JSON Schemas (draft-07) of the config files and the pipeline's objects: one per object in
 schema/src/<Name>.schema.json, each $ref naming another as #/definitions/<Name>. bundle()
 returns them all in one document, under definitions; check() validates a config against one.
-tools/make_schema_docs.py writes the bundle and its reference docs to schema/.
+tools/make_schema_docs.py writes the bundle to schema/ and the reference pages to docs/.
 
 No CDK imports: the setup script loads the Synapse template without the CDK app.
 """
