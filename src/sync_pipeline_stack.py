@@ -21,6 +21,9 @@ _RUNTIME = lambda_.Runtime.PYTHON_3_13
 # synapseclient pulls in compiled wheels; build and run on one architecture
 _ARCH = lambda_.Architecture.ARM_64
 
+# Any key that ends in this is a sidecar, in any folder
+_SIDECAR_SUFFIX = "_sidecar.json"
+
 # Lambda service errors are retried by LambdaInvoke's default retrier (retry_on_service_exceptions)
 
 
@@ -28,10 +31,10 @@ class SyncPipelineStack(cdk.Stack):
     """
     Sidecar-triggered S3 → Synapse indexing for every bucket in config BUCKETS.
 
-    A data provider uploads a folder of files, then writes ``{folder}/sidecar.json`` last:
+    A data provider uploads a folder of files, then writes ``{folder}/<name>_sidecar.json`` last:
 
         S3 "Object Created" (EventBridge, from each SynapseBucketStack bucket)
-          → EventBridge rule: key ends with /sidecar.json, bucket is a configured one
+          → EventBridge rule: key ends with _sidecar.json, bucket is a configured one
             → Step Functions:
                 Prepare         read + validate the sidecar, find the bucket's Synapse project
                                 (by name) and its service account's PAT secret, from config
@@ -59,7 +62,6 @@ class SyncPipelineStack(cdk.Stack):
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
 
-        sidecar_filename = sync_config["sidecar_filename"]
         bucket_names = [b["bucket_name"] for b in buckets]
         bucket_arns = [f"arn:{self.partition}:s3:::{name}" for name in bucket_names]
         object_arns = [f"{arn}/*" for arn in bucket_arns]
@@ -90,17 +92,17 @@ class SyncPipelineStack(cdk.Stack):
             architecture=_ARCH,
             handler="prepare.handler",
             code=lambda_.Code.from_asset("src/lambda_prepare"),
-            environment={"SIDECAR_FILENAME": sidecar_filename},
             timeout=cdk.Duration.seconds(30),
             memory_size=256,
             log_group=logs.LogGroup(
                 self, "PrepareFunctionLogs", retention=logs.RetentionDays.ONE_YEAR
             ),
         )
+        # Sidecars only, never a data file
         self.prepare_fn.add_to_role_policy(
             iam.PolicyStatement(
                 actions=["s3:GetObject"],
-                resources=[f"{arn}/*/{sidecar_filename}" for arn in bucket_arns],
+                resources=[f"{arn}/*{_SIDECAR_SUFFIX}" for arn in bucket_arns],
             )
         )
 
@@ -108,7 +110,6 @@ class SyncPipelineStack(cdk.Stack):
         # Sync Lambda: one object → Synapse (indexer.py, ported from s3-synapse-sync)
         # -------------------
         synapse_env = {
-            "SIDECAR_FILENAME": sidecar_filename,
             # Python hides DeprecationWarning by default; log synapseclient's (once per call site)
             # so a deprecation shows up before the major version that removes it
             "PYTHONWARNINGS": "default::DeprecationWarning",
@@ -298,13 +299,13 @@ class SyncPipelineStack(cdk.Stack):
         events.Rule(
             self,
             "SidecarCreatedRule",
-            description=f"S3 → Synapse sync: a {sidecar_filename} landed in a data folder",
+            description=f"S3 → Synapse sync: a key ending in {_SIDECAR_SUFFIX} landed",
             event_pattern=events.EventPattern(
                 source=["aws.s3"],
                 detail_type=["Object Created"],
                 detail={
                     "bucket": {"name": bucket_names},
-                    "object": {"key": [{"suffix": f"/{sidecar_filename}"}]},
+                    "object": {"key": [{"suffix": _SIDECAR_SUFFIX}]},
                 },
             ),
             targets=[

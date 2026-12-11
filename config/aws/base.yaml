@@ -22,8 +22,6 @@ SYNAPSE:
   aws_account_id: "325565585839"
 
 SYNC:
-  # The completion sentinel: uploading {folder}/sidecar.json syncs everything under {folder}/
-  sidecar_filename: sidecar.json
   # Per-file sync Lambdas running at once for one sidecar (Synapse API rate is the limit)
   max_concurrency: 10
   # Percentage of a folder's files allowed to fail before the execution fails (0: any failure)

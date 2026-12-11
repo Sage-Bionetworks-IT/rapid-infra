@@ -322,13 +322,6 @@
       "description": "`SYNC`: how the pipeline syncs a folder once its sidecar lands.",
       "type": "object",
       "properties": {
-        "sidecar_filename": {
-          "title": "Sidecar file name",
-          "description": "The completion sentinel: uploading `<folder>/<sidecar_filename>` syncs everything under `<folder>/`.",
-          "type": "string",
-          "pattern": "^[^/]+$",
-          "default": "sidecar.json"
-        },
         "max_concurrency": {
           "title": "Concurrent sync Lambdas",
           "description": "Per-file sync Lambdas running at once for one sidecar: the Distributed Map's `MaxConcurrency`. The Synapse API's rate is the limit.",
@@ -352,9 +345,6 @@
           "default": 90
         }
       },
-      "required": [
-        "sidecar_filename"
-      ],
       "additionalProperties": false
     }
   }

@@ -35,11 +35,6 @@ SOURCES = {
 }
 
 
-@pytest.fixture(autouse=True)
-def env(monkeypatch):
-    monkeypatch.setenv("SIDECAR_FILENAME", "sidecar.json")
-
-
 def _event(key, bucket="provider-a"):
     # The state machine's payload
     return {
@@ -51,41 +46,42 @@ def _event(key, bucket="provider-a"):
 
 
 def test_valid_sidecar(monkeypatch):
-    monkeypatch.setattr(prepare, "s3", FakeS3({("provider-a", "batch1/sidecar.json"): b"{}"}))
-    assert prepare.handler(_event("batch1/sidecar.json"), None) == {
+    monkeypatch.setattr(prepare, "s3", FakeS3({("provider-a", "a/b/x_sidecar.json"): b"{}"}))
+    assert prepare.handler(_event("a/b/x_sidecar.json"), None) == {
         "bucket": "provider-a",
-        "prefix": "batch1/",
-        "sidecar_key": "batch1/sidecar.json",
+        "prefix": "a/b/",
+        "sidecar_key": "a/b/x_sidecar.json",
         "project_name": "RAPID A",
         "pat_secret_arn": SECRET_A,
     }
 
 
 def test_settings_are_the_events_buckets(monkeypatch):
-    monkeypatch.setattr(prepare, "s3", FakeS3({("provider-b", "b/sidecar.json"): b"{}"}))
-    result = prepare.handler(_event("b/sidecar.json", bucket="provider-b"), None)
+    monkeypatch.setattr(prepare, "s3", FakeS3({("provider-b", "b/b_sidecar.json"): b"{}"}))
+    result = prepare.handler(_event("b/b_sidecar.json", bucket="provider-b"), None)
     assert result["project_name"] == "RAPID B"
     assert result["pat_secret_arn"] == SOURCES["provider-b"]["pat_secret_arn"]
 
 
 def test_project_comes_from_config_not_sidecar(monkeypatch):
     body = json.dumps({"synapse_project_name": "Someone else's project"}).encode()
-    monkeypatch.setattr(prepare, "s3", FakeS3({("provider-a", "b/sidecar.json"): body}))
-    assert prepare.handler(_event("b/sidecar.json"), None)["project_name"] == "RAPID A"
+    monkeypatch.setattr(prepare, "s3", FakeS3({("provider-a", "b/b_sidecar.json"): body}))
+    assert prepare.handler(_event("b/b_sidecar.json"), None)["project_name"] == "RAPID A"
 
 
 def test_url_encoded_key_falls_back_to_decoded(monkeypatch):
-    monkeypatch.setattr(prepare, "s3", FakeS3({("provider-a", "my batch/sidecar.json"): b"{}"}))
-    result = prepare.handler(_event("my+batch/sidecar.json"), None)
+    monkeypatch.setattr(prepare, "s3", FakeS3({("provider-a", "my batch/b_sidecar.json"): b"{}"}))
+    result = prepare.handler(_event("my+batch/b_sidecar.json"), None)
     assert result["prefix"] == "my batch/"
-    assert result["sidecar_key"] == "my batch/sidecar.json"
+    assert result["sidecar_key"] == "my batch/b_sidecar.json"
 
 
 @pytest.mark.parametrize(
     "event, message",
     [
-        (_event("b/sidecar.json", bucket="unknown"), "no Synapse project"),
-        (_event("sidecar.json"), "inside a folder"),
+        (_event("b/b_sidecar.json", bucket="unknown"), "no Synapse project"),
+        (_event("x_sidecar.json"), "inside a folder"),
+        (_event("a/sidecar.json"), "inside a folder"),
         (_event("b/other.json"), "inside a folder"),
     ],
 )
@@ -97,6 +93,6 @@ def test_rejected_events(monkeypatch, event, message):
 
 @pytest.mark.parametrize("body", [b"not json", b"[1, 2]", b"\xff\xfe"])
 def test_invalid_sidecar_content(monkeypatch, body):
-    monkeypatch.setattr(prepare, "s3", FakeS3({("provider-a", "b/sidecar.json"): body}))
+    monkeypatch.setattr(prepare, "s3", FakeS3({("provider-a", "b/b_sidecar.json"): body}))
     with pytest.raises(prepare.InvalidSidecarError):
-        prepare.handler(_event("b/sidecar.json"), None)
+        prepare.handler(_event("b/b_sidecar.json"), None)
