@@ -12,15 +12,15 @@
       
       
       
-        <link rel="canonical" href="https://sage-bionetworks-it.github.io/rapid-infra/contribute/first-batch.html">
+        <link rel="canonical" href="https://sage-bionetworks-it.github.io/rapid-infra/contribute/send-a-batch.html">
       
       
       
       
-        <link rel="prev" href="./intake-steps.html">
+        <link rel="prev" href="./index.html">
       
       
-        <link rel="next" href="./prepare-a-batch.html">
+        <link rel="next" href="./upload-with-other-tools.html">
       
       
         
@@ -31,7 +31,7 @@
     
     
       
-        <title>Send your first batch - RAPID intake</title>
+        <title>Sending a batch - RAPID intake</title>
       
     
     
@@ -122,7 +122,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              Send your first batch
+              Sending a batch
             
           </span>
         </div>
@@ -225,6 +225,8 @@
       
         
       
+        
+      
     
     
     
@@ -251,10 +253,6 @@
       
         
           
-        
-      
-        
-      
         
       
         
@@ -451,6 +449,8 @@
       
         
       
+        
+      
     
     
     
@@ -511,33 +511,6 @@
                   
   
   
-  
-  
-    <li class="md-nav__item">
-      <a href="./intake-steps.html" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-  Intake, step by step
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-                
-              
-                
-                  
-  
-  
     
   
   
@@ -557,7 +530,7 @@
   <span class="md-ellipsis">
     
   
-  Send your first batch
+  Sending a batch
 
     
   </span>
@@ -567,14 +540,14 @@
           <span class="md-nav__icon md-icon"></span>
         </label>
       
-      <a href="first-batch.html" class="md-nav__link md-nav__link--active">
+      <a href="send-a-batch.html" class="md-nav__link md-nav__link--active">
         
   
   
   <span class="md-ellipsis">
     
   
-  Send your first batch
+  Sending a batch
 
     
   </span>
@@ -600,10 +573,38 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#1-lay-out-the-batch" class="md-nav__link">
+  <a href="#1-choose-the-batch-id" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        1. Lay out the batch
+        1. Choose the batch ID
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1. Choose the batch ID">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#naming-rules" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Naming rules
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-lay-out-the-local-folder" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        2. Lay out the local folder
       </span>
     </span>
   </a>
@@ -611,18 +612,7 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#2-list-the-files-subjects" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        2. List the file's subjects
-      </span>
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#3-draft-the-sidecar" class="md-nav__link">
+  <a href="#draft-the-sidecar" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
         3. Draft the sidecar
@@ -633,10 +623,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#4-confirm-and-validate-it" class="md-nav__link">
+  <a href="#confirm-and-validate-the-sidecar" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        4. Confirm and validate it
+        4. Confirm and validate the sidecar
       </span>
     </span>
   </a>
@@ -644,7 +634,7 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#5-upload-the-batch" class="md-nav__link">
+  <a href="#upload-the-batch" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
         5. Upload the batch
@@ -652,10 +642,27 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="5. Upload the batch">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#what-contributepy-does" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        What <code>contribute.py</code> does
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
-  <a href="#6-wait-for-the-message" class="md-nav__link">
+  <a href="#wait-for-the-message" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
         6. Wait for the message
@@ -666,32 +673,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#7-read-the-report" class="md-nav__link">
+  <a href="#next" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        7. Read the report
-      </span>
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#8-find-the-file-in-synapse" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        8. Find the file in Synapse
-      </span>
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#what-you-did" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        What you did
+        Next
       </span>
     </span>
   </a>
@@ -713,99 +698,6 @@
   
   
   
-    
-    
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
-    
-    
-    
-      
-      
-        
-          
-          
-        
-      
-    
-    
-    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
-      
-        
-        
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_4" >
-        
-          
-          <label class="md-nav__link" for="__nav_2_4" id="__nav_2_4_label" tabindex="">
-            
-  
-  
-  <span class="md-ellipsis">
-    
-  
-  How-to guides
-
-    
-  </span>
-  
-  
-
-            <span class="md-nav__icon md-icon"></span>
-          </label>
-        
-        
-          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_4_label" aria-expanded="false">
-            <label class="md-nav__title" for="__nav_2_4">
-              <span class="md-nav__icon md-icon"></span>
-              
-  
-  How-to guides
-
-            </label>
-            <ul class="md-nav__list" data-md-scrollfix>
-              
-                
-                  
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="./prepare-a-batch.html" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-  Prepare and upload a batch
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-                
-              
-                
-                  
-  
-  
-  
-  
     <li class="md-nav__item">
       <a href="./upload-with-other-tools.html" class="md-nav__link">
         
@@ -814,7 +706,7 @@
   <span class="md-ellipsis">
     
   
-  Upload with other tools
+  Uploading with other tools
 
     
   </span>
@@ -834,41 +726,14 @@
   
   
     <li class="md-nav__item">
-      <a href="./fix-a-batch.html" class="md-nav__link">
+      <a href="./after-the-run.html" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-  Fix a batch with findings
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-                
-              
-                
-                  
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="./send-a-corrected-batch.html" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-  Send a corrected batch
+  After the run
 
     
   </span>
@@ -895,103 +760,7 @@
   <span class="md-ellipsis">
     
   
-  Find your files in Synapse
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-                
-              
-            </ul>
-          </nav>
-        
-      
-    </li>
-  
-
-                
-              
-                
-                  
-  
-  
-  
-  
-    
-    
-      
-        
-      
-        
-      
-    
-    
-    
-      
-      
-        
-          
-          
-        
-      
-    
-    
-    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
-      
-        
-        
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_5" >
-        
-          
-          <label class="md-nav__link" for="__nav_2_5" id="__nav_2_5_label" tabindex="">
-            
-  
-  
-  <span class="md-ellipsis">
-    
-  
-  Reference
-
-    
-  </span>
-  
-  
-
-            <span class="md-nav__icon md-icon"></span>
-          </label>
-        
-        
-          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_5_label" aria-expanded="false">
-            <label class="md-nav__title" for="__nav_2_5">
-              <span class="md-nav__icon md-icon"></span>
-              
-  
-  Reference
-
-            </label>
-            <ul class="md-nav__list" data-md-scrollfix>
-              
-                
-                  
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="./outcomes-and-reports.html" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-  Outcomes, messages and reports
+  Finding your files
 
     
   </span>
@@ -1018,7 +787,7 @@
   <span class="md-ellipsis">
     
   
-  What a run checks
+  What rejects a batch
 
     
   </span>
@@ -1026,15 +795,6 @@
   
 
       </a>
-    </li>
-  
-
-                
-              
-            </ul>
-          </nav>
-        
-      
     </li>
   
 
@@ -1059,10 +819,6 @@
       
         
           
-        
-      
-        
-      
         
       
         
@@ -1214,33 +970,6 @@
   
   
     <li class="md-nav__item">
-      <a href="../how-it-works/sending-again.html" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-  Sending a batch again
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-                
-              
-                
-                  
-  
-  
-  
-  
-    <li class="md-nav__item">
       <a href="../how-it-works/observability.html" class="md-nav__link">
         
   
@@ -1249,33 +978,6 @@
     
   
   Observability
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-                
-              
-                
-                  
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../how-it-works/decisions.html" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-  Decisions and limits
 
     
   </span>
@@ -1382,7 +1084,7 @@
   <span class="md-ellipsis">
     
   
-  Set up and run the tests
+  Setting up a development machine
 
     
   </span>
@@ -1474,34 +1176,7 @@
   <span class="md-ellipsis">
     
   
-  Add a provider
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-                
-              
-                
-                  
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../develop/deploy.html" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-  Deploy
+  Adding a provider
 
     
   </span>
@@ -1528,7 +1203,34 @@
   <span class="md-ellipsis">
     
   
-  Change the configuration
+  Changing the configuration
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../develop/deploy.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Deploying
 
     
   </span>
@@ -1555,7 +1257,7 @@
   <span class="md-ellipsis">
     
   
-  Extend the pipeline
+  Extending the pipeline
 
     
   </span>
@@ -1582,7 +1284,7 @@
   <span class="md-ellipsis">
     
   
-  Move to a new validator commit
+  Moving the validator pin
 
     
   </span>
@@ -1609,7 +1311,7 @@
   <span class="md-ellipsis">
     
   
-  Regenerate the schemas and the site
+  Regenerating the reference and the site
 
     
   </span>
@@ -2235,10 +1937,38 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#1-lay-out-the-batch" class="md-nav__link">
+  <a href="#1-choose-the-batch-id" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        1. Lay out the batch
+        1. Choose the batch ID
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="1. Choose the batch ID">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#naming-rules" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Naming rules
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-lay-out-the-local-folder" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        2. Lay out the local folder
       </span>
     </span>
   </a>
@@ -2246,18 +1976,7 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#2-list-the-files-subjects" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        2. List the file's subjects
-      </span>
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#3-draft-the-sidecar" class="md-nav__link">
+  <a href="#draft-the-sidecar" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
         3. Draft the sidecar
@@ -2268,10 +1987,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#4-confirm-and-validate-it" class="md-nav__link">
+  <a href="#confirm-and-validate-the-sidecar" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        4. Confirm and validate it
+        4. Confirm and validate the sidecar
       </span>
     </span>
   </a>
@@ -2279,7 +1998,7 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#5-upload-the-batch" class="md-nav__link">
+  <a href="#upload-the-batch" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
         5. Upload the batch
@@ -2287,10 +2006,27 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="5. Upload the batch">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#what-contributepy-does" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        What <code>contribute.py</code> does
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
-  <a href="#6-wait-for-the-message" class="md-nav__link">
+  <a href="#wait-for-the-message" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
         6. Wait for the message
@@ -2301,32 +2037,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#7-read-the-report" class="md-nav__link">
+  <a href="#next" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        7. Read the report
-      </span>
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#8-find-the-file-in-synapse" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        8. Find the file in Synapse
-      </span>
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#what-you-did" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        What you did
+        Next
       </span>
     </span>
   </a>
@@ -2389,6 +2103,8 @@
       
         
       
+        
+      
     
     
     
@@ -2420,78 +2136,94 @@
   
 
 
-<h1 id="send-your-first-batch">Send your first batch<a class="headerlink" href="#send-your-first-batch" title="Permanent link">&para;</a></h1>
-<p>In this tutorial you send a batch of one small, made-up CSV file to your provider's Synapse project, then find its report and the file in Synapse. Most of the time goes to waiting for the run, which takes a few minutes.</p>
-<p>You need the accounts, access and tools in <a href="index.html#what-you-need">What you need</a>. The examples use the dev example bucket's values. Your project's <a href="../reference/glossary.html#upload-task"><code>upload</code></a> task gives your bucket's values, so use them wherever the examples show these:</p>
+<h1 id="sending-a-batch">Sending a batch<a class="headerlink" href="#sending-a-batch" title="Permanent link">&para;</a></h1>
+<p>Prepare a local folder, draft and validate its <a href="../reference/glossary.html#sidecar">sidecar</a>, and upload the folder with the sidecar last. The steps are the same for every batch. Each step ends with the worked example: a batch <code>first-batch-01</code> of one made-up CSV file, with the example values from <a href="index.html#your-values">Your values</a>.</p>
+<p><strong>Before starting:</strong> every row of the <a href="index.html#preconditions">preconditions</a> holds.</p>
+<div class="admonition note">
+<p class="admonition-title">A test batch stays</p>
+<p><a href="../reference/glossary.html#upload-credentials">Upload credentials</a> delete nothing, so the example's file stays in your bucket and your project. Send test data to a project meant for it, if you have one.</p>
+</div>
+<h2 id="1-choose-the-batch-id">1. Choose the batch ID<a class="headerlink" href="#1-choose-the-batch-id" title="Permanent link">&para;</a></h2>
+<ol>
+<li>Choose a <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>batchId</code></a> that no other batch of your source has used, by the <a href="#naming-rules">naming rules</a>.</li>
+<li>Your batch's folder in the bucket is <code>&lt;sourceId&gt;/&lt;batchId&gt;/</code>. A sidecar in any other folder rejects the batch.</li>
+</ol>
+<p><strong>Example:</strong> the batch ID <code>first-batch-01</code> gives the folder <code>example-source-dev/first-batch-01/</code>. If your project already has a batch <code>first-batch-01</code>, use <code>first-batch-02</code> in this step and in every later one.</p>
+<h3 id="naming-rules">Naming rules<a class="headerlink" href="#naming-rules" title="Permanent link">&para;</a></h3>
+<p>Synapse holds each file at the same path as its key in the bucket, so every name must be a valid Synapse name.</p>
 <table>
 <thead>
 <tr>
-<th>Value</th>
-<th>In the examples</th>
-<th>Yours</th>
+<th>Name</th>
+<th>May hold</th>
+<th>May not hold</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>Bucket</td>
-<td><code>rapid-dev-provider-example</code></td>
-<td>The bucket's <a href="../reference/schemas.html#bucket.bucket_name"><code>bucket_name</code></a></td>
+<td><a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>batchId</code></a></td>
+<td>Letters, digits, <code>.</code>, <code>_</code> and <code>-</code></td>
+<td><code>:</code>, which the RDDC schema allows and a Synapse name cannot hold, and <code>.</code> or <code>..</code> as the whole ID</td>
 </tr>
 <tr>
-<td><a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>sourceId</code></a></td>
-<td><code>example-source-dev</code></td>
-<td>The bucket's <a href="../reference/schemas.html#bucket.source_id"><code>source_id</code></a></td>
-</tr>
-<tr>
-<td><a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>contributorId</code></a></td>
-<td><code>example-contributor-dev</code></td>
-<td>The bucket's <a href="../reference/schemas.html#bucket.contributor_id"><code>contributor_id</code></a></td>
-</tr>
-<tr>
-<td>The <a href="../reference/glossary.html#sts-folder"><code>sts</code></a> folder's ID</td>
-<td><code>syn123</code></td>
-<td>In the <a href="../reference/glossary.html#upload-task"><code>upload</code></a> task's upload command</td>
+<td>Each folder and file name</td>
+<td>Letters, digits, spaces and <code>_ . + ' ( ) -</code></td>
+<td>Any other character (<a href="checks.html#rules-this-pipeline-adds">Rules this pipeline adds</a>)</td>
 </tr>
 </tbody>
 </table>
-<div class="admonition note">
-<p class="admonition-title">The batch stays in Synapse</p>
-<p><a href="../reference/glossary.html#upload-credentials">Upload credentials</a> delete nothing, so the tutorial's file stays in your bucket and your project. Send it to a project meant for test data if you have one.</p>
+<div class="admonition warning">
+<p class="admonition-title">Keep participant identifiers out of names</p>
+<p>Anyone who can view the project sees every folder name, file name and <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>batchId</code></a>.</p>
 </div>
-<h2 id="1-lay-out-the-batch">1. Lay out the batch<a class="headerlink" href="#1-lay-out-the-batch" title="Permanent link">&para;</a></h2>
-<p>Make a folder for the batch, with one CSV file in a <code>registry</code> subfolder:</p>
+<h2 id="2-lay-out-the-local-folder">2. Lay out the local folder<a class="headerlink" href="#2-lay-out-the-local-folder" title="Permanent link">&para;</a></h2>
+<p>Lay out a local folder exactly as the batch's folder in the bucket should look, subfolders included. The layout is the layout the batch gets in the bucket and in Synapse.</p>
+<p><strong>Example:</strong> a folder <code>my-first-batch</code> with one CSV file in a <code>registry</code> subfolder.</p>
 <div class="highlight"><pre><span></span><code><span class="go">mkdir -p my-first-batch/registry</span>
 <span class="go">printf 'subject_id,visit_year,diagnosis\nP001,2024,example\nP002,2025,example\nP003,2025,example\n' \</span>
 <span class="go">  &gt; my-first-batch/registry/visits.csv</span>
 </code></pre></div>
-<p>The folder's layout is the layout the batch gets in the bucket and in Synapse.</p>
-<h2 id="2-list-the-files-subjects">2. List the file's subjects<a class="headerlink" href="#2-list-the-files-subjects" title="Permanent link">&para;</a></h2>
-<p>A sidecar must list the <a href="https://sage-bionetworks.github.io/rddc-model/concepts.html#subjects">subjects</a> its data is about. Write a file table that names the three subjects of the CSV. Keep it outside the batch folder, since every file inside the folder is uploaded:</p>
+<h2 id="draft-the-sidecar">3. Draft the sidecar<a class="headerlink" href="#draft-the-sidecar" title="Permanent link">&para;</a></h2>
+<ol>
+<li>Copy the <a href="../reference/tools.html#rddc-sidecar-generate"><code>rddc-sidecar generate</code></a> command from your project's <a href="../reference/glossary.html#upload-task"><code>upload</code></a> task, which holds your bucket's <a href="../reference/tools.html#rddc-sidecar-source-id"><code>--source-id</code></a>, <a href="../reference/tools.html#rddc-sidecar-contributor-id"><code>--contributor-id</code></a>, <a href="../reference/tools.html#rddc-sidecar-bucket"><code>--bucket</code></a> and <a href="../reference/tools.html#rddc-sidecar-prefix"><code>--prefix '{sourceId}/{batchId}/'</code></a>.</li>
+<li>Fill in <a href="../reference/tools.html#rddc-sidecar-batch-id"><code>--batch-id</code></a> and <a href="../reference/tools.html#rddc-sidecar-contributor-contact"><code>--contributor-contact</code></a>.</li>
+<li>Add <a href="../reference/tools.html#rddc-sidecar-attest-direct-identifiers-removed"><code>--attest-direct-identifiers-removed</code></a> once direct identifiers are removed from the data, and <a href="../reference/tools.html#rddc-sidecar-synthetic"><code>--synthetic</code></a> for made-up data.</li>
+<li>Give the tool what it cannot detect, such as a file's subjects or class, in a file table (<a href="../reference/tools.html#rddc-sidecar-files"><code>--files</code></a>). The <a href="https://github.com/Sage-Bionetworks/rddc-sidecar#file-tables">rddc-sidecar README</a> lists the table's columns. Keep the table outside the batch folder, since every file in the folder is uploaded.</li>
+<li>Run the command on the local folder.</li>
+<li>Check each file's class, <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#fileobject-abstract"><code>additionalType</code></a>, against the RDDC model's <a href="https://sage-bionetworks.github.io/rddc-model/data-overview.html#choosing-a-class">guide to choosing a class</a>. The class sets the file's <a href="../reference/schemas.html#fileannotations.modality"><code>modality</code></a> annotation.</li>
+<li>Check the batch's sensitivity flags, and each file's own flags, against the <a href="https://sage-bionetworks.github.io/rddc-model/data-overview.html#sensitivity-flags-by-class">sensitivity flags by class</a>. A flag that neither the file, its class nor the batch sets takes the value that claims less: <code>false</code> for <a href="../reference/schemas.html#fileannotations.directidentifiersremoved"><code>directIdentifiersRemoved</code></a> and <a href="../reference/schemas.html#fileannotations.synthetic"><code>synthetic</code></a>, and <code>true</code> for each <a href="../reference/schemas.html#fileannotations"><code>contains*</code></a> flag.</li>
+</ol>
+<p><strong>Result:</strong> the last line that <a href="../reference/tools.html#rddc-sidecar-generate"><code>rddc-sidecar generate</code></a> prints says the sidecar is <code>ok</code>. The note and the warning about a source descriptor are expected: a run checks the sidecar's <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>sourceId</code></a> and <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>contributorId</code></a> against your bucket's values instead.</p>
+<p><strong>Example:</strong> a file table that names the CSV's three <a href="https://sage-bionetworks.github.io/rddc-model/concepts.html#subjects">subjects</a>, then the <code>upload</code> task's command with the batch's values and the two flags for made-up data.</p>
 <div class="highlight"><pre><span></span><code><span class="go">printf 'key,subject_id\nregistry/visits.csv,P001\nregistry/visits.csv,P002\nregistry/visits.csv,P003\n' \</span>
 <span class="go">  &gt; files.csv</span>
-</code></pre></div>
-<h2 id="3-draft-the-sidecar">3. Draft the sidecar<a class="headerlink" href="#3-draft-the-sidecar" title="Permanent link">&para;</a></h2>
-<p>Copy the <a href="../reference/tools.html#rddc-sidecar-generate"><code>rddc-sidecar generate</code></a> command from your project's <a href="../reference/glossary.html#upload-task"><code>upload</code></a> task. Fill in the batch ID and your contact address, then add the file table and the two flags for made-up data:</p>
-<div class="highlight"><pre><span></span><code><span class="go">rddc-sidecar generate my-first-batch --files files.csv \</span>
+<span class="go">rddc-sidecar generate my-first-batch --files files.csv \</span>
 <span class="go">  --source-id example-source-dev --contributor-id example-contributor-dev \</span>
 <span class="go">  --bucket rapid-dev-provider-example --prefix '{sourceId}/{batchId}/' \</span>
 <span class="go">  --batch-id first-batch-01 --contributor-contact you@example.org \</span>
 <span class="go">  --synthetic --attest-direct-identifiers-removed</span>
 </code></pre></div>
-<div class="admonition tip">
-<p class="admonition-title">Batch IDs are used once</p>
-<p>If a batch <code>first-batch-01</code> already exists in your project, use another batch ID, such as <code>first-batch-02</code>, here and in every later step.</p>
-</div>
-<p>The last line that <a href="../reference/tools.html#rddc-sidecar-generate"><code>rddc-sidecar generate</code></a> prints says the sidecar is valid:</p>
 <div class="highlight"><pre><span></span><code>note: no source descriptor: register checks are deferred to receipt (FR-29)
 wrote my-first-batch/_sidecar.json
 sidecar
   warning register.descriptor_absent    no source descriptor; register checks are deferred to receipt
 my-first-batch/_sidecar.json: ok (0 errors, 1 warnings, 0 info)
 </code></pre></div>
-<p>The note and the warning are expected. The run checks the sidecar's <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>sourceId</code></a> and <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>contributorId</code></a> against your bucket's when it receives the batch.</p>
-<h2 id="4-confirm-and-validate-it">4. Confirm and validate it<a class="headerlink" href="#4-confirm-and-validate-it" title="Permanent link">&para;</a></h2>
-<p>Accept the values the tool inferred with <a href="../reference/tools.html#rddc-sidecar-confirm"><code>rddc-sidecar confirm</code></a>, then check the sidecar again with <a href="../reference/tools.html#rddc-sidecar-validate"><code>rddc-sidecar validate</code></a>:</p>
+<p>The RDDC model's <a href="https://sage-bionetworks.github.io/rddc-model/sidecar-overview.html">sidecar overview</a> and <a href="https://sage-bionetworks.github.io/rddc-model/reference.html">schema reference</a> describe every field of a sidecar.</p>
+<h2 id="confirm-and-validate-the-sidecar">4. Confirm and validate the sidecar<a class="headerlink" href="#confirm-and-validate-the-sidecar" title="Permanent link">&para;</a></h2>
+<ol>
+<li>Accept or correct each value the tool inferred with <a href="../reference/tools.html#rddc-sidecar-confirm"><code>rddc-sidecar confirm</code></a>. A value left unconfirmed rejects the batch.</li>
+<li>Validate the sidecar against the schema and your files with <a href="../reference/tools.html#rddc-sidecar-validate"><code>rddc-sidecar validate</code></a>, and fix every error. Warnings reject nothing.</li>
+<li>Check the <a href="checks.html#rules-this-pipeline-adds">rules that only this pipeline adds</a>, which the validator cannot check without your bucket's values.</li>
+</ol>
+<p>Each run validates the sidecar again with the <a href="checks.html#the-rddc-validator">same validator</a>, at the <a class="autorefs autorefs-internal" title="SHA
+
+
+  
+      module-attribute
+  " href="../reference/api/shared.html#src.rddc_sidecar.SHA">commit this pipeline pins</a>. A sidecar that passes <a href="../reference/tools.html#rddc-sidecar-validate"><code>rddc-sidecar validate</code></a> at that commit passes the RDDC model's rules when the run receives it.</p>
+<p><strong>Result:</strong> <a href="../reference/tools.html#rddc-sidecar-validate"><code>rddc-sidecar validate</code></a> prints <code>ok (0 errors, …)</code>. The sidecar's <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>url</code></a> is the batch's folder, <code>s3://&lt;bucket&gt;/&lt;sourceId&gt;/&lt;batchId&gt;/</code>.</p>
+<p><strong>Example:</strong></p>
 <div class="highlight"><pre><span></span><code><span class="go">rddc-sidecar confirm my-first-batch/_sidecar.json --all-inferred</span>
 <span class="go">rddc-sidecar validate my-first-batch/_sidecar.json</span>
 </code></pre></div>
@@ -2500,7 +2232,7 @@ sidecar
   warning register.descriptor_absent    no source descriptor; register checks are deferred to receipt
 my-first-batch/_sidecar.json: ok (0 errors, 1 warnings, 0 info)
 </code></pre></div>
-<p><a href="../reference/tools.html#contribute-py"><code>contribute.py</code></a> never uploads the <a href="../reference/tools.html#rddc-sidecar-confirm"><code>_sidecar.json.bak</code></a> that <a href="../reference/tools.html#rddc-sidecar-confirm"><code>confirm</code></a> keeps. Open <code>my-first-batch/_sidecar.json</code> and find these lines:</p>
+<p>The sidecar <code>my-first-batch/_sidecar.json</code> names the batch's folder and the file:</p>
 <div class="highlight"><pre><span></span><code><span class="nt">"url"</span><span class="p">:</span><span class="w"> </span><span class="s2">"s3://rapid-dev-provider-example/example-source-dev/first-batch-01/"</span><span class="p">,</span>
 <span class="nt">"sourceId"</span><span class="p">:</span><span class="w"> </span><span class="s2">"example-source-dev"</span><span class="p">,</span>
 <span class="nt">"batchId"</span><span class="p">:</span><span class="w"> </span><span class="s2">"first-batch-01"</span><span class="p">,</span>
@@ -2510,7 +2242,7 @@ my-first-batch/_sidecar.json: ok (0 errors, 1 warnings, 0 info)
 <span class="nt">"contentSize"</span><span class="p">:</span><span class="w"> </span><span class="s2">"86 B"</span><span class="p">,</span>
 <span class="nt">"md5"</span><span class="p">:</span><span class="w"> </span><span class="s2">"ce38f06c52ba9361c7c80601fcd0b940"</span><span class="p">,</span>
 </code></pre></div>
-<p>The <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>url</code></a> is the batch's folder in the bucket, <code>&lt;sourceId&gt;/&lt;batchId&gt;/</code>. The file's entry gives its RDDC class (<a href="https://sage-bionetworks.github.io/rddc-model/reference.html#fileobject-abstract"><code>additionalType</code></a>), its path inside that folder (<a href="https://sage-bionetworks.github.io/rddc-model/reference.html#fileobject-abstract"><code>contentUrl</code></a>), its size (<a href="https://sage-bionetworks.github.io/rddc-model/reference.html#fileobject-abstract"><code>contentSize</code></a>) and its <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#fileobject-abstract"><code>md5</code></a>.</p>
+<p>The file's entry gives its RDDC class (<a href="https://sage-bionetworks.github.io/rddc-model/reference.html#fileobject-abstract"><code>additionalType</code></a>), its path inside the batch's folder (<a href="https://sage-bionetworks.github.io/rddc-model/reference.html#fileobject-abstract"><code>contentUrl</code></a>), its size (<a href="https://sage-bionetworks.github.io/rddc-model/reference.html#fileobject-abstract"><code>contentSize</code></a>) and its <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#fileobject-abstract"><code>md5</code></a>.</p>
 <details class="example">
 <summary>The whole sidecar</summary>
 <p>The sidecar's long <a href="https://sage-bionetworks.github.io/rddc-model/foundations.html#json-ld-json-with-meaning-attached"><code>@context</code></a> is shortened here to <code>"…"</code>. Your sidecar's <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>@id</code></a> and <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>dateCreated</code></a> differ.</p>
@@ -2620,21 +2352,71 @@ my-first-batch/_sidecar.json: ok (0 errors, 1 warnings, 0 info)
 <span class="p">}</span>
 </code></pre></div>
 </details>
-<h2 id="5-upload-the-batch">5. Upload the batch<a class="headerlink" href="#5-upload-the-batch" title="Permanent link">&para;</a></h2>
-<p>Export your Synapse token, then run the upload command, <a href="../reference/tools.html#contribute-py"><code>contribute.py</code></a>, from the <a href="../reference/glossary.html#upload-task"><code>upload</code></a> task, with your <a href="../reference/glossary.html#sts-folder"><code>sts</code></a> folder's ID:</p>
+<h2 id="upload-the-batch">5. Upload the batch<a class="headerlink" href="#upload-the-batch" title="Permanent link">&para;</a></h2>
+<ol>
+<li>Export your <a href="../reference/glossary.html#personal-access-token">personal access token</a> as <code>SYNAPSE_AUTH_TOKEN</code>.</li>
+<li>Run the <a href="../reference/glossary.html#upload-task"><code>upload</code></a> task's <a href="../reference/tools.html#contribute-py"><code>contribute.py</code></a> command on the local folder.</li>
+</ol>
+<p><strong>Result:</strong> the script prints a line for each file it uploads or skips. Its last line, for the sidecar, ends with <code>indexing into &lt;folder&gt;/ has started</code>. The sidecar's arrival in the bucket starts a run of your batch.</p>
+<p><strong>Example:</strong></p>
 <div class="highlight"><pre><span></span><code><span class="go">export SYNAPSE_AUTH_TOKEN=&lt;your personal access token&gt;</span>
 <span class="go">python tools/contribute.py --sts-folder syn123 my-first-batch</span>
 </code></pre></div>
-<p>The script uploads the CSV, then the sidecar:</p>
 <div class="highlight"><pre><span></span><code>uploaded s3://rapid-dev-provider-example/example-source-dev/first-batch-01/registry/visits.csv
 uploaded s3://rapid-dev-provider-example/example-source-dev/first-batch-01/_sidecar.json; indexing into example-source-dev/first-batch-01/ has started
 </code></pre></div>
-<p>The sidecar's arrival has started a run of your batch.</p>
-<h2 id="6-wait-for-the-message">6. Wait for the message<a class="headerlink" href="#6-wait-for-the-message" title="Permanent link">&para;</a></h2>
-<p>The run first waits up to <a href="../reference/schemas.html#sync.submitter_wait_seconds">five minutes</a> for the record of who uploaded the sidecar, then registers the file. If you are on the project's <a href="../reference/schemas.html#notify.success"><code>notify.success</code></a> list, Synapse emails you a message with the subject <a href="outcomes-and-reports.html#messages"><code>RAPID intake: succeeded</code></a>. The message holds one line of notice, a link to the batch's report and the run's ID.</p>
-<p>If you are on no <a href="../reference/schemas.html#project.notify"><code>notify</code></a> list, wait about ten minutes and go on to the next step.</p>
-<h2 id="7-read-the-report">7. Read the report<a class="headerlink" href="#7-read-the-report" title="Permanent link">&para;</a></h2>
-<p>Open the report from the message's link, or find <code>intake-report example-source-dev first-batch-01</code> in the project's <a href="../reference/glossary.html#intake-reports-folder"><code>intake-reports</code></a> folder. The report has one row:</p>
+<p><a href="upload-with-other-tools.html">Uploading with other tools</a> gives the AWS CLI and boto3 commands that work with the same credentials.</p>
+<div class="admonition warning">
+<p class="admonition-title">Never upload through the Synapse website</p>
+<p>Synapse puts a file uploaded through its website into the <a href="../reference/glossary.html#sts-folder"><code>sts</code></a> folder, at a key of its own choosing, and no run registers it.</p>
+</div>
+<h3 id="what-contributepy-does">What <code>contribute.py</code> does<a class="headerlink" href="#what-contributepy-does" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Case</th>
+<th>What the script does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Every run</td>
+<td>Uploads every file in the local folder, whether the sidecar lists it or not, except hidden files and the <a href="../reference/tools.html#rddc-sidecar-confirm"><code>_sidecar.json.bak</code></a> that <a href="../reference/tools.html#rddc-sidecar-confirm"><code>rddc-sidecar confirm</code></a> keeps. It uploads the sidecar last, under its own name, to the folder that the sidecar's <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>url</code></a> names.</td>
+</tr>
+<tr>
+<td>A file already in the bucket</td>
+<td>Skips the file, even when your copy differs, since <a href="../reference/glossary.html#upload-credentials">upload credentials</a> never replace a file. Running the script again on the same folder uploads only the files still missing, then sends the same sidecar again.</td>
+</tr>
+<tr>
+<td>A file larger than 64 MiB</td>
+<td>Uploads the file in parts.</td>
+</tr>
+<tr>
+<td>No <a href="../reference/glossary.html#sidecar"><code>*_sidecar.json</code></a> at the folder's top, more than one, or one in a subfolder</td>
+<td>Stops before it uploads anything.</td>
+</tr>
+<tr>
+<td>A sidecar that is not a JSON object, or whose <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>url</code></a> is not <code>s3://&lt;bucket&gt;/&lt;folder&gt;/</code></td>
+<td>Stops before it uploads anything.</td>
+</tr>
+<tr>
+<td>A <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>url</code></a> in another bucket than the one the <a href="../reference/glossary.html#sts-folder"><code>sts</code></a> folder issues credentials for</td>
+<td>Stops before it uploads anything.</td>
+</tr>
+<tr>
+<td>An upload that outlasts the credentials' 12 hours</td>
+<td>Stops with an error before the sidecar goes up, so no run starts. Running the script again carries on where it stopped.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="wait-for-the-message">6. Wait for the message<a class="headerlink" href="#wait-for-the-message" title="Permanent link">&para;</a></h2>
+<ol>
+<li>Wait for the run. It first waits up to <a href="../reference/schemas.html#sync.submitter_wait_seconds"><code>SYNC.submitter_wait_seconds</code></a> (300 by default) for CloudTrail's record of who uploaded the sidecar, then registers the files. A larger batch takes longer.</li>
+<li>Read the message that Synapse emails to the project's <a href="../reference/schemas.html#project.notify"><code>notify</code></a> lists for the run's outcome. Its subject names the outcome, and its body links to the batch's <a href="../reference/glossary.html#report">report</a>.</li>
+<li>If you are on none of the outcome's lists, open the report in the project's <a href="../reference/glossary.html#intake-reports-folder"><code>intake-reports</code></a> folder instead.</li>
+</ol>
+<p><strong>Result:</strong> the message's subject is <code>RAPID intake: succeeded</code>, <code>RAPID intake: succeeded with findings</code> or <code>RAPID intake: failed</code>. <a href="after-the-run.html">After the run</a> says what each outcome means and what to do next.</p>
+<p><strong>Example:</strong> after a few minutes, the subject is <code>RAPID intake: succeeded</code>, and the report <code>intake-report example-source-dev first-batch-01</code> has one row:</p>
 <table>
 <thead>
 <tr>
@@ -2647,54 +2429,16 @@ uploaded s3://rapid-dev-provider-example/example-source-dev/first-batch-01/_side
 <tr>
 <td><code>registry/visits.csv</code></td>
 <td><a href="../reference/schemas.html#filestatus.registered"><code>REGISTERED</code></a></td>
-<td><a href="outcomes-and-reports.html#statuses"><code>created</code></a></td>
+<td><a href="after-the-run.html#registered-messages"><code>created</code></a></td>
 </tr>
 </tbody>
 </table>
-<p>The status <a href="../reference/schemas.html#filestatus.registered"><code>REGISTERED</code></a> with the message <a href="outcomes-and-reports.html#statuses"><code>created</code></a> means the run made a new Synapse file for the CSV.</p>
-<h2 id="8-find-the-file-in-synapse">8. Find the file in Synapse<a class="headerlink" href="#8-find-the-file-in-synapse" title="Permanent link">&para;</a></h2>
-<p>In the project, open the folders <code>example-source-dev</code>, <code>first-batch-01</code> and <code>registry</code>, then open <code>visits.csv</code>. The file's annotations include these:</p>
-<table>
-<thead>
-<tr>
-<th>Annotation</th>
-<th>Value</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><a href="../reference/schemas.html#fileannotations.rddcclass"><code>rddcClass</code></a></td>
-<td><code>TabularFile</code></td>
-</tr>
-<tr>
-<td><a href="../reference/schemas.html#fileannotations.modality"><code>modality</code></a></td>
-<td><code>clinical_tabular</code></td>
-</tr>
-<tr>
-<td><a href="../reference/schemas.html#fileannotations.recordcount"><code>recordCount</code></a></td>
-<td><code>3</code></td>
-</tr>
-<tr>
-<td><a href="../reference/schemas.html#fileannotations.synthetic"><code>synthetic</code></a></td>
-<td><code>true</code></td>
-</tr>
-<tr>
-<td><a href="../reference/schemas.html#fileannotations.batchid"><code>batchId</code></a></td>
-<td><code>first-batch-01</code></td>
-</tr>
-<tr>
-<td><a href="../reference/schemas.html#fileannotations.submittedby"><code>submittedBy</code></a></td>
-<td>your Synapse user ID</td>
-</tr>
-</tbody>
-</table>
-<p>The Synapse file points at the object in the bucket. Nothing was copied.</p>
-<h2 id="what-you-did">What you did<a class="headerlink" href="#what-you-did" title="Permanent link">&para;</a></h2>
-<p>You laid out a batch, drafted and validated its sidecar, uploaded the files with the sidecar last, and read the report of the run that the sidecar started. Every batch you send follows the same steps.</p>
+<p>The run registered the file as a Synapse file at <code>example-source-dev/first-batch-01/registry/visits.csv</code> in the project (<a href="find-your-files.html#open-one-file">Finding your files</a>).</p>
+<h2 id="next">Next<a class="headerlink" href="#next" title="Permanent link">&para;</a></h2>
 <ul>
-<li><a href="prepare-a-batch.html">Prepare and upload a batch</a> covers real data: choosing a batch ID, classes and sensitivity flags.</li>
-<li><a href="fix-a-batch.html">Fix a batch with findings</a> covers a report whose rows are not all <a href="../reference/schemas.html#filestatus.registered"><code>REGISTERED</code></a>.</li>
-<li>The RDDC model's <a href="https://sage-bionetworks.github.io/rddc-model/tutorial.html">sidecar tutorial</a> builds a sidecar by hand, field by field.</li>
+<li><a href="after-the-run.html">After the run</a>: each outcome, each report status and its fix, and when to send the batch again.</li>
+<li><a href="find-your-files.html">Finding your files</a>: the registered files, their annotations and the batch's file view.</li>
+<li>The RDDC model's <a href="https://sage-bionetworks.github.io/rddc-model/tutorial.html">sidecar tutorial</a>, which builds a sidecar by hand, field by field.</li>
 </ul>
 
 
@@ -2733,7 +2477,7 @@ uploaded s3://rapid-dev-provider-example/example-source-dev/first-batch-01/_side
       <nav class="md-footer__inner md-grid" aria-label="Footer" >
         
           
-          <a href="./intake-steps.html" class="md-footer__link md-footer__link--prev" aria-label="Previous: Intake, step by step">
+          <a href="./index.html" class="md-footer__link md-footer__link--prev" aria-label="Previous: Before you start">
             <div class="md-footer__button md-icon">
               
               <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7M19 12H5"/></svg>
@@ -2743,20 +2487,20 @@ uploaded s3://rapid-dev-provider-example/example-source-dev/first-batch-01/_side
                 Previous
               </span>
               <div class="md-ellipsis">
-                Intake, step by step
+                Before you start
               </div>
             </div>
           </a>
         
         
           
-          <a href="./prepare-a-batch.html" class="md-footer__link md-footer__link--next" aria-label="Next: Prepare and upload a batch">
+          <a href="./upload-with-other-tools.html" class="md-footer__link md-footer__link--next" aria-label="Next: Uploading with other tools">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 Next
               </span>
               <div class="md-ellipsis">
-                Prepare and upload a batch
+                Uploading with other tools
               </div>
             </div>
             <div class="md-footer__button md-icon">
