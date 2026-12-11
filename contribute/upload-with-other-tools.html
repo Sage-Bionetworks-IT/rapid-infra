@@ -2347,8 +2347,10 @@
 <span class="kn">import</span><span class="w"> </span><span class="nn">synapseclient</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">synapseclient.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">Folder</span>
 
+<span class="n">STS_FOLDER_ID</span> <span class="o">=</span> <span class="s2">"syn123"</span>  <span class="c1"># your sts folder's Synapse ID, in the upload task's command</span>
+
 <span class="n">syn</span> <span class="o">=</span> <span class="n">synapseclient</span><span class="o">.</span><span class="n">login</span><span class="p">(</span><span class="n">authToken</span><span class="o">=</span><span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"SYNAPSE_AUTH_TOKEN"</span><span class="p">))</span>
-<span class="nb">print</span><span class="p">(</span><span class="n">Folder</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="s2">"syn123"</span><span class="p">)</span><span class="o">.</span><span class="n">get_sts_storage_token</span><span class="p">(</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Folder</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="n">STS_FOLDER_ID</span><span class="p">)</span><span class="o">.</span><span class="n">get_sts_storage_token</span><span class="p">(</span>
     <span class="n">permission</span><span class="o">=</span><span class="s2">"read_write"</span><span class="p">,</span> <span class="n">output_format</span><span class="o">=</span><span class="s2">"shell"</span><span class="p">,</span> <span class="n">synapse_client</span><span class="o">=</span><span class="n">syn</span>
 <span class="p">))</span>
 </code></pre></div>
@@ -2358,16 +2360,18 @@
 </li>
 <li>
 <p>Upload the data files, then the sidecar, with <a href="../reference/tools.html#aws-s3-cp"><code>aws s3 cp</code></a>:</p>
-<div class="highlight"><pre><span></span><code><span class="go">aws s3 cp ./my-batch s3://rapid-dev-provider-example/example-source-dev/batch-01/ --recursive \</span>
+<div class="highlight"><pre><span></span><code><span class="go">BATCH=./my-batch  # your local batch folder, with _sidecar.json at its top</span>
+<span class="gp">DEST=s3://rapid-dev-provider-example/example-source-dev/batch-01/  # </span>your<span class="w"> </span>sidecar<span class="err">'</span>s<span class="w"> </span>url
+
+<span class="go">aws s3 cp "$BATCH" "$DEST" --recursive \</span>
 <span class="go">  --exclude "*_sidecar.json*" --acl bucket-owner-full-control --no-overwrite</span>
-<span class="go">aws s3 cp ./my-batch/_sidecar.json s3://rapid-dev-provider-example/example-source-dev/batch-01/ \</span>
-<span class="go">  --acl bucket-owner-full-control</span>
+<span class="go">aws s3 cp "$BATCH/_sidecar.json" "$DEST" --acl bucket-owner-full-control</span>
 </code></pre></div>
 </li>
 </ol>
 </div>
 <div class="tabbed-block">
-<p>The script gets the credentials with <a href="https://python-docs.synapse.org/en/stable/reference/experimental/sync/folder/#synapseclient.models.Folder.get_sts_storage_token"><code>Folder.get_sts_storage_token</code></a>, uploads each data file with <a href="https://boto3.amazonaws.com/v1/documentation/api/latest/reference/services/s3/client/put_object.html"><code>put_object</code></a>, skips one already in the bucket, and uploads the sidecar last:</p>
+<p>The script gets the credentials with <a href="https://python-docs.synapse.org/en/stable/reference/experimental/sync/folder/#synapseclient.models.Folder.get_sts_storage_token"><code>Folder.get_sts_storage_token</code></a>. It uploads each data file with <a href="https://boto3.amazonaws.com/v1/documentation/api/latest/reference/services/s3/client/put_object.html"><code>put_object</code></a>, or in parts if the file is larger than <code>PART_SIZE</code>, skips one already in the bucket, and uploads the sidecar last:</p>
 <div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
 
@@ -2376,36 +2380,71 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">botocore.exceptions</span><span class="w"> </span><span class="kn">import</span> <span class="n">ClientError</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">synapseclient.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">Folder</span>
 
+<span class="n">STS_FOLDER_ID</span> <span class="o">=</span> <span class="s2">"syn123"</span>  <span class="c1"># your sts folder's Synapse ID, in the upload task's command</span>
+<span class="n">BUCKET</span> <span class="o">=</span> <span class="s2">"rapid-dev-provider-example"</span>  <span class="c1"># your bucket's name</span>
+<span class="n">FOLDER</span> <span class="o">=</span> <span class="s2">"example-source-dev/batch-01/"</span>  <span class="c1"># the batch's folder in the bucket, &lt;sourceId&gt;/&lt;batchId&gt;/</span>
+<span class="n">BATCH</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="s2">"my-batch"</span><span class="p">)</span>  <span class="c1"># your local batch folder, with _sidecar.json at its top</span>
+<span class="n">PART_SIZE</span> <span class="o">=</span> <span class="mi">64</span> <span class="o">*</span> <span class="mi">1024</span> <span class="o">*</span> <span class="mi">1024</span>  <span class="c1"># a file larger than this goes up in parts; no need to change it</span>
+
 <span class="n">syn</span> <span class="o">=</span> <span class="n">synapseclient</span><span class="o">.</span><span class="n">login</span><span class="p">(</span><span class="n">authToken</span><span class="o">=</span><span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"SYNAPSE_AUTH_TOKEN"</span><span class="p">))</span>
-<span class="n">credentials</span> <span class="o">=</span> <span class="n">Folder</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="s2">"syn123"</span><span class="p">)</span><span class="o">.</span><span class="n">get_sts_storage_token</span><span class="p">(</span>
+<span class="n">credentials</span> <span class="o">=</span> <span class="n">Folder</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="n">STS_FOLDER_ID</span><span class="p">)</span><span class="o">.</span><span class="n">get_sts_storage_token</span><span class="p">(</span>
     <span class="n">permission</span><span class="o">=</span><span class="s2">"read_write"</span><span class="p">,</span> <span class="n">output_format</span><span class="o">=</span><span class="s2">"boto"</span><span class="p">,</span> <span class="n">synapse_client</span><span class="o">=</span><span class="n">syn</span>
 <span class="p">)</span>
 <span class="n">s3</span> <span class="o">=</span> <span class="n">boto3</span><span class="o">.</span><span class="n">client</span><span class="p">(</span><span class="s2">"s3"</span><span class="p">,</span> <span class="o">**</span><span class="n">credentials</span><span class="p">)</span>
 
-<span class="n">bucket</span><span class="p">,</span> <span class="n">folder</span> <span class="o">=</span> <span class="s2">"rapid-dev-provider-example"</span><span class="p">,</span> <span class="s2">"example-source-dev/batch-01/"</span>
-<span class="n">batch</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="s2">"my-batch"</span><span class="p">)</span>
-<span class="n">sidecar</span> <span class="o">=</span> <span class="n">batch</span> <span class="o">/</span> <span class="s2">"_sidecar.json"</span>
-<span class="k">for</span> <span class="n">path</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">p</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">batch</span><span class="o">.</span><span class="n">rglob</span><span class="p">(</span><span class="s2">"*"</span><span class="p">)</span> <span class="k">if</span> <span class="n">p</span><span class="o">.</span><span class="n">is_file</span><span class="p">()</span> <span class="ow">and</span> <span class="s2">"_sidecar.json"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">p</span><span class="o">.</span><span class="n">name</span><span class="p">):</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">upload_in_parts</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">key</span><span class="p">):</span>
+    <span class="n">size</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">PART_SIZE</span><span class="p">,</span> <span class="o">-</span><span class="p">(</span><span class="o">-</span><span class="n">path</span><span class="o">.</span><span class="n">stat</span><span class="p">()</span><span class="o">.</span><span class="n">st_size</span> <span class="o">//</span> <span class="mi">10_000</span><span class="p">))</span>  <span class="c1"># S3 takes at most 10,000 parts</span>
+    <span class="n">upload_id</span> <span class="o">=</span> <span class="n">s3</span><span class="o">.</span><span class="n">create_multipart_upload</span><span class="p">(</span>
+        <span class="n">Bucket</span><span class="o">=</span><span class="n">BUCKET</span><span class="p">,</span> <span class="n">Key</span><span class="o">=</span><span class="n">key</span><span class="p">,</span> <span class="n">ACL</span><span class="o">=</span><span class="s2">"bucket-owner-full-control"</span>
+    <span class="p">)[</span><span class="s2">"UploadId"</span><span class="p">]</span>
     <span class="k">try</span><span class="p">:</span>
-        <span class="n">s3</span><span class="o">.</span><span class="n">put_object</span><span class="p">(</span>
-            <span class="n">Bucket</span><span class="o">=</span><span class="n">bucket</span><span class="p">,</span>
-            <span class="n">Key</span><span class="o">=</span><span class="n">folder</span> <span class="o">+</span> <span class="n">path</span><span class="o">.</span><span class="n">relative_to</span><span class="p">(</span><span class="n">batch</span><span class="p">)</span><span class="o">.</span><span class="n">as_posix</span><span class="p">(),</span>
-            <span class="n">Body</span><span class="o">=</span><span class="n">path</span><span class="o">.</span><span class="n">read_bytes</span><span class="p">(),</span>
-            <span class="n">ACL</span><span class="o">=</span><span class="s2">"bucket-owner-full-control"</span><span class="p">,</span>
+        <span class="n">parts</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="k">with</span> <span class="n">path</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="s2">"rb"</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
+            <span class="k">for</span> <span class="n">number</span><span class="p">,</span> <span class="n">chunk</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="nb">iter</span><span class="p">(</span><span class="k">lambda</span><span class="p">:</span> <span class="n">f</span><span class="o">.</span><span class="n">read</span><span class="p">(</span><span class="n">size</span><span class="p">),</span> <span class="sa">b</span><span class="s2">""</span><span class="p">),</span> <span class="mi">1</span><span class="p">):</span>
+                <span class="n">part</span> <span class="o">=</span> <span class="n">s3</span><span class="o">.</span><span class="n">upload_part</span><span class="p">(</span>
+                    <span class="n">Bucket</span><span class="o">=</span><span class="n">BUCKET</span><span class="p">,</span> <span class="n">Key</span><span class="o">=</span><span class="n">key</span><span class="p">,</span> <span class="n">UploadId</span><span class="o">=</span><span class="n">upload_id</span><span class="p">,</span> <span class="n">PartNumber</span><span class="o">=</span><span class="n">number</span><span class="p">,</span> <span class="n">Body</span><span class="o">=</span><span class="n">chunk</span>
+                <span class="p">)</span>
+                <span class="n">parts</span><span class="o">.</span><span class="n">append</span><span class="p">({</span><span class="s2">"PartNumber"</span><span class="p">:</span> <span class="n">number</span><span class="p">,</span> <span class="s2">"ETag"</span><span class="p">:</span> <span class="n">part</span><span class="p">[</span><span class="s2">"ETag"</span><span class="p">]})</span>
+        <span class="n">s3</span><span class="o">.</span><span class="n">complete_multipart_upload</span><span class="p">(</span>
+            <span class="n">Bucket</span><span class="o">=</span><span class="n">BUCKET</span><span class="p">,</span>
+            <span class="n">Key</span><span class="o">=</span><span class="n">key</span><span class="p">,</span>
+            <span class="n">UploadId</span><span class="o">=</span><span class="n">upload_id</span><span class="p">,</span>
+            <span class="n">MultipartUpload</span><span class="o">=</span><span class="p">{</span><span class="s2">"Parts"</span><span class="p">:</span> <span class="n">parts</span><span class="p">},</span>
             <span class="n">IfNoneMatch</span><span class="o">=</span><span class="s2">"*"</span><span class="p">,</span>
         <span class="p">)</span>
+    <span class="k">except</span> <span class="ne">BaseException</span><span class="p">:</span>
+        <span class="n">s3</span><span class="o">.</span><span class="n">abort_multipart_upload</span><span class="p">(</span><span class="n">Bucket</span><span class="o">=</span><span class="n">BUCKET</span><span class="p">,</span> <span class="n">Key</span><span class="o">=</span><span class="n">key</span><span class="p">,</span> <span class="n">UploadId</span><span class="o">=</span><span class="n">upload_id</span><span class="p">)</span>
+        <span class="k">raise</span>
+
+
+<span class="n">sidecar</span> <span class="o">=</span> <span class="n">BATCH</span> <span class="o">/</span> <span class="s2">"_sidecar.json"</span>
+<span class="k">for</span> <span class="n">path</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">p</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">BATCH</span><span class="o">.</span><span class="n">rglob</span><span class="p">(</span><span class="s2">"*"</span><span class="p">)</span> <span class="k">if</span> <span class="n">p</span><span class="o">.</span><span class="n">is_file</span><span class="p">()</span> <span class="ow">and</span> <span class="s2">"_sidecar.json"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">p</span><span class="o">.</span><span class="n">name</span><span class="p">):</span>
+    <span class="n">key</span> <span class="o">=</span> <span class="n">FOLDER</span> <span class="o">+</span> <span class="n">path</span><span class="o">.</span><span class="n">relative_to</span><span class="p">(</span><span class="n">BATCH</span><span class="p">)</span><span class="o">.</span><span class="n">as_posix</span><span class="p">()</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">path</span><span class="o">.</span><span class="n">stat</span><span class="p">()</span><span class="o">.</span><span class="n">st_size</span> <span class="o">&gt;</span> <span class="n">PART_SIZE</span><span class="p">:</span>
+            <span class="n">upload_in_parts</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">key</span><span class="p">)</span>
+            <span class="k">continue</span>
+        <span class="k">with</span> <span class="n">path</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="s2">"rb"</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
+            <span class="n">s3</span><span class="o">.</span><span class="n">put_object</span><span class="p">(</span>
+                <span class="n">Bucket</span><span class="o">=</span><span class="n">BUCKET</span><span class="p">,</span>
+                <span class="n">Key</span><span class="o">=</span><span class="n">key</span><span class="p">,</span>
+                <span class="n">Body</span><span class="o">=</span><span class="n">f</span><span class="p">,</span>
+                <span class="n">ACL</span><span class="o">=</span><span class="s2">"bucket-owner-full-control"</span><span class="p">,</span>
+                <span class="n">IfNoneMatch</span><span class="o">=</span><span class="s2">"*"</span><span class="p">,</span>
+            <span class="p">)</span>
     <span class="k">except</span> <span class="n">ClientError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
         <span class="k">if</span> <span class="n">e</span><span class="o">.</span><span class="n">response</span><span class="p">[</span><span class="s2">"Error"</span><span class="p">][</span><span class="s2">"Code"</span><span class="p">]</span> <span class="o">!=</span> <span class="s2">"PreconditionFailed"</span><span class="p">:</span>
             <span class="k">raise</span>
         <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"skipped </span><span class="si">{</span><span class="n">path</span><span class="si">}</span><span class="s2">: it is in the bucket"</span><span class="p">)</span>
 <span class="n">s3</span><span class="o">.</span><span class="n">put_object</span><span class="p">(</span>
-    <span class="n">Bucket</span><span class="o">=</span><span class="n">bucket</span><span class="p">,</span>
-    <span class="n">Key</span><span class="o">=</span><span class="n">folder</span> <span class="o">+</span> <span class="n">sidecar</span><span class="o">.</span><span class="n">name</span><span class="p">,</span>
+    <span class="n">Bucket</span><span class="o">=</span><span class="n">BUCKET</span><span class="p">,</span>
+    <span class="n">Key</span><span class="o">=</span><span class="n">FOLDER</span> <span class="o">+</span> <span class="n">sidecar</span><span class="o">.</span><span class="n">name</span><span class="p">,</span>
     <span class="n">Body</span><span class="o">=</span><span class="n">sidecar</span><span class="o">.</span><span class="n">read_bytes</span><span class="p">(),</span>
     <span class="n">ACL</span><span class="o">=</span><span class="s2">"bucket-owner-full-control"</span><span class="p">,</span>
 <span class="p">)</span>
 </code></pre></div>
-<p>A single <a href="https://boto3.amazonaws.com/v1/documentation/api/latest/reference/services/s3/client/put_object.html"><code>put_object</code></a> takes up to 5 GB. A larger file goes up in parts, with <code>IfNoneMatch="*"</code> on <a href="https://boto3.amazonaws.com/v1/documentation/api/latest/reference/services/s3/client/complete_multipart_upload.html"><code>complete_multipart_upload</code></a>, as the <a class="autorefs autorefs-internal" title="contribute" href="../reference/api/tools.html#contribute"><code>contribute</code></a> module does.</p>
+<p>A single <a href="https://boto3.amazonaws.com/v1/documentation/api/latest/reference/services/s3/client/put_object.html"><code>put_object</code></a> takes at most 5 GB, so a file larger than <code>PART_SIZE</code> goes up in parts, as the <a class="autorefs autorefs-internal" title="contribute" href="../reference/api/tools.html#contribute"><code>contribute</code></a> module does. Only <a href="https://boto3.amazonaws.com/v1/documentation/api/latest/reference/services/s3/client/complete_multipart_upload.html"><code>complete_multipart_upload</code></a> takes <code>IfNoneMatch="*"</code>, so S3 refuses a file already in the bucket at the end of its upload, and the script then aborts the upload so that no parts are left behind.</p>
 </div>
 </div>
 </div>
