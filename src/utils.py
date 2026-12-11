@@ -5,6 +5,8 @@ from typing import Any, Dict
 
 import yaml
 
+from src import config_schema
+
 # sandbox: a personal test account, deployed from a laptop (config/aws/sandbox.yaml); never by CI
 VALID_ENVS = {"dev", "prod", "sandbox"}
 
@@ -12,9 +14,6 @@ VALID_ENVS = {"dev", "prod", "sandbox"}
 # without dots: the bucket name is in its stack's name, where dots are not allowed (and AWS
 # advises against them, as they break virtual-hosted-style HTTPS)
 _BUCKET_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$")
-_SYNAPSE_PRINCIPAL = re.compile(r"^\d+$")
-
-_BUCKET_LIST_FIELDS = ("synapse_owner_ids", "s3_user_arns", "s3_admin_arns", "deny_delete_arns")
 
 
 def _deep_merge(base: dict, override: dict) -> dict:
@@ -84,46 +83,15 @@ def _read_file(path: Path) -> Dict[str, Any]:
 
 
 def validate_config(config: Dict[str, Any]) -> None:
-    """Fail synth early, with the offending key, instead of at deploy time."""
-    for key in ("PROJECT_NAME", "SYNAPSE", "SYNC"):
-        if key not in config:
-            raise ValueError(f"Missing config key {key}")
-
-    service_account = str(config["SYNAPSE"].get("service_account_id", ""))
-    if not _SYNAPSE_PRINCIPAL.match(service_account):
-        raise ValueError(
-            f"SYNAPSE.service_account_id must be a numeric Synapse user ID, got '{service_account}'"
-        )
-
-    account = config.get("AWS_ACCOUNT")
-    if account is not None and not re.fullmatch(r"\d{12}", str(account)):
-        raise ValueError(f"AWS_ACCOUNT must be a 12-digit AWS account ID, got '{account}'")
-
-    sidecar = config["SYNC"].get("sidecar_filename", "")
-    if not sidecar or "/" in sidecar:
-        raise ValueError(f"SYNC.sidecar_filename must be a file name, got '{sidecar}'")
-
+    """
+    Fail synth early, naming the offending key, instead of at deploy time: the config must follow
+    the AwsConfig schema (schema/src/), and no two buckets may have the same bucket_name.
+    """
+    config_schema.check("AwsConfig", config)
     seen = set()
     for i, bucket in enumerate(config.get("BUCKETS") or []):
-        where = f"BUCKETS[{i}]"
-        _validate_bucket(where, bucket)
         if bucket["bucket_name"] in seen:
             raise ValueError(
-                f"{where}.bucket_name '{bucket['bucket_name']}' is used by another bucket"
+                f"BUCKETS[{i}].bucket_name '{bucket['bucket_name']}' is used by another bucket"
             )
         seen.add(bucket["bucket_name"])
-
-
-def _validate_bucket(where: str, bucket: Dict[str, Any]) -> None:
-    if not bucket.get("bucket_name"):
-        raise ValueError(f"{where}.bucket_name is required")
-    if not _BUCKET_NAME.match(bucket["bucket_name"]):
-        raise ValueError(
-            f"{where}.bucket_name '{bucket['bucket_name']}' must match {_BUCKET_NAME.pattern}"
-        )
-    for field in _BUCKET_LIST_FIELDS:
-        if not isinstance(bucket.get(field, []), list):
-            raise ValueError(f"{where}.{field} must be a list")
-    for owner in bucket.get("synapse_owner_ids", []):
-        if not _SYNAPSE_PRINCIPAL.match(str(owner)):
-            raise ValueError(f"{where}.synapse_owner_ids: '{owner}' is not a numeric Synapse ID")

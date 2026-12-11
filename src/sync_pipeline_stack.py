@@ -1,5 +1,3 @@
-import json
-
 import aws_cdk as cdk
 from aws_cdk import aws_cloudwatch as cw
 from aws_cdk import aws_cloudwatch_actions as cw_actions
@@ -36,7 +34,7 @@ class SyncPipelineStack(cdk.Stack):
           → EventBridge rule: key ends with /sidecar.json, bucket is a configured one
             → Step Functions:
                 Prepare         read + validate the sidecar, find the bucket's Synapse project
-                                (by name, from config)
+                                (by name) and its service account's PAT secret, from config
                 ResolveStorage  the project's ID and its storage location on the bucket, looked
                                 up, never created: tools/setup_synapse_projects.py sets them up
                                 after every deploy. Missing: the execution fails at once
@@ -63,21 +61,24 @@ class SyncPipelineStack(cdk.Stack):
 
         sidecar_filename = sync_config["sidecar_filename"]
         bucket_names = [b["bucket_name"] for b in buckets]
-        # The project each bucket indexes into, from the Synapse template (bucket_name → name)
-        bucket_projects = {name: project_names[name] for name in bucket_names}
         bucket_arns = [f"arn:{self.partition}:s3:::{name}" for name in bucket_names]
         object_arns = [f"{arn}/*" for arn in bucket_arns]
 
         # -------------------
-        # Synapse service account PAT. Created with a placeholder value; the deploy workflow
-        # sets it to the GitHub environment's SYNAPSE_AUTH_TOKEN (sandbox: README, by hand).
+        # One personal access token (PAT) secret per Synapse service account (BUCKETS
+        # service_account_id), shared by its buckets. Created with a placeholder value; the deploy
+        # workflow sets each secret to the GitHub environment's SYNAPSE_AUTH_TOKEN_<id> (in
+        # sandbox, set by hand as the README describes).
         # -------------------
-        self.pat_secret = secretsmanager.Secret(
-            self,
-            "SynapsePat",
-            secret_name=f"{construct_id}/synapse-pat",
-            description="Synapse personal access token of the S3 sync service account",
-        )
+        self.pat_secrets = {
+            account: secretsmanager.Secret(
+                self,
+                f"SynapsePat{account}",
+                secret_name=f"{construct_id}/synapse-pat/{account}",
+                description=f"Synapse personal access token of service account {account}",
+            )
+            for account in sorted({str(b["service_account_id"]) for b in buckets})
+        }
 
         # -------------------
         # Prepare Lambda: sidecar event → {bucket, prefix, project_id}
@@ -89,10 +90,7 @@ class SyncPipelineStack(cdk.Stack):
             architecture=_ARCH,
             handler="prepare.handler",
             code=lambda_.Code.from_asset("src/lambda_prepare"),
-            environment={
-                "SIDECAR_FILENAME": sidecar_filename,
-                "BUCKET_PROJECTS": json.dumps(bucket_projects, sort_keys=True),
-            },
+            environment={"SIDECAR_FILENAME": sidecar_filename},
             timeout=cdk.Duration.seconds(30),
             memory_size=256,
             log_group=logs.LogGroup(
@@ -111,7 +109,6 @@ class SyncPipelineStack(cdk.Stack):
         # -------------------
         synapse_env = {
             "SIDECAR_FILENAME": sidecar_filename,
-            "SYNAPSE_PAT_SECRET_ARN": self.pat_secret.secret_arn,
             # Python hides DeprecationWarning by default; log synapseclient's (once per call site)
             # so a deprecation shows up before the major version that removes it
             "PYTHONWARNINGS": "default::DeprecationWarning",
@@ -143,7 +140,6 @@ class SyncPipelineStack(cdk.Stack):
                 self, "SyncFunctionLogs", retention=logs.RetentionDays.ONE_YEAR
             ),
         )
-        self.pat_secret.grant_read(self.sync_fn)
         self.sync_fn.add_to_role_policy(
             iam.PolicyStatement(actions=["s3:GetObject"], resources=object_arns)
         )
@@ -163,7 +159,9 @@ class SyncPipelineStack(cdk.Stack):
                 self, "ResolveStorageFunctionLogs", retention=logs.RetentionDays.ONE_YEAR
             ),
         )
-        self.pat_secret.grant_read(self.storage_fn)
+        for secret in self.pat_secrets.values():
+            secret.grant_read(self.sync_fn)
+            secret.grant_read(self.storage_fn)
 
         # -------------------
         # Per-run results (one JSON result per file), written by the Distributed Map
@@ -185,10 +183,28 @@ class SyncPipelineStack(cdk.Stack):
         # -------------------
         # State machine
         # -------------------
+        # Each bucket's settings, in the definition rather than Lambda environment variables
+        # (4 KB in all)
+        sources = {
+            b["bucket_name"]: {
+                "project_name": project_names[b["bucket_name"]],
+                "service_account_id": str(b["service_account_id"]),
+                "pat_secret_arn": self.pat_secrets[str(b["service_account_id"])].secret_arn,
+            }
+            for b in buckets
+        }
         prepare = tasks.LambdaInvoke(
             self,
             "Prepare",
             lambda_function=self.prepare_fn,
+            payload=sfn.TaskInput.from_object(
+                {
+                    "detail": sfn.JsonPath.entire_payload,
+                    "runId": sfn.JsonPath.string_at("$$.Execution.Name"),
+                    "executionArn": sfn.JsonPath.string_at("$$.Execution.Id"),
+                    "sources": sources,
+                }
+            ),
             payload_response_only=True,
         )
 
@@ -234,6 +250,7 @@ class SyncPipelineStack(cdk.Stack):
                 "bucket": sfn.JsonPath.string_at("$.bucket"),
                 "project_id": sfn.JsonPath.string_at("$.storage.project_id"),
                 "storage_location_id": sfn.JsonPath.number_at("$.storage.storage_location_id"),
+                "pat_secret_arn": sfn.JsonPath.string_at("$.pat_secret_arn"),
                 "key": sfn.JsonPath.string_at("$$.Map.Item.Value.Key"),
             },
             max_concurrency=sync_config["max_concurrency"],
@@ -354,5 +371,7 @@ class SyncPipelineStack(cdk.Stack):
         )
 
         cdk.CfnOutput(self, "SyncStateMachineArn", value=self.state_machine.state_machine_arn)
-        cdk.CfnOutput(self, "SynapsePatSecretArn", value=self.pat_secret.secret_arn)
+        # Read by the deploy workflow, which sets each secret from SYNAPSE_AUTH_TOKEN_<id>
+        for account, secret in self.pat_secrets.items():
+            cdk.CfnOutput(self, f"SynapsePatSecretArn{account}", value=secret.secret_arn)
         cdk.CfnOutput(self, "ResultsBucketName", value=self.results_bucket.bucket_name)

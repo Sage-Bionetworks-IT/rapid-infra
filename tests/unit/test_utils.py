@@ -8,11 +8,12 @@ from src.utils import _deep_merge, load_context_config, validate_config
 
 VALID = {
     "PROJECT_NAME": "rapid",
-    "SYNAPSE": {"aws_account_id": "325565585839", "service_account_id": "1234567"},
+    "SYNAPSE": {"aws_account_id": "325565585839"},
     "SYNC": {"sidecar_filename": "sidecar.json"},
+    # One service account can serve several buckets
     "BUCKETS": [
-        {"bucket_name": "rapid-test-a"},
-        {"bucket_name": "rapid-test-b"},
+        {"bucket_name": "rapid-test-a", "service_account_id": "1234567"},
+        {"bucket_name": "rapid-test-b", "service_account_id": "1234567"},
     ],
 }
 
@@ -88,15 +89,15 @@ class TestLoadContextConfig:
         assert load_context_config("dev", str(tmp_path)) == data
 
     def test_base_config_deep_merging(self, tmp_path):
+        base_sync = {**VALID["SYNC"], "max_concurrency": 10, "tolerated_failure_percentage": 5}
+        _write(tmp_path / "base.yaml", {**VALID, "ALARM_EMAIL": "a@example.org", "SYNC": base_sync})
         _write(
-            tmp_path / "base.yaml",
-            {**VALID, "SHARED": "from_base", "NESTED": {"concurrency": 10, "retention": 90}},
+            tmp_path / "dev.yaml", {"ALARM_EMAIL": "b@example.org", "SYNC": {"max_concurrency": 5}}
         )
-        _write(tmp_path / "dev.yaml", {"SHARED": "from_env", "NESTED": {"concurrency": 5}})
         assert load_context_config("dev", str(tmp_path)) == {
             **VALID,
-            "SHARED": "from_env",
-            "NESTED": {"concurrency": 5, "retention": 90},
+            "ALARM_EMAIL": "b@example.org",
+            "SYNC": {**base_sync, "max_concurrency": 5},
         }
 
     def test_no_base_config(self, tmp_path):
@@ -122,7 +123,7 @@ class TestLoadContextConfig:
 
     def test_merged_config_is_validated(self, tmp_path):
         _write(tmp_path / "dev.yaml", {"TAGS": {}})
-        with pytest.raises(ValueError, match="Missing config key PROJECT_NAME"):
+        with pytest.raises(ValueError, match="'PROJECT_NAME' is a required property"):
             load_context_config("dev", str(tmp_path))
 
 
@@ -131,7 +132,7 @@ def test_valid_config_passes():
 
 
 def test_missing_project_name_rejected():
-    with pytest.raises(ValueError, match="Missing config key PROJECT_NAME"):
+    with pytest.raises(ValueError, match="'PROJECT_NAME' is a required property"):
         validate_config({})
 
 
@@ -139,13 +140,18 @@ def test_missing_project_name_rejected():
     "changes, message",
     [
         ({"BUCKETS__1__bucket_name": "rapid-test-a"}, "used by another bucket"),
-        ({"BUCKETS__0__bucket_name": "Not_A_Bucket"}, "must match"),
-        ({"BUCKETS__0__bucket_name": "rapid.test.a"}, "must match"),  # dots break stack names
-        ({"BUCKETS__0__synapse_owner_ids": ["jdoe"]}, "not a numeric Synapse ID"),
-        ({"BUCKETS__0__s3_user_arns": "arn:aws:iam::1:root"}, "must be a list"),
-        ({"SYNAPSE__service_account_id": "TODO"}, "service_account_id"),
-        ({"SYNC__sidecar_filename": "a/sidecar.json"}, "sidecar_filename"),
-        ({"AWS_ACCOUNT": "dnt-dev"}, "12-digit"),
+        ({"BUCKETS__0__bucket_name": "Not_A_Bucket"}, r"BUCKETS\[0\].bucket_name: "),
+        # Dots break stack names
+        ({"BUCKETS__0__bucket_name": "rapid.test.a"}, r"BUCKETS\[0\].bucket_name: "),
+        (
+            {"BUCKETS__0__synapse_owners": {"user_ids": ["jdoe"]}},
+            r"BUCKETS\[0\].synapse_owners.user_ids\[0\]: 'jdoe' is not of type 'integer'",
+        ),
+        ({"BUCKETS__1__service_account_id": "TODO"}, r"BUCKETS\[1\].service_account_id: "),
+        ({"SYNC__sidecar_filename": "a/sidecar.json"}, "SYNC.sidecar_filename: "),
+        ({"AWS_ACCOUNT": "dnt-dev"}, "AWS_ACCOUNT: "),
+        # A misspelled key
+        ({"SYNC__max_concurency": 5}, r"SYNC: .* \('max_concurency' was unexpected\)"),
     ],
 )
 def test_invalid_config_rejected(changes, message):
@@ -156,5 +162,12 @@ def test_invalid_config_rejected(changes, message):
 def test_missing_bucket_field_rejected():
     config = copy.deepcopy(VALID)
     del config["BUCKETS"][0]["bucket_name"]
-    with pytest.raises(ValueError, match=r"BUCKETS\[0\].bucket_name is required"):
+    with pytest.raises(ValueError, match=r"BUCKETS\[0\]: 'bucket_name' is a required property"):
+        validate_config(config)
+
+
+def test_missing_service_account_rejected():
+    config = copy.deepcopy(VALID)
+    del config["BUCKETS"][1]["service_account_id"]
+    with pytest.raises(ValueError, match=r"BUCKETS\[1\]: 'service_account_id' is a required"):
         validate_config(config)

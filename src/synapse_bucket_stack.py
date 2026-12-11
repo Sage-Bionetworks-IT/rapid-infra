@@ -17,7 +17,7 @@ class SynapseBucketStack(cdk.Stack):
     - Bucket policy: Synapse's AWS account may list the bucket and read/write objects, as
       Synapse needs for uploads/downloads through Synapse clients
     - owner.txt at the root, listing the Synapse users/teams allowed to create a storage
-      location on the bucket (always including the sync service account)
+      location on the bucket (always including the bucket's service account)
     - CORS for browser uploads from synapse.org
     - The bucket is retained when the stack is deleted
     - `data_store_tags` (config DATA_STORE_TAGS) on the bucket, e.g. Vanta's data classification
@@ -33,7 +33,6 @@ class SynapseBucketStack(cdk.Stack):
         construct_id: str,
         bucket_config: dict,
         synapse_aws_account_id: str,
-        synapse_service_account_id: str,
         data_store_tags: dict | None = None,
         **kwargs,
     ) -> None:
@@ -47,7 +46,7 @@ class SynapseBucketStack(cdk.Stack):
             block_public_access=s3.BlockPublicAccess.BLOCK_ALL,
             object_ownership=s3.ObjectOwnership.BUCKET_OWNER_ENFORCED,
             enforce_ssl=True,
-            versioned=bool(bucket_config.get("versioned", False)),
+            versioned=True,
             removal_policy=cdk.RemovalPolicy.RETAIN,
             cors=[
                 s3.CorsRule(
@@ -78,14 +77,11 @@ class SynapseBucketStack(cdk.Stack):
             )
         )
 
-        # Synapse plus any extra read/write users get the same access
-        rw_principals = [iam.AccountPrincipal(synapse_aws_account_id)] + [
-            iam.ArnPrincipal(arn) for arn in bucket_config.get("s3_user_arns", [])
-        ]
+        synapse = iam.AccountPrincipal(synapse_aws_account_id)
         self.bucket.add_to_resource_policy(
             iam.PolicyStatement(
                 sid="ReadAccess",
-                principals=rw_principals,
+                principals=[synapse],
                 actions=["s3:ListBucket*", "s3:GetBucketLocation"],
                 resources=[self.bucket.bucket_arn],
             )
@@ -93,41 +89,22 @@ class SynapseBucketStack(cdk.Stack):
         self.bucket.add_to_resource_policy(
             iam.PolicyStatement(
                 sid="WriteAccess",
-                principals=rw_principals,
+                principals=[synapse],
                 actions=["s3:*Object*", "s3:*MultipartUpload*"],
                 resources=[self.bucket.arn_for_objects("*")],
             )
         )
 
-        admin_arns = bucket_config.get("s3_admin_arns", [])
-        if admin_arns:
-            self.bucket.add_to_resource_policy(
-                iam.PolicyStatement(
-                    sid="AdminAccess",
-                    principals=[iam.ArnPrincipal(arn) for arn in admin_arns],
-                    actions=["s3:*"],
-                    resources=[self.bucket.bucket_arn, self.bucket.arn_for_objects("*")],
-                )
-            )
-
-        deny_delete_arns = bucket_config.get("deny_delete_arns", [])
-        if deny_delete_arns:
-            self.bucket.add_to_resource_policy(
-                iam.PolicyStatement(
-                    sid="DenyDeleteObject",
-                    effect=iam.Effect.DENY,
-                    principals=[iam.ArnPrincipal(arn) for arn in deny_delete_arns],
-                    actions=["s3:*Delete*"],
-                    resources=[self.bucket.arn_for_objects("*")],
-                )
-            )
-
         # owner.txt proves bucket ownership to Synapse when a storage location is created. The
         # creator must be listed, and only the storage location's creator may create file
-        # handles in it, so the sync service account is always included.
-        owners = [str(o) for o in bucket_config.get("synapse_owner_ids", [])]
-        if str(synapse_service_account_id) not in owners:
-            owners.append(str(synapse_service_account_id))
+        # handles in it, so the bucket's service account is always included.
+        service_account_id = str(bucket_config["service_account_id"])
+        synapse_owners = bucket_config.get("synapse_owners", {})
+        owners = [
+            str(o) for o in synapse_owners.get("team_ids", []) + synapse_owners.get("user_ids", [])
+        ]
+        if service_account_id not in owners:
+            owners.append(service_account_id)
         put_owner_file = cr.AwsSdkCall(
             service="S3",
             action="putObject",
@@ -137,7 +114,7 @@ class SynapseBucketStack(cdk.Stack):
                 "Body": ",".join(owners),
                 "ContentType": "text/plain",
             },
-            # A new owner list replaces the resource, so the file is rewritten
+            # The ID holds the owner list, so a new list replaces the resource and rewrites the file
             physical_resource_id=cr.PhysicalResourceId.of(f"owner.txt:{','.join(owners)}"),
         )
         owner_file = cr.AwsCustomResource(
@@ -150,10 +127,10 @@ class SynapseBucketStack(cdk.Stack):
             ),
             install_latest_aws_sdk=False,
         )
-        # The policy must exist first: with enforce_ssl the bucket policy is created anyway
+        # Write owner.txt after the bucket policy exists; enforce_ssl always creates that policy
         owner_file.node.add_dependency(self.bucket.policy)
 
         cdk.CfnOutput(self, "BucketName", value=self.bucket.bucket_name)
         cdk.CfnOutput(self, "BucketArn", value=self.bucket.bucket_arn)
         # Read by tools/setup_synapse_projects.py (from the CDK outputs), which must run as this user
-        cdk.CfnOutput(self, "SynapseServiceAccountId", value=str(synapse_service_account_id))
+        cdk.CfnOutput(self, "SynapseServiceAccountId", value=service_account_id)
