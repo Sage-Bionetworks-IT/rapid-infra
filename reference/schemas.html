@@ -1,0 +1,4025 @@
+
+
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="How RAPID intake registers data uploaded to S3 as files in Synapse">
+      
+      
+      
+        <link rel="canonical" href="https://sage-bionetworks-it.github.io/rapid-infra/reference/schemas.html">
+      
+      
+      
+      
+        <link rel="prev" href="./index.html">
+      
+      
+        <link rel="next" href="./stacks.html">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="zensical-0.1.6">
+    
+    
+      
+        <title>Configuration and records - RAPID intake</title>
+      
+    
+    
+      
+        
+      
+      <link rel="stylesheet" href="../assets/stylesheets/modern/main.66234c7e.min.css">
+      
+        
+          
+        
+        <link rel="stylesheet" href="../assets/stylesheets/modern/palette.b60ce83d.min.css">
+      
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter:300,300i,400,400i,500,500i,700,700i%7CJetBrains+Mono:400,400i,700,700i&amp;display=fallback">
+        <style>:root{--md-text-font:"Inter";--md-code-font:"JetBrains Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../stylesheets/synapse.css">
+    
+    <script>__md_scope=new URL("..",location),__md_scope.pathname.endsWith("/")||(__md_scope=new URL(__md_scope.pathname+"/",location)),__md_hash=e=>[...e].reduce((e,t)=>(e<<5)-e+t.charCodeAt(0),0),__md_get=(e,t=localStorage,_=__md_scope)=>JSON.parse(t.getItem(_.pathname+"."+e)),__md_set=(e,t,_=localStorage,a=__md_scope)=>{try{_.setItem(a.pathname+"."+e,JSON.stringify(t))}catch(e){}},document.documentElement.setAttribute("data-platform",navigator.platform)</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer" aria-hidden="true"></label>
+    <div data-md-component="skip">
+      <a href="#__skip" class="md-skip">
+        Skip to content
+      </a>
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../index.html" title="RAPID intake" class="md-header__button md-logo" aria-label="RAPID intake" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-book-open" viewBox="0 0 24 24"><path d="M12 5v16M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-menu" viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16"/></svg>
+      <span class="md-visually-hidden">Navigation</span>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            RAPID intake
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Configuration and records
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="None" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-hidden="true"  type="radio" name="__palette" id="__palette_0">
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>
+          <span class="md-visually-hidden">Search</span>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog" aria-label="Search">
+  <button type="button" class="md-search__button">
+    Search
+  </button>
+</div>
+      
+    
+    <div class="md-header__source">
+      
+        <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    rapid-infra
+  </div>
+</a>
+      
+    </div>
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../index.html" class="md-tabs__link">
+        
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="../contribute/index.html" class="md-tabs__link">
+          
+  
+  Contribute data
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="../how-it-works/index.html" class="md-tabs__link">
+          
+  
+  How it works
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="../develop/index.html" class="md-tabs__link">
+          
+  
+  Develop
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+      
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="./index.html" class="md-tabs__link">
+          
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../index.html" title="RAPID intake" class="md-nav__button md-logo" aria-label="RAPID intake" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-book-open" viewBox="0 0 24 24"><path d="M12 5v16M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z"/></svg>
+
+    </a>
+    RAPID intake
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    rapid-infra
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../index.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Home
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../contribute/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Contribute data
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2" id="__nav_2_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Contribute data
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../contribute/intake-steps.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Intake, step by step
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../contribute/first-batch.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Send your first batch
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_4" id="__nav_2_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  How-to guides
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_4_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2_4">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  How-to guides
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../contribute/prepare-a-batch.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Prepare and upload a batch
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../contribute/upload-with-other-tools.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Upload with other tools
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../contribute/fix-a-batch.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Fix a batch with findings
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../contribute/send-a-corrected-batch.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Send a corrected batch
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../contribute/find-your-files.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Find your files in Synapse
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_5" id="__nav_2_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Reference
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_5_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2_5">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Reference
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../contribute/outcomes-and-reports.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Outcomes, messages and reports
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../contribute/checks.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  What a run checks
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../how-it-works/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  How it works
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_3">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  How it works
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-it-works/run.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  A run, step by step
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-it-works/access.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Storage and access
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-it-works/synapse.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  What Synapse gets
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-it-works/sending-again.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Sending a batch again
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-it-works/observability.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Observability
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-it-works/decisions.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Decisions and limits
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../develop/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Develop
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_4" id="__nav_4_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_4">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Develop
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../develop/setup.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Set up and run the tests
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_3" id="__nav_4_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  How-to guides
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_3_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_4_3">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  How-to guides
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../develop/add-a-provider.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Add a provider
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../develop/deploy.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Deploy
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../develop/change-config.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Change the configuration
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../develop/extend.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Extend the pipeline
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../develop/validator.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Move to a new validator commit
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../develop/site.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Regenerate the schemas and the site
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../develop/code-tour.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Code tour
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" checked>
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="./index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Reference
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_5" id="__nav_5_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="true">
+            <label class="md-nav__title" for="__nav_5">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Reference
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Configuration and records
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="schemas.html" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Configuration and records
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#adding-a-provider" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Adding a provider
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#configuration" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Configuration
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Configuration">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#awsconfig" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        AwsConfig
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#sync" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Sync
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#telemetry" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Telemetry
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#bucket" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Bucket
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#principals" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Principals
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#synapsetemplate" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        SynapseTemplate
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#project" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Project
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#acl" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Acl
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#assignees" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Assignees
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#notify" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Notify
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#pipeline-objects" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Pipeline objects
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Pipeline objects">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#fileannotations" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        FileAnnotations
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#filestatus" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        FileStatus
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#outcome" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Outcome
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#outcomerow" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        OutcomeRow
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#reportrow" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        ReportRow
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#runcontext" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        RunContext
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#runoutcome" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        RunOutcome
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./stacks.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Stacks and AWS resources
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./lambdas.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Lambda functions
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./telemetry.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Logs, metrics and traces
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./tools.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Command-line tools
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_7" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="./api/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Python API
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_5_7" id="__nav_5_7_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_7_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_5_7">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Python API
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./api/cdk-app.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  CDK app
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./api/config.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Configuration
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./api/shared.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Shared modules
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./api/prepare.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Prepare bundle
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./api/sync.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Sync bundle
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./api/explorer.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Run explorer
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./api/tools.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Tools
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./glossary.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Glossary
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  
+                    
+                    
+                    
+                      
+                    
+                    
+                      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+                      <div class="md-sidebar-button__wrapper">
+                        <label class="md-sidebar-button" for="__toc"></label>
+                      </div>
+                    
+                  
+                  <div class="md-sidebar__inner">
+                    
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#adding-a-provider" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Adding a provider
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#configuration" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Configuration
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Configuration">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#awsconfig" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        AwsConfig
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#sync" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Sync
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#telemetry" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Telemetry
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#bucket" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Bucket
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#principals" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Principals
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#synapsetemplate" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        SynapseTemplate
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#project" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Project
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#acl" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Acl
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#assignees" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Assignees
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#notify" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Notify
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#pipeline-objects" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Pipeline objects
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Pipeline objects">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#fileannotations" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        FileAnnotations
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#filestatus" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        FileStatus
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#outcome" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Outcome
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#outcomerow" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        OutcomeRow
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#reportrow" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        ReportRow
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#runcontext" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        RunContext
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#runoutcome" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        RunOutcome
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+                
+
+
+
+  
+
+
+  <nav class="md-path" aria-label="Navigation" >
+    <ol class="md-path__list">
+      
+        
+  
+  
+    <li class="md-path__item">
+      <a href="../index.html" class="md-path__link">
+        
+  
+  <span class="md-ellipsis">
+    Home
+  </span>
+
+      </a>
+    </li>
+  
+
+      
+      
+        
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+    
+      <li class="md-path__item">
+        <a href="./index.html" class="md-path__link">
+          
+  
+  <span class="md-ellipsis">
+    Reference
+  </span>
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ol>
+  </nav>
+
+              
+              <article class="md-content__inner md-typeset">
+                <a id="__skip" tabindex="-1"></a>
+                
+                  
+
+  
+  
+
+
+<h1 id="configuration-and-record-schemas">Configuration and records<a class="headerlink" href="#configuration-and-record-schemas" title="Permanent link">&para;</a></h1>
+<!-- Written by tools/make_schema_docs.py from schema/src/: edit the files there, then run it. -->
+
+<p>Every key of the two config files, and every record the pipeline writes. The same schemas are in <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/schema/rapid-config.schema.json">rapid-config.schema.json</a> (one draft-07 document) and <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/schema/openapi.json">openapi.json</a> (OpenAPI 3.1 components). <a href="../contribute/intake-steps.html">Intake, step by step</a> puts them in the order a batch meets them.</p>
+<h2 id="adding-a-provider">Adding a provider<a class="headerlink" href="#adding-a-provider" title="Permanent link">&para;</a></h2>
+<p>A provider needs one entry in each config file, added in one pull request into the environment's branch, <a href="../develop/index.html#environments"><code>dev</code></a> or <a href="../develop/index.html#environments"><code>prod</code></a>. Merging the pull request deploys the provider. Each comment says what its key does, and the <a href="#awsconfig">AwsConfig</a> and <a href="#synapsetemplate">SynapseTemplate</a> tables describe every key. <a href="../develop/add-a-provider.html">Add a provider</a> gives the steps, with the checks to run first.</p>
+<div class="highlight"><pre><span></span><code><span class="c1"># config/aws/dev.yaml</span>
+<span class="nt">BUCKETS</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">bucket_name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">rapid-dev-provider-example</span><span class="w">  </span><span class="c1"># the S3 bucket's name, globally unique; it also ends the stack's name</span>
+<span class="w">    </span><span class="nt">service_account_id</span><span class="p">:</span><span class="w"> </span><span class="s">"3631461"</span><span class="w">    </span><span class="c1"># the Synapse user the pipeline runs as for this bucket</span>
+<span class="w">    </span><span class="nt">source_id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">example-source-dev</span><span class="w">    </span><span class="c1"># a sidecar's sourceId must equal it</span>
+<span class="w">    </span><span class="nt">contributor_id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">example-contributor-dev</span><span class="w">  </span><span class="c1"># a sidecar's contributorId must equal it</span>
+<span class="w">    </span><span class="nt">synapse_owners</span><span class="p">:</span><span class="w">                  </span><span class="c1"># the principals in owner.txt, plus the service account</span>
+<span class="w">      </span><span class="nt">team_ids</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">3627882</span><span class="p p-Indicator">]</span><span class="w">            </span><span class="c1"># Synapse team IDs</span>
+<span class="w">    </span><span class="nt">s3_user_arns</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[]</span><span class="w">                 </span><span class="c1"># optional: IAM principals with read/write (not needed with STS)</span>
+<span class="w">    </span><span class="nt">s3_admin_arns</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[]</span><span class="w">                </span><span class="c1"># optional: IAM principals with full access to the bucket</span>
+<span class="w">    </span><span class="nt">deny_delete_arns</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[]</span><span class="w">             </span><span class="c1"># optional: IAM principals denied s3:*Delete* on objects</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="c1"># config/synapse/dev.yaml</span>
+<span class="nt">projects</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">RAPID dev provider example</span><span class="w"> </span><span class="c1"># the Synapse project's name, unique across Synapse</span>
+<span class="w">    </span><span class="nt">bucket</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">$ref.BucketName.rapid-dev-provider-example</span><span class="w">  </span><span class="c1"># the BucketName output of the bucket's stack</span>
+<span class="w">    </span><span class="nt">sts_folder</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">sts</span><span class="w">                  </span><span class="c1"># optional: the name of the folder that issues upload credentials</span>
+<span class="w">    </span><span class="nt">acl</span><span class="p">:</span><span class="w">                             </span><span class="c1"># optional: the project's exact sharing settings</span>
+<span class="w">      </span><span class="nt">view</span><span class="p">:</span><span class="w">                          </span><span class="c1"># a permission level: view, download, edit, edit_delete or admin</span>
+<span class="w">        </span><span class="nt">team_ids</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">3629180</span><span class="p p-Indicator">]</span><span class="w">          </span><span class="c1"># Synapse team IDs</span>
+<span class="w">        </span><span class="nt">user_ids</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">7000001</span><span class="p p-Indicator">]</span><span class="w">          </span><span class="c1"># Synapse user IDs</span>
+<span class="w">    </span><span class="nt">sts_acl</span><span class="p">:</span><span class="w">                         </span><span class="c1"># optional: the sts folder's exact sharing settings</span>
+<span class="w">      </span><span class="nt">edit_delete</span><span class="p">:</span><span class="w">                   </span><span class="c1"># the level Synapse requires for upload credentials</span>
+<span class="w">        </span><span class="nt">team_ids</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">3629180</span><span class="p p-Indicator">]</span><span class="w">          </span><span class="c1"># Synapse team IDs</span>
+<span class="w">    </span><span class="nt">assignees</span><span class="p">:</span><span class="w">                       </span><span class="c1"># optional: the one team or user each task is assigned to</span>
+<span class="w">      </span><span class="nt">upload</span><span class="p">:</span><span class="w">                        </span><span class="c1"># the principal assigned the project's upload task</span>
+<span class="w">        </span><span class="nt">team_ids</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">3629181</span><span class="p p-Indicator">]</span><span class="w">          </span><span class="c1"># one Synapse team ID</span>
+<span class="w">      </span><span class="nt">files</span><span class="p">:</span><span class="w">                         </span><span class="c1"># the principal assigned each batch's files task</span>
+<span class="w">        </span><span class="nt">team_ids</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">3629182</span><span class="p p-Indicator">]</span><span class="w">          </span><span class="c1"># one Synapse team ID</span>
+<span class="w">    </span><span class="nt">metadata_schema</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">org.example-intake.files-0.1.0</span><span class="w">  </span><span class="c1"># optional: the JSON Schema of file annotations</span>
+<span class="w">    </span><span class="nt">report_schema</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">org.example-intake.report-0.1.0</span><span class="w">   </span><span class="c1"># optional: the JSON Schema of report rows</span>
+<span class="w">    </span><span class="nt">notify</span><span class="p">:</span><span class="w">                          </span><span class="c1"># optional: who is messaged after each run, 50 distinct IDs at most</span>
+<span class="w">      </span><span class="nt">contributors</span><span class="p">:</span><span class="w">                  </span><span class="c1"># messaged when a batch has findings</span>
+<span class="w">        </span><span class="nt">user_ids</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">7000001</span><span class="p p-Indicator">]</span><span class="w">          </span><span class="c1"># Synapse user IDs</span>
+<span class="w">      </span><span class="nt">failure</span><span class="p">:</span><span class="w">                       </span><span class="c1"># messaged when a batch has findings or a run fails</span>
+<span class="w">        </span><span class="nt">team_ids</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">3412395</span><span class="p p-Indicator">]</span><span class="w">          </span><span class="c1"># Synapse team IDs</span>
+<span class="w">      </span><span class="nt">success</span><span class="p">:</span><span class="w">                       </span><span class="c1"># messaged when a batch has findings or a run registers every file</span>
+<span class="w">        </span><span class="nt">user_ids</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">3412396</span><span class="p p-Indicator">]</span><span class="w">          </span><span class="c1"># Synapse user IDs</span>
+</code></pre></div>
+<h2 id="configuration">Configuration<a class="headerlink" href="#configuration" title="Permanent link">&para;</a></h2>
+<p>The keys of <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/config/aws"><code>config/aws/{env}.yaml</code></a> (<a href="#awsconfig">AwsConfig</a>) and <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/config/synapse"><code>config/synapse/{env}.yaml</code></a> (<a href="#synapsetemplate">SynapseTemplate</a>), and the objects they use.</p>
+<h3 id="awsconfig">AwsConfig<a class="headerlink" href="#awsconfig" title="Permanent link">&para;</a></h3>
+<p><strong>AWS config.</strong> The CDK app's config: <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/config/aws/base.yaml"><code>config/aws/base.yaml</code></a> deep-merged with <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/config/aws"><code>config/aws/{env}.yaml</code></a>.</p>
+<ul>
+<li>The env file wins, nested mappings merge key by key, and lists are replaced.</li>
+<li>Synth validates the merged config.</li>
+<li>Each default is the value in <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/config/aws/base.yaml"><code>base.yaml</code></a>.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a id="awsconfig.project_name"></a><code>PROJECT_NAME</code> (required)</td>
+<td>string<br>matches <code>^[A-Za-z][A-Za-z0-9-]*$</code></td>
+<td><code>"rapid"</code></td>
+<td><strong>Project name.</strong> The first part of every stack's name: <a href="stacks.html#pipeline-stack"><code>{PROJECT_NAME}-{env}-pipeline</code></a> and <a href="stacks.html#bucket-stack"><code>{PROJECT_NAME}-{env}-bucket-{bucket_name}</code></a>.</td>
+</tr>
+<tr>
+<td><a id="awsconfig.aws_account"></a><code>AWS_ACCOUNT</code></td>
+<td>string<br>matches <code>^[0-9]{12}$</code></td>
+<td></td>
+<td><strong>AWS account.</strong> The AWS account ID the environment deploys to: a deploy with credentials for any other account fails. Unset, the deploy's credentials choose the account. Example: <code>"123456789012"</code>.</td>
+</tr>
+<tr>
+<td><a id="awsconfig.tags"></a><code>TAGS</code></td>
+<td>map of string<br>each value at most 256 characters</td>
+<td><code>{"CostCenter": "RAPID - ARPA-H - BP01 / 126500"}</code></td>
+<td><strong>Tags.</strong> Tags added to every resource of every stack.</td>
+</tr>
+<tr>
+<td><a id="awsconfig.data_store_tags"></a><code>DATA_STORE_TAGS</code></td>
+<td>map of string<br>each value matches <code>^[A-Za-z0-9 +=._:/@-]*$</code><br>each value at most 256 characters</td>
+<td><code>{"VantaContainsUserData": "true", "VantaUserDataStored": "Data provider contributions that can contain controlled access data"}</code></td>
+<td><strong>Data store tags.</strong> Tags added to the provider buckets only, where contributed data is stored. The compliance tool Vanta reads them to classify the data.</td>
+</tr>
+<tr>
+<td><a id="awsconfig.synapse"></a><code>SYNAPSE</code> (required)</td>
+<td>object</td>
+<td></td>
+<td><strong>Synapse.</strong> Synapse's own AWS resources.</td>
+</tr>
+<tr>
+<td><a id="awsconfig.synapse.aws_account_id"></a><code>SYNAPSE.aws_account_id</code> (required)</td>
+<td>string<br>matches <code>^[0-9]{12}$</code></td>
+<td><code>"325565585839"</code></td>
+<td><strong>Synapse's AWS account.</strong> Synapse's AWS account ID, which reads and writes the buckets for Synapse uploads and downloads: <a href="https://help.synapse.org/docs/Custom-Storage-Locations.2048327803.html">https://help.synapse.org/docs/Custom-Storage-Locations.2048327803.html</a></td>
+</tr>
+<tr>
+<td><a id="awsconfig.sync"></a><code>SYNC</code> (required)</td>
+<td><a href="#sync">Sync</a></td>
+<td></td>
+<td><strong>Sync.</strong> How the pipeline syncs a folder.</td>
+</tr>
+<tr>
+<td><a id="awsconfig.alarm_email"></a><code>ALARM_EMAIL</code></td>
+<td>string<br>matches <code>^([^@\s]+@[^@\s]+)?$</code></td>
+<td><code>""</code></td>
+<td><strong>Alarm email.</strong> The address every alarm emails. SNS first sends the address a subscription confirmation, and emails no alarm until it is confirmed. Empty: no email. Example: <code>"rapid-alarms@example.org"</code>.</td>
+</tr>
+<tr>
+<td><a id="awsconfig.lambda_error_alarms"></a><code>LAMBDA_ERROR_ALARMS</code></td>
+<td>object</td>
+<td></td>
+<td><strong>Lambda error alarms.</strong> The <a href="stacks.html#lambda-errors-alarms"><code>Errors</code></a> alarm every Lambda function gets, which emails <a href="#awsconfig.alarm_email"><code>ALARM_EMAIL</code></a>.</td>
+</tr>
+<tr>
+<td><a id="awsconfig.lambda_error_alarms.errors_per_5_minutes"></a><code>LAMBDA_ERROR_ALARMS.errors_per_5_minutes</code></td>
+<td>integer<br>at least 1</td>
+<td><code>1</code></td>
+<td><strong>Errors per 5 minutes.</strong> The number of errors in 5 minutes at which a function's alarm fires.</td>
+</tr>
+<tr>
+<td><a id="awsconfig.telemetry"></a><code>TELEMETRY</code></td>
+<td><a href="#telemetry">Telemetry</a></td>
+<td></td>
+<td><strong>Telemetry.</strong> The pipeline's traces. None: off.</td>
+</tr>
+<tr>
+<td><a id="awsconfig.buckets"></a><code>BUCKETS</code></td>
+<td>array of <a href="#bucket">Bucket</a></td>
+<td><code>[]</code></td>
+<td><strong>Buckets.</strong> The Synapse-connected provider buckets, one stack each. With no buckets, no pipeline stack is deployed.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="sync">Sync<a class="headerlink" href="#sync" title="Permanent link">&para;</a></h3>
+<p><strong>Sync.</strong> <a href="#awsconfig.sync"><code>SYNC</code></a>: how the pipeline syncs a folder once its <a href="glossary.html#sidecar">sidecar</a> lands.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a id="sync.files_per_batch"></a><code>files_per_batch</code> (required)</td>
+<td>integer<br>at least 1</td>
+<td><code>25</code></td>
+<td><strong>Files per Map batch.</strong> Files each <a href="lambdas.html#syncfunction">sync Lambda</a> invocation indexes, a batch of the <a href="glossary.html#distributed-map">Distributed Map</a>; 1: one file per invocation. Tune <code>files_per_batch</code> and <a href="#sync.max_concurrency"><code>max_concurrency</code></a> together by measuring a large batch.</td>
+</tr>
+<tr>
+<td><a id="sync.max_concurrency"></a><code>max_concurrency</code> (required)</td>
+<td>integer<br>at least 1</td>
+<td><code>20</code></td>
+<td><strong>Concurrent sync Lambdas.</strong> Sync Lambdas running at once for one sidecar: the Distributed Map's <a href="https://docs.aws.amazon.com/step-functions/latest/dg/state-map-distributed.html#map-state-distributed-additional-fields"><code>MaxConcurrency</code></a>. The Synapse API's rate is the limit.</td>
+</tr>
+<tr>
+<td><a id="sync.tolerated_failure_percentage"></a><code>tolerated_failure_percentage</code> (required)</td>
+<td>number<br>0 to 100</td>
+<td><code>0</code></td>
+<td><strong>Tolerated failure percentage.</strong> The percentage of the Map's files whose batches may fail before the Map stops starting the rest: the Distributed Map's <a href="https://docs.aws.amazon.com/step-functions/latest/dg/state-map-distributed.html#map-state-distributed-additional-fields"><code>ToleratedFailurePercentage</code></a>.</td>
+</tr>
+<tr>
+<td><a id="sync.prepare_memory_mb"></a><code>prepare_memory_mb</code> (required)</td>
+<td>integer<br>128 to 10240</td>
+<td><code>2048</code></td>
+<td><strong>Prepare memory.</strong> Memory (MB) of the <a href="lambdas.html#preparefunction">Prepare</a> Lambda, which parses the whole sidecar, within Lambda's range. A run whose sidecar needs more fails.</td>
+</tr>
+<tr>
+<td><a id="sync.sync_memory_mb"></a><code>sync_memory_mb</code> (required)</td>
+<td>integer<br>128 to 10240</td>
+<td><code>1024</code></td>
+<td><strong>Sync memory.</strong> Memory (MB) of the sync Lambda, within Lambda's range. Each invocation indexes a batch of <a href="#sync.files_per_batch"><code>files_per_batch</code></a> files.</td>
+</tr>
+<tr>
+<td><a id="sync.finalize_memory_mb"></a><code>finalize_memory_mb</code> (required)</td>
+<td>integer<br>128 to 10240</td>
+<td><code>2048</code></td>
+<td><strong>Finalize memory.</strong> Memory (MB) of the <a href="lambdas.html#finalizefunction">Finalize</a> Lambda, which builds the whole report, within Lambda's range.</td>
+</tr>
+<tr>
+<td><a id="sync.run_timeout_hours"></a><code>run_timeout_hours</code> (required)</td>
+<td>integer<br>1 to 8760</td>
+<td><code>24</code></td>
+<td><strong>Run timeout.</strong> Hours a run may take before the <a href="stacks.html#state-machine">state machine</a> times it out: up to a year.</td>
+</tr>
+<tr>
+<td><a id="sync.runs_retention_days"></a><code>runs_retention_days</code> (required)</td>
+<td>integer<br>at least 1</td>
+<td><code>365</code></td>
+<td><strong>Run files retention.</strong> Days each run's files (<a href="stacks.html#results-bucket"><code>runs/&lt;runId&gt;/</code></a>: its <a href="glossary.html#receipt">receipt</a>, items, Map results and outcome) are kept in the results bucket. The run's report, in Synapse, is kept for good.</td>
+</tr>
+<tr>
+<td><a id="sync.submitter_wait_seconds"></a><code>submitter_wait_seconds</code> (required)</td>
+<td>integer<br>0 to 840</td>
+<td><code>300</code></td>
+<td><strong>Submitter wait.</strong> Seconds a run waits for <a href="stacks.html#sidecar-trail">CloudTrail</a>'s record of who uploaded its sidecar (<a href="glossary.html#submittedby"><code>submittedBy</code></a>) before it goes on without it, and the sidecar's report row is <a href="#filestatus.metadata_missing"><code>METADATA_MISSING</code></a>.</td>
+</tr>
+<tr>
+<td><a id="sync.trail_retention_days"></a><code>trail_retention_days</code> (required)</td>
+<td>integer<br>at least 1</td>
+<td><code>365</code></td>
+<td><strong>Trail retention.</strong> Days the CloudTrail logs of sidecar writes are kept.</td>
+</tr>
+</tbody>
+</table>
+<details class="note" open="open">
+<summary>Details</summary>
+<dl>
+<dt><a href="#sync.tolerated_failure_percentage"><code>tolerated_failure_percentage</code></a></dt>
+<dd>Any failed file still makes the run <a href="#outcome.failed"><code>FAILED</code></a>. 0: the first failed batch stops the Map.</dd>
+<dt><a href="#sync.submitter_wait_seconds"><code>submitter_wait_seconds</code></a></dt>
+<dd>CloudTrail usually delivers within 5 minutes. At most 840: the waiting Lambda's timeout is a minute more, within Lambda's 15 minutes.</dd>
+</dl>
+</details>
+<h3 id="telemetry">Telemetry<a class="headerlink" href="#telemetry" title="Permanent link">&para;</a></h3>
+<p><strong>Telemetry.</strong> <a href="#awsconfig.telemetry"><code>TELEMETRY</code></a>: <a href="telemetry.html#traces">OpenTelemetry traces</a> of every pipeline Lambda, exported to CloudWatch. Enabled, the pipeline stack also turns on <a href="stacks.html#transactionsearch">X-Ray Transaction Search</a>, a setting of the whole account and region.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a id="telemetry.enabled"></a><code>enabled</code></td>
+<td>boolean</td>
+<td><code>false</code></td>
+<td><strong>Enabled.</strong> Whether the pipeline's Lambdas export traces.</td>
+</tr>
+<tr>
+<td><a id="telemetry.redact_attributes"></a><code>redact_attributes</code></td>
+<td>array of string<br>each matches <code>^[^,]+$</code></td>
+<td><code>[]</code></td>
+<td><strong>Redacted attributes.</strong> Span and event attributes whose values are replaced with <code>[REDACTED]</code> before export. Example: <code>["rapid.file.path", "rapid.file.name", "rapid.sidecar.key"]</code>.</td>
+</tr>
+</tbody>
+</table>
+<details class="note" open="open">
+<summary>Details</summary>
+<dl>
+<dt><a href="#telemetry.redact_attributes"><code>redact_attributes</code></a></dt>
+<dd>The pipeline's attributes that can identify someone are <a href="telemetry.html#rapid.file.path"><code>rapid.file.path</code></a>, <a href="telemetry.html#rapid.file.name"><code>rapid.file.name</code></a>, <a href="telemetry.html#rapid.sidecar.key"><code>rapid.sidecar.key</code></a> and <a href="telemetry.html#attributes"><code>exception.message</code></a>. Listing <a href="telemetry.html#traces"><code>span.name</code></a> cuts every span name at its first <code>:</code>.</dd>
+</dl>
+</details>
+<h3 id="bucket">Bucket<a class="headerlink" href="#bucket" title="Permanent link">&para;</a></h3>
+<p><strong>Bucket.</strong> A <a href="#awsconfig.buckets"><code>BUCKETS</code></a> entry: a provider's S3 bucket, deployed by its own stack, <a href="stacks.html#bucket-stack"><code>{PROJECT_NAME}-{env}-bucket-{bucket_name}</code></a>. The bucket's Synapse project is in <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/config/synapse"><code>config/synapse/{env}.yaml</code></a>.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a id="bucket.bucket_name"></a><code>bucket_name</code> (required)</td>
+<td>string<br>matches <code>^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$</code></td>
+<td></td>
+<td><strong>Bucket name.</strong> The S3 bucket's name, unique across S3. The name follows S3's naming rules without dots, since it also names the bucket's stack. <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/config/synapse"><code>config/synapse/{env}.yaml</code></a> refers to the bucket by this name. Example: <code>"rapid-dev-provider-example"</code>.</td>
+</tr>
+<tr>
+<td><a id="bucket.service_account_id"></a><code>service_account_id</code> (required)</td>
+<td>string<br>matches <code>^[0-9]+$</code></td>
+<td></td>
+<td><strong>Service account.</strong> The Synapse user ID the pipeline logs in as for this bucket. Example: <code>"3631461"</code>.</td>
+</tr>
+<tr>
+<td><a id="bucket.source_id"></a><code>source_id</code> (required)</td>
+<td>string<br>matches <code>^[A-Za-z0-9 _.+'()-]{1,256}$</code></td>
+<td></td>
+<td><strong>Source.</strong> The source the bucket is registered for: every <a href="glossary.html#sidecar">sidecar</a>'s <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>sourceId</code></a> must equal it. Example: <code>"example-source-dev"</code>.</td>
+</tr>
+<tr>
+<td><a id="bucket.contributor_id"></a><code>contributor_id</code> (required)</td>
+<td>string</td>
+<td></td>
+<td><strong>Contributor.</strong> The contributor the bucket is registered for: every sidecar's <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>contributorId</code></a> must equal it. Example: <code>"example-contributor-dev"</code>.</td>
+</tr>
+<tr>
+<td><a id="bucket.synapse_owners"></a><code>synapse_owners</code></td>
+<td><a href="#principals">Principals</a></td>
+<td></td>
+<td><strong>owner.txt.</strong> The principals in the bucket's <a href="stacks.html#owner-txt"><code>owner.txt</code></a>, who may create a Synapse storage location on the bucket.</td>
+</tr>
+<tr>
+<td><a id="bucket.s3_user_arns"></a><code>s3_user_arns</code></td>
+<td>array of string<br>each matches <code>^arn:aws[a-z-]*:(iam|sts)::[0-9]{12}:.+$</code></td>
+<td><code>[]</code></td>
+<td><strong>S3 users.</strong> IAM principals with read and write access to the bucket's objects. Synapse STS uploads need none.</td>
+</tr>
+<tr>
+<td><a id="bucket.s3_admin_arns"></a><code>s3_admin_arns</code></td>
+<td>array of string<br>each matches <code>^arn:aws[a-z-]*:(iam|sts)::[0-9]{12}:.+$</code></td>
+<td><code>[]</code></td>
+<td><strong>S3 administrators.</strong> IAM principals with every S3 action on the bucket and its objects.</td>
+</tr>
+<tr>
+<td><a id="bucket.deny_delete_arns"></a><code>deny_delete_arns</code></td>
+<td>array of string<br>each matches <code>^arn:aws[a-z-]*:(iam|sts)::[0-9]{12}:.+$</code></td>
+<td><code>[]</code></td>
+<td><strong>Denied deletes.</strong> IAM principals denied every <a href="stacks.html#denydeleteobject"><code>s3:*Delete*</code></a> action on the bucket's objects.</td>
+</tr>
+</tbody>
+</table>
+<details class="note" open="open">
+<summary>Details</summary>
+<dl>
+<dt><a href="#bucket.service_account_id"><code>service_account_id</code></a></dt>
+<dd>The account's <a href="glossary.html#personal-access-token">personal access token</a> is the GitHub secret <a href="tools.html#setup-synapse-projects-py"><code>SYNAPSE_AUTH_TOKEN_&lt;id&gt;</code></a>, and one account can serve many buckets. The account must be <a href="glossary.html#certified-user">certified</a>, is added to <a href="stacks.html#owner-txt"><code>owner.txt</code></a>, and sets up the bucket's project, since only a <a href="glossary.html#storage-location">storage location</a>'s creator can index files into it.</dd>
+<dt><a href="#bucket.source_id"><code>source_id</code></a></dt>
+<dd>Synth checks the ID matches the pinned RDDC sidecar schema's <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>sourceId</code></a> pattern. The source ID labels every file, and names each batch's report and tasks. A batch's <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>batchId</code></a> is unique within its source.</dd>
+<dt><a href="#bucket.contributor_id"><code>contributor_id</code></a></dt>
+<dd>Synth checks the ID matches the pinned RDDC sidecar schema's <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>contributorId</code></a> pattern. The contributor ID labels every file.</dd>
+<dt><a href="#bucket.synapse_owners"><code>synapse_owners</code></a></dt>
+<dd>The <a href="glossary.html#service-account">service account</a> is always added. Synapse matches a user, or any team the user is in.</dd>
+</dl>
+</details>
+<h3 id="principals">Principals<a class="headerlink" href="#principals" title="Permanent link">&para;</a></h3>
+<p><strong>Principals.</strong> Synapse principals, by kind: teams and users.</p>
+<ul>
+<li>Team IDs and user IDs share one ID space, so each ID's kind is stated.</li>
+<li><a href="tools.html#setup-synapse-projects-py"><code>tools/setup_synapse_projects.py</code></a> checks each ID against Synapse before it changes anything.</li>
+<li>Synth rejects an ID that a project lists as a team in one place and as a user in another.</li>
+<li>Either list may be left out.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a id="principals.team_ids"></a><code>team_ids</code></td>
+<td>array of integer<br>no duplicates<br>each at least 1</td>
+<td><code>[]</code></td>
+<td><strong>Team IDs.</strong> Synapse team IDs: every member of a team gets what the team is given. The setup script checks each is a team with <a href="https://rest-docs.synapse.org/rest/POST/teamList.html"><code>POST /teamList</code></a>. Example: <code>[3629180]</code>.</td>
+</tr>
+<tr>
+<td><a id="principals.user_ids"></a><code>user_ids</code></td>
+<td>array of integer<br>no duplicates<br>each at least 1</td>
+<td><code>[]</code></td>
+<td><strong>User IDs.</strong> Synapse user IDs. The setup script checks each is a user with <a href="https://rest-docs.synapse.org/rest/GET/userGroupHeaders/batch.html"><code>GET /userGroupHeaders/batch</code></a>. Example: <code>[7000001]</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>Example:</p>
+<div class="highlight"><pre><span></span><code><span class="nt">team_ids</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">3629180</span><span class="p p-Indicator">]</span>
+<span class="nt">user_ids</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">7000001</span><span class="p p-Indicator">]</span>
+</code></pre></div>
+<h3 id="synapsetemplate">SynapseTemplate<a class="headerlink" href="#synapsetemplate" title="Permanent link">&para;</a></h3>
+<p><strong>Synapse template.</strong> <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/config/synapse"><code>config/synapse/{env}.yaml</code></a>: the Synapse resources of an environment, as <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/config/aws"><code>config/aws/{env}.yaml</code></a> declares its AWS resources.</p>
+<ul>
+<li><a href="tools.html#setup-synapse-projects-py"><code>tools/setup_synapse_projects.py</code></a> sets up the template's projects after every deploy, from the deploy's CDK outputs.</li>
+<li>An empty file has no projects.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a id="synapsetemplate.projects"></a><code>projects</code> (required)</td>
+<td>array of <a href="#project">Project</a></td>
+<td><code>[]</code></td>
+<td><strong>Projects.</strong> One project per <a href="#awsconfig.buckets"><code>BUCKETS</code></a> entry of the AWS config: synth fails for a bucket with none.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="project">Project<a class="headerlink" href="#project" title="Permanent link">&para;</a></h3>
+<p><strong>Project.</strong> A provider's Synapse project, whose only upload destination is its bucket.</p>
+<ul>
+<li><a href="tools.html#setup-synapse-projects-py"><code>tools/setup_synapse_projects.py</code></a> sets the project up after every deploy, logged in as the bucket's <a href="glossary.html#service-account">service account</a>.</li>
+<li>A project made by hand stores uploads in Synapse's default storage until the setup runs.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a id="project.name"></a><code>name</code> (required)</td>
+<td>string<br>matches <code>^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$</code></td>
+<td></td>
+<td><strong>Name.</strong> The Synapse project's name, unique in the template. Project names are global in Synapse: renaming one here makes a new project, so rename it in Synapse first. Example: <code>"RAPID dev provider example"</code>.</td>
+</tr>
+<tr>
+<td><a id="project.bucket"></a><code>bucket</code> (required)</td>
+<td>string</td>
+<td></td>
+<td><strong>Bucket.</strong> The project's bucket, <a href="stacks.html#bucketname-output"><code>$ref.BucketName.&lt;bucket_name&gt;</code></a>: the <a href="stacks.html#bucketname-output"><code>BucketName</code></a> output of the stack of the environment's <a href="#awsconfig.buckets"><code>BUCKETS</code></a> entry with that <a href="#bucket.bucket_name"><code>bucket_name</code></a>. Example: <code>"$ref.BucketName.rapid-dev-provider-example"</code>.</td>
+</tr>
+<tr>
+<td><a id="project.sts_folder"></a><code>sts_folder</code></td>
+<td>string<br>matches <code>^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$</code></td>
+<td><code>"sts"</code></td>
+<td><strong>STS folder.</strong> The name of the folder that issues <a href="glossary.html#upload-credentials">upload credentials</a>.</td>
+</tr>
+<tr>
+<td><a id="project.acl"></a><code>acl</code></td>
+<td><a href="#acl">Acl</a></td>
+<td></td>
+<td><strong>Project sharing settings.</strong> The project's <a href="glossary.html#sharing-settings">sharing settings</a>, which the setup script makes Synapse match exactly. <a href="#acl.view"><code>view</code></a> lets a principal see the files' metadata. None: only the service account has access.</td>
+</tr>
+<tr>
+<td><a id="project.sts_acl"></a><code>sts_acl</code></td>
+<td><a href="#acl">Acl</a></td>
+<td></td>
+<td><strong>STS folder sharing settings.</strong> The <a href="glossary.html#sts-folder"><code>sts</code></a> folder's own sharing settings, which the setup script makes Synapse match exactly before it sets the folder's STS location.</td>
+</tr>
+<tr>
+<td><a id="project.assignees"></a><code>assignees</code></td>
+<td><a href="#assignees">Assignees</a></td>
+<td></td>
+<td><strong>Curation task assignees.</strong> The principal each of the project's <a href="glossary.html#curation-task">curation tasks</a> is assigned to. None: the tasks are unassigned.</td>
+</tr>
+<tr>
+<td><a id="project.metadata_schema"></a><code>metadata_schema</code></td>
+<td>string</td>
+<td></td>
+<td><strong>Metadata schema.</strong> A registered Synapse JSON Schema <a href="https://rest-docs.synapse.org/rest/org/sagebionetworks/repo/model/schema/JsonSchema.html"><code>$id</code></a> with its version, <code>&lt;organization&gt;-&lt;schema&gt;-&lt;x.y.z&gt;</code>, that each file's annotations must follow. Example: <code>"org.example-intake.files-0.1.0"</code>.</td>
+</tr>
+<tr>
+<td><a id="project.report_schema"></a><code>report_schema</code></td>
+<td>string</td>
+<td></td>
+<td><strong>Report schema.</strong> A registered Synapse JSON Schema <a href="https://rest-docs.synapse.org/rest/org/sagebionetworks/repo/model/schema/JsonSchema.html"><code>$id</code></a> with its version, which <a href="lambdas.html#finalizefunction">Finalize</a> binds to each batch's <a href="glossary.html#recordset">RecordSet</a>. Example: <code>"org.example-intake.report-0.1.0"</code>.</td>
+</tr>
+<tr>
+<td><a id="project.notify"></a><code>notify</code></td>
+<td><a href="#notify">Notify</a></td>
+<td></td>
+<td><strong>Run notifications.</strong> Who is messaged after each run. None: no one.</td>
+</tr>
+</tbody>
+</table>
+<details class="note" open="open">
+<summary>Details</summary>
+<dl>
+<dt><a href="#project.bucket"><code>bucket</code></a></dt>
+<dd>The setup script resolves the reference from the deploy's CDK outputs. A bucket has one project. Matches <code>^\$ref\.BucketName\.[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$</code>.</dd>
+<dt><a href="#project.sts_folder"><code>sts_folder</code></a></dt>
+<dd>The folder is empty, at the project's root, with an STS <a href="glossary.html#storage-location">storage location</a> on the whole bucket. The principals that <a href="#project.sts_acl"><code>sts_acl</code></a> gives <a href="#acl.edit_delete"><code>edit_delete</code></a> get read-write STS (temporary AWS) credentials from the folder. Files are indexed at the project's root, mirroring S3.</dd>
+<dt><a href="#project.sts_acl"><code>sts_acl</code></a></dt>
+<dd>Only the principals in <code>sts_acl</code> get upload (read-write STS) credentials, which Synapse issues only with <a href="#acl.edit_delete"><code>edit_delete</code></a>. None: only the service account can upload.</dd>
+<dt><a href="#project.metadata_schema"><code>metadata_schema</code></a></dt>
+<dd>A file whose annotations do not follow the schema is <a href="#filestatus.metadata_missing"><code>METADATA_MISSING</code></a> and not registered. The <a href="lambdas.html#syncfunction">sync Lambda</a> checks a file's annotations from its <a href="glossary.html#sidecar">sidecar</a> item (<a href="#fileannotations">FileAnnotations</a>, without the run's attribution annotations) before it writes the file. The schema is bound to no entity, so it may reject properties it does not define. The setup script checks the schema is registered. None: nothing is checked. Matches <code>^[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)*-[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)*-[0-9]+\.[0-9]+\.[0-9]+$</code>.</dd>
+<dt><a href="#project.report_schema"><code>report_schema</code></a></dt>
+<dd>With the schema bound, a grid opened on the RecordSet validates every row, whose columns are the <a href="#reportrow">ReportRow</a> fields, then one per annotation key. The setup script checks the schema is registered. None: nothing is bound. Matches <code>^[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)*-[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)*-[0-9]+\.[0-9]+\.[0-9]+$</code>.</dd>
+</dl>
+</details>
+<h3 id="acl">Acl<a class="headerlink" href="#acl" title="Permanent link">&para;</a></h3>
+<p><strong>Sharing settings.</strong> Synapse <a href="glossary.html#sharing-settings">sharing settings</a>, by permission level: the levels of Synapse's sharing dialog, each with the principals that get it.</p>
+<ul>
+<li>The setup script makes the project's or <a href="glossary.html#sts-folder"><code>sts</code></a> folder's own sharing settings match these exactly, as CloudFormation makes a stack match its template.</li>
+<li>Each principal gets exactly its level's access types.</li>
+<li>Every other principal, such as anyone shared by hand or public access, is removed, except the <a href="glossary.html#service-account">service account</a>, whose access is never changed.</li>
+<li>A principal is under one level only, and the service account under none.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a id="acl.view"></a><code>view</code></td>
+<td><a href="#principals">Principals</a></td>
+<td><strong>Can view.</strong> Access types: READ.</td>
+</tr>
+<tr>
+<td><a id="acl.download"></a><code>download</code></td>
+<td><a href="#principals">Principals</a></td>
+<td><strong>Can download.</strong> Access types: READ, DOWNLOAD.</td>
+</tr>
+<tr>
+<td><a id="acl.edit"></a><code>edit</code></td>
+<td><a href="#principals">Principals</a></td>
+<td><strong>Can edit.</strong> Access types: READ, DOWNLOAD, CREATE, UPDATE.</td>
+</tr>
+<tr>
+<td><a id="acl.edit_delete"></a><code>edit_delete</code></td>
+<td><a href="#principals">Principals</a></td>
+<td><strong>Can edit and delete.</strong> Access types: READ, DOWNLOAD, CREATE, UPDATE, DELETE.</td>
+</tr>
+<tr>
+<td><a id="acl.admin"></a><code>admin</code></td>
+<td><a href="#principals">Principals</a></td>
+<td><strong>Administrator.</strong> Access types: READ, DOWNLOAD, CREATE, UPDATE, DELETE, CHANGE_PERMISSIONS, CHANGE_SETTINGS, MODERATE.</td>
+</tr>
+</tbody>
+</table>
+<p>Example:</p>
+<div class="highlight"><pre><span></span><code><span class="nt">edit</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">team_ids</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">3629180</span><span class="p p-Indicator">]</span>
+<span class="nt">edit_delete</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">team_ids</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">3453016</span><span class="p p-Indicator">]</span>
+</code></pre></div>
+<h3 id="assignees">Assignees<a class="headerlink" href="#assignees" title="Permanent link">&para;</a></h3>
+<p><strong>Curation task assignees.</strong> The principal each <a href="glossary.html#curation-task">curation task</a> is assigned to, as the task's <a href="https://rest-docs.synapse.org/rest/org/sagebionetworks/repo/model/curation/CurationTask.html"><code>assigneePrincipalId</code></a> (<a href="https://rest-docs.synapse.org/rest/POST/curation/task.html"><code>POST /curation/task</code></a>).</p>
+<ul>
+<li>Synapse assigns a task to one principal, so each key holds exactly one team or user.</li>
+<li>Every member of an assigned team can work the task.</li>
+<li>A task left out is unassigned.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a id="assignees.upload"></a><code>upload</code></td>
+<td><a href="#principals">Principals</a></td>
+<td><strong>Upload task.</strong> The team or user assigned the project's file-based <a href="glossary.html#upload-task"><code>upload</code></a> task, which the setup script creates on the <a href="glossary.html#sts-folder"><code>sts</code></a> folder and the project's <a href="glossary.html#file-view"><code>files</code></a> file view.</td>
+</tr>
+<tr>
+<td><a id="assignees.files"></a><code>files</code></td>
+<td><a href="#principals">Principals</a></td>
+<td><strong>Files task.</strong> The team or user assigned each batch's file-based <a href="glossary.html#files-task"><code>files:&lt;sourceId&gt;:&lt;batchId&gt;</code></a> task, on the batch's file view.</td>
+</tr>
+</tbody>
+</table>
+<p>Example:</p>
+<div class="highlight"><pre><span></span><code><span class="nt">upload</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">team_ids</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">3629181</span><span class="p p-Indicator">]</span>
+<span class="nt">files</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">team_ids</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">3629182</span><span class="p p-Indicator">]</span>
+</code></pre></div>
+<h3 id="notify">Notify<a class="headerlink" href="#notify" title="Permanent link">&para;</a></h3>
+<p><strong>Run notifications.</strong> Who is messaged after each run, by outcome.</p>
+<ul>
+<li>A run sends one Synapse message (<a href="https://rest-docs.synapse.org/rest/POST/message.html"><code>POST /message</code></a>), which Synapse delivers by email, with a notice, the report's link and the run ID, never a path or a finding.</li>
+<li>Each principal gets the message once, and so does each member of a team.</li>
+<li>A message goes to at most 50 recipients, counted before a team is expanded, so the lists hold at most 50 distinct IDs together.</li>
+<li>The setup script checks the <a href="glossary.html#service-account">service account</a> may message each team.</li>
+<li>No message is sent when the lists are empty.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a id="notify.contributors"></a><code>contributors</code></td>
+<td><a href="#principals">Principals</a></td>
+<td><strong>Contributors.</strong> Messaged about a batch with findings (<a href="#outcome.succeeded_with_findings"><code>SUCCEEDED_WITH_FINDINGS</code></a>), a rejected batch included.</td>
+</tr>
+<tr>
+<td><a id="notify.failure"></a><code>failure</code></td>
+<td><a href="#principals">Principals</a></td>
+<td><strong>Failure.</strong> Messaged about a failed run (<a href="#outcome.failed"><code>FAILED</code></a>), and a batch with findings.</td>
+</tr>
+<tr>
+<td><a id="notify.success"></a><code>success</code></td>
+<td><a href="#principals">Principals</a></td>
+<td><strong>Success.</strong> Messaged about a run that registered every file (<a href="#outcome.succeeded"><code>SUCCEEDED</code></a>), and a batch with findings.</td>
+</tr>
+</tbody>
+</table>
+<p>Example:</p>
+<div class="highlight"><pre><span></span><code><span class="nt">contributors</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">user_ids</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">7000001</span><span class="p p-Indicator">]</span>
+<span class="nt">failure</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">team_ids</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">3412395</span><span class="p p-Indicator">]</span>
+</code></pre></div>
+<h2 id="pipeline-objects">Pipeline objects<a class="headerlink" href="#pipeline-objects" title="Permanent link">&para;</a></h2>
+<p>The records a run writes to the <a href="stacks.html#results-bucket">results bucket</a> and to Synapse, and the values they hold.</p>
+<h3 id="fileannotations">FileAnnotations<a class="headerlink" href="#fileannotations" title="Permanent link">&para;</a></h3>
+<p><strong>File annotations.</strong> The Synapse annotations the pipeline sets on each file it registers, the same as the file's row's <a href="#reportrow.*"><code>annotations</code></a> in the <a href="glossary.html#receipt">receipt</a>.</p>
+<ul>
+<li>Besides the keys below, each field of the file's class in the pinned <a href="glossary.html#sidecar">sidecar</a> schema that holds a string, number, boolean or list of strings is an annotation of the same name.</li>
+<li>The class fields that are not annotations are <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#fileobject-abstract"><code>description</code></a>, <a href="https://sage-bionetworks.github.io/rddc-model/data-classes.html#datafile-abstract"><code>subjectIds</code></a> and the fields the file's Synapse file handle holds, such as <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#fileobject-abstract"><code>contentSize</code></a> and <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#fileobject-abstract"><code>md5</code></a>.</li>
+<li>Each <a href="https://sage-bionetworks.github.io/rddc-model/concepts.html#extensions-and-hints"><code>additionalProperty</code></a> extension <a href="https://sage-bionetworks.github.io/rddc-model/concepts.html#extensions-and-hints"><code>ext:&lt;namespace&gt;:&lt;key&gt;</code></a> is the annotation <code>ext.&lt;namespace&gt;.&lt;key&gt;</code>, a list when the file gives it more than once.</li>
+<li>A key with no value is left out.</li>
+<li>Only the pipeline's keys are compared and replaced: the <a href="#runcontext">run context</a>'s <a href="#runcontext.annotationkeys"><code>annotationKeys</code></a>, the run's attribution annotations <a href="#fileannotations.sourceid"><code>sourceId</code></a> to <a href="#fileannotations.submittedby"><code>submittedBy</code></a>, and every key that starts with <code>ext.</code>.</li>
+<li>Any other annotation on a file, added in Synapse, is kept.</li>
+<li>A file's Synapse file handle also gets <a href="https://rest-docs.synapse.org/rest/org/sagebionetworks/repo/model/file/FileHandle.html"><code>contentType</code></a>, the file's <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#fileobject-abstract"><code>encodingFormat</code></a>.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a id="fileannotations.modality"></a><code>modality</code></td>
+<td>string</td>
+<td><strong>Modality.</strong> The file's class's <a href="https://sage-bionetworks.github.io/rddc-model/data-overview.html#the-modalities">modality</a>, from <a href="tools.html#rddc-sidecar-build"><code>rddc_classes.json</code></a> (not a sidecar field).</td>
+</tr>
+<tr>
+<td><a id="fileannotations.resourcetype"></a><code>resourceType</code></td>
+<td>string</td>
+<td><strong>Resource type.</strong> The sidecar's <a href="https://sage-bionetworks.github.io/rddc-model/data-classes.html#fhirsingletypefile-abstract"><code>resourceType</code></a>, for a <a href="https://sage-bionetworks.github.io/rddc-model/data-classes.html#fhirndjsonfile"><code>FhirNdjsonFile</code></a> or <a href="https://sage-bionetworks.github.io/rddc-model/data-classes.html#fhirresourcefile"><code>FhirResourceFile</code></a>.</td>
+</tr>
+<tr>
+<td><a id="fileannotations.recordcount"></a><code>recordCount</code></td>
+<td>integer</td>
+<td><strong>Record count.</strong> The sidecar's <a href="https://sage-bionetworks.github.io/rddc-model/data-classes.html#datafile-abstract"><code>recordCount</code></a>, when given.</td>
+</tr>
+<tr>
+<td><a id="fileannotations.rddcfileid"></a><code>rddcFileId</code></td>
+<td>string</td>
+<td><strong>RDDC file.</strong> The file's <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#fileobject-abstract"><code>@id</code></a> in the sidecar.</td>
+</tr>
+<tr>
+<td><a id="fileannotations.rddcclass"></a><code>rddcClass</code></td>
+<td>string</td>
+<td><strong>RDDC class.</strong> The file's <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#fileobject-abstract"><code>additionalType</code></a>, without <code>rddc:</code>.</td>
+</tr>
+<tr>
+<td><a id="fileannotations.filesetid"></a><code>fileSetId</code></td>
+<td>string or array</td>
+<td><strong>File set.</strong> The <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#fileset-abstract"><code>@id</code></a> of each file set the file is a member of (its <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#fileset-abstract"><code>hasPart</code></a> lists the file, or its <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#fileset-abstract"><code>includes</code></a> globs match the file's <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#fileobject-abstract"><code>contentUrl</code></a> and no <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#fileset-abstract"><code>excludes</code></a> glob does); a list when several.</td>
+</tr>
+<tr>
+<td><a id="fileannotations.conformsto"></a><code>conformsTo</code></td>
+<td>string or array</td>
+<td><strong>Conforms to.</strong> The <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#fileset-abstract"><code>conformsTo</code></a> of each file set the file is a member of (see <a href="#fileannotations.filesetid"><code>fileSetId</code></a>); a list when several.</td>
+</tr>
+<tr>
+<td><a id="fileannotations.directidentifiersremoved"></a><code>directIdentifiersRemoved</code></td>
+<td>boolean</td>
+<td><strong>Direct identifiers removed.</strong> <a href="https://sage-bionetworks.github.io/rddc-model/data-overview.html#sensitivity-flags-by-class">Sensitivity flag</a>: the value the file's class fixes, else the file's own, else the batch's, else the class's default, else <code>false</code>.</td>
+</tr>
+<tr>
+<td><a id="fileannotations.synthetic"></a><code>synthetic</code></td>
+<td>boolean</td>
+<td><strong>Synthetic.</strong> Sensitivity flag: the value the file's class fixes, else the file's own, else the batch's, else the class's default, else <code>false</code>.</td>
+</tr>
+<tr>
+<td><a id="fileannotations.containsdates"></a><code>containsDates</code></td>
+<td>boolean</td>
+<td><strong>Contains dates.</strong> Sensitivity flag: the value the file's class fixes, else the file's own, else the batch's, else the class's default, else <code>true</code>.</td>
+</tr>
+<tr>
+<td><a id="fileannotations.containssubstategeography"></a><code>containsSubStateGeography</code></td>
+<td>boolean</td>
+<td><strong>Contains sub-state geography.</strong> Sensitivity flag: the value the file's class fixes, else the file's own, else the batch's, else the class's default, else <code>true</code>.</td>
+</tr>
+<tr>
+<td><a id="fileannotations.containsfreetext"></a><code>containsFreeText</code></td>
+<td>boolean</td>
+<td><strong>Contains free text.</strong> Sensitivity flag: the value the file's class fixes, else the file's own, else the batch's, else the class's default, else <code>true</code>.</td>
+</tr>
+<tr>
+<td><a id="fileannotations.containsbiometricidentifiers"></a><code>containsBiometricIdentifiers</code></td>
+<td>boolean</td>
+<td><strong>Contains biometric identifiers.</strong> Sensitivity flag: the value the file's class fixes, else the file's own, else the batch's, else the class's default, else <code>true</code>.</td>
+</tr>
+<tr>
+<td><a id="fileannotations.sourceid"></a><code>sourceId</code></td>
+<td>string</td>
+<td><strong>Source.</strong> The batch's <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>sourceId</code></a>.</td>
+</tr>
+<tr>
+<td><a id="fileannotations.batchid"></a><code>batchId</code></td>
+<td>string</td>
+<td><strong>Batch.</strong> The batch's <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>batchId</code></a>.</td>
+</tr>
+<tr>
+<td><a id="fileannotations.contributorid"></a><code>contributorId</code></td>
+<td>string</td>
+<td><strong>Contributor.</strong> The batch's <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>contributorId</code></a>.</td>
+</tr>
+<tr>
+<td><a id="fileannotations.sidecarid"></a><code>sidecarId</code></td>
+<td>string</td>
+<td><strong>Sidecar.</strong> The sidecar's <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>@id</code></a>.</td>
+</tr>
+<tr>
+<td><a id="fileannotations.sidecarversion"></a><code>sidecarVersion</code></td>
+<td>string</td>
+<td><strong>Sidecar version.</strong> The sidecar's RDDC version, <code>0.1.0</code>.</td>
+</tr>
+<tr>
+<td><a id="fileannotations.submittedby"></a><code>submittedBy</code></td>
+<td>string</td>
+<td><strong>Submitted by.</strong> The Synapse user who uploaded the sidecar with Synapse STS credentials, from the upload's <a href="stacks.html#sidecar-trail">CloudTrail</a> record (the STS session name), when known.</td>
+</tr>
+</tbody>
+</table>
+<details class="note">
+<summary>Details</summary>
+<dl>
+<dt><a href="#fileannotations.submittedby"><code>submittedBy</code></a></dt>
+<dd>A file keeps the first <a href="glossary.html#submittedby"><code>submittedBy</code></a> it gets, so whoever sends the same sidecar again does not replace it.</dd>
+</dl>
+</details>
+<h3 id="filestatus">FileStatus<a class="headerlink" href="#filestatus" title="Permanent link">&para;</a></h3>
+<p><strong>File status.</strong> A report row's <a href="#reportrow.status"><code>status</code></a>: what its file is after the run.</p>
+<table>
+<thead>
+<tr>
+<th>Value</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a id="filestatus.null"></a><code>null</code></td>
+<td><strong>Qualifies.</strong> In the <a href="glossary.html#receipt">receipt</a> only: the file has no finding, so it is listed for registering.</td>
+</tr>
+<tr>
+<td><a id="filestatus.registered"></a><code>REGISTERED</code></td>
+<td><strong>Registered.</strong> The file is in Synapse: <a href="#reportrow.message"><code>message</code></a> is <code>created</code>, <code>new version</code>, <code>metadata updated</code>, <code>annotations updated</code>, <code>provenance linked</code> or <code>unchanged</code>.</td>
+</tr>
+<tr>
+<td><a id="filestatus.missing"></a><code>MISSING</code></td>
+<td><strong>Missing.</strong> The file is in the <a href="glossary.html#sidecar">sidecar</a>, not in S3. Not registered.</td>
+</tr>
+<tr>
+<td><a id="filestatus.size_mismatch"></a><code>SIZE_MISMATCH</code></td>
+<td><strong>Size mismatch.</strong> The file has an S3 size other than its <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#fileobject-abstract"><code>contentSize</code></a>, or a <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#fileobject-abstract"><code>contentSize</code></a> that is not <code>&lt;n&gt; B</code>. Not registered.</td>
+</tr>
+<tr>
+<td><a id="filestatus.checksum_missing"></a><code>CHECKSUM_MISSING</code></td>
+<td><strong>Checksum missing.</strong> The file has no <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#fileobject-abstract"><code>md5</code></a>, or one that is not 32 lowercase hex digits. Not registered.</td>
+</tr>
+<tr>
+<td><a id="filestatus.unexpected"></a><code>UNEXPECTED</code></td>
+<td><strong>Unexpected.</strong> The file is in S3, not in the sidecar, or is another sidecar. Not registered.</td>
+</tr>
+<tr>
+<td><a id="filestatus.metadata_missing"></a><code>METADATA_MISSING</code></td>
+<td><strong>Metadata missing.</strong> The sidecar's row when no <a href="glossary.html#submittedby"><code>submittedBy</code></a> is known, or a file whose annotations do not follow the project's <a href="#project.metadata_schema"><code>metadata_schema</code></a>.</td>
+</tr>
+<tr>
+<td><a id="filestatus.error"></a><code>ERROR</code></td>
+<td><strong>Error.</strong> A row of a rejected batch, or a file the run failed to register.</td>
+</tr>
+<tr>
+<td><a id="filestatus.orphaned"></a><code>ORPHANED</code></td>
+<td><strong>Orphaned.</strong> A file under the batch's Synapse folder that is in neither the sidecar nor S3. It is not deleted.</td>
+</tr>
+</tbody>
+</table>
+<details class="note">
+<summary>Details</summary>
+<dl>
+<dt><a href="#filestatus.metadata_missing"><code>METADATA_MISSING</code></a></dt>
+<dd>On the sidecar's row, <a href="#reportrow.missingmetadata"><code>missingMetadata</code></a> is <code>["submittedBy"]</code>, and the row does not stop the batch's files from being registered. On a file's row, <a href="#reportrow.missingmetadata"><code>missingMetadata</code></a> lists the keys that fail, <a href="#reportrow.message"><code>message</code></a> has the errors, and the file is not registered.</dd>
+<dt><a href="#filestatus.error"><code>ERROR</code></a></dt>
+<dd>The sidecar's row of a rejected batch has every issue in <a href="#reportrow.message"><code>message</code></a>, and each file of the batch is not registered. A file that failed has the message <code>indexing failed</code>, and one that got no result because its <a href="glossary.html#map-batch">Map batch</a>, or the whole Map, never ran has <code>not processed</code>.</dd>
+</dl>
+</details>
+<h3 id="outcome">Outcome<a class="headerlink" href="#outcome" title="Permanent link">&para;</a></h3>
+<p><strong>Outcome.</strong> A run's outcome, <a href="lambdas.html#finalizefunction">Finalize</a>'s <a href="#runoutcome.outcome"><code>outcome</code></a>.</p>
+<table>
+<thead>
+<tr>
+<th>Value</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a id="outcome.succeeded"></a><code>SUCCEEDED</code></td>
+<td><strong>Succeeded.</strong> Every row qualified or is <a href="#filestatus.registered"><code>REGISTERED</code></a>.</td>
+</tr>
+<tr>
+<td><a id="outcome.succeeded_with_findings"></a><code>SUCCEEDED_WITH_FINDINGS</code></td>
+<td><strong>Succeeded with findings.</strong> The batch was rejected, or a row's status is neither <a href="#filestatus.registered"><code>REGISTERED</code></a> nor null (qualified). The execution succeeds.</td>
+</tr>
+<tr>
+<td><a id="outcome.failed"></a><code>FAILED</code></td>
+<td><strong>Failed.</strong> A step failed, a file is <a href="#filestatus.error"><code>ERROR</code></a> in a batch that was not rejected, or the report could not be published. The execution fails, which emails <a href="#awsconfig.alarm_email"><code>ALARM_EMAIL</code></a>.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="outcomerow">OutcomeRow<a class="headerlink" href="#outcomerow" title="Permanent link">&para;</a></h3>
+<p><strong>Outcome row.</strong> One of a run outcome's <a href="#runoutcome.rows"><code>rows</code></a>: a report row (<a href="#reportrow">ReportRow</a>), with its annotations in <a href="#reportrow.*"><code>annotations</code></a>, and <a href="#outcomerow.error"><code>error</code></a>, which the report leaves out.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a id="outcomerow.error"></a><code>error</code> (required)</td>
+<td>string or null</td>
+<td><strong>Error.</strong> A failed file's exception, its type and message, at most 500 characters, as <a href="lambdas.html#syncfunction">Sync</a>'s <a href="telemetry.html#file_sync"><code>file_sync</code></a> line logs it.</td>
+</tr>
+</tbody>
+</table>
+<details class="note">
+<summary>Details</summary>
+<dl>
+<dt><a href="#outcomerow.error"><code>error</code></a></dt>
+<dd>The file's row is <a href="#filestatus.error"><code>ERROR</code></a>, with the message <code>indexing failed (&lt;type&gt;)</code>. The report, which anyone who can view the project can read, leaves the error out. Null for any other row, and for each file of a failed <a href="glossary.html#map-batch">Map batch</a>, whose error is the run's <a href="#runoutcome.cause"><code>cause</code></a>.</dd>
+</dl>
+</details>
+<h3 id="reportrow">ReportRow<a class="headerlink" href="#reportrow" title="Permanent link">&para;</a></h3>
+<p><strong>Report row.</strong> One row of a run's report, keyed by <a href="#reportrow.batchid"><code>batchId</code></a> and <a href="#reportrow.relativepath"><code>relativePath</code></a>.</p>
+<ul>
+<li>The report is the batch's <a href="glossary.html#recordset">RecordSet</a>, <a href="glossary.html#report"><code>intake-report &lt;sourceId&gt; &lt;batchId&gt;</code></a> in the project's <a href="glossary.html#intake-reports-folder"><code>intake-reports</code></a> folder, and each of its rows is also in the <a href="glossary.html#receipt">receipt</a>'s <a href="stacks.html#receipt-json"><code>rows</code></a>.</li>
+<li>The report has one row per file in the <a href="glossary.html#sidecar">sidecar</a>, in S3 or under the batch's Synapse folder, plus the sidecar's own row when the batch is rejected or its uploader is unknown.</li>
+<li>The report's columns are the fields below, in order, then one column per annotation key a row has (<a href="#fileannotations">FileAnnotations</a>), sorted.</li>
+<li>In the RecordSet's CSV, a list is JSON, a boolean <code>true</code> or <code>false</code>, and a missing value an empty cell.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a id="reportrow.batchid"></a><code>batchId</code> (required)</td>
+<td>string</td>
+<td><strong>Batch.</strong> The <a href="#runcontext">run context</a>'s <a href="#runcontext.batchid"><code>batchId</code></a>.</td>
+</tr>
+<tr>
+<td><a id="reportrow.relativepath"></a><code>relativePath</code> (required)</td>
+<td>string</td>
+<td><strong>Relative path.</strong> The file's path, relative to the batch folder.</td>
+</tr>
+<tr>
+<td><a id="reportrow.status"></a><code>status</code> (required)</td>
+<td><a href="#filestatus">FileStatus</a></td>
+<td><strong>Status.</strong> What the file is after the run.</td>
+</tr>
+<tr>
+<td><a id="reportrow.expectedsize"></a><code>expectedSize</code> (required)</td>
+<td>integer or null</td>
+<td><strong>Expected size.</strong> The sidecar's <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#fileobject-abstract"><code>contentSize</code></a>, in bytes.</td>
+</tr>
+<tr>
+<td><a id="reportrow.observedsize"></a><code>observedSize</code> (required)</td>
+<td>integer or null</td>
+<td><strong>Observed size.</strong> The size S3 lists, in bytes.</td>
+</tr>
+<tr>
+<td><a id="reportrow.expectedmd5"></a><code>expectedMd5</code> (required)</td>
+<td>string or null</td>
+<td><strong>Expected MD5.</strong> The sidecar's <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#fileobject-abstract"><code>md5</code></a>.</td>
+</tr>
+<tr>
+<td><a id="reportrow.checksumverification"></a><code>checksumVerification</code> (required)</td>
+<td>string<br>always "UNVERIFIED"</td>
+<td><strong>Checksum verification.</strong> Always <code>UNVERIFIED</code>: no MD5 is ever verified.</td>
+</tr>
+<tr>
+<td><a id="reportrow.missingmetadata"></a><code>missingMetadata</code> (required)</td>
+<td>array of string</td>
+<td><strong>Missing metadata.</strong> The metadata keys the file lacks, or that fail the project's <a href="#project.metadata_schema"><code>metadata_schema</code></a>.</td>
+</tr>
+<tr>
+<td><a id="reportrow.s3versionid"></a><code>s3VersionId</code> (required)</td>
+<td>string or null</td>
+<td><strong>S3 version.</strong> The S3 version ID of the file's latest version.</td>
+</tr>
+<tr>
+<td><a id="reportrow.filehandleid"></a><code>fileHandleId</code> (required)</td>
+<td>string or null</td>
+<td><strong>File handle.</strong> The file's Synapse file handle ID.</td>
+</tr>
+<tr>
+<td><a id="reportrow.entityid"></a><code>entityId</code> (required)</td>
+<td>string or null</td>
+<td><strong>Entity.</strong> The file's Synapse entity and version, <code>syn&lt;id&gt;.&lt;version&gt;</code>.</td>
+</tr>
+<tr>
+<td><a id="reportrow.message"></a><code>message</code> (required)</td>
+<td>string or null</td>
+<td><strong>Message.</strong> Why the file has its status: every finding, or every issue on a rejected sidecar's row.</td>
+</tr>
+<tr>
+<td><a id="reportrow.*"></a><code>*</code></td>
+<td>any</td>
+<td><strong>Annotation.</strong> One column per annotation key a row has (FileAnnotations); in the receipt, the row's <code>annotations</code>.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="runcontext">RunContext<a class="headerlink" href="#runcontext" title="Permanent link">&para;</a></h3>
+<p><strong>Run context.</strong> <a href="lambdas.html#preparefunction">Prepare</a>'s output, the only input the run's later states read.</p>
+<ul>
+<li>The run context is also the <a href="stacks.html#receipt-json"><code>runContext</code></a> of the run's <a href="glossary.html#receipt">receipt</a>, <a href="stacks.html#receipt-json"><code>runs/&lt;runId&gt;/receipt.json</code></a> in the <a href="stacks.html#results-bucket">results bucket</a>.</li>
+<li>The project, account and IDs come from config, never from the <a href="glossary.html#sidecar">sidecar</a>.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a id="runcontext.runid"></a><code>runId</code> (required)</td>
+<td>string</td>
+<td><strong>Run ID.</strong> The Step Functions execution's name.</td>
+</tr>
+<tr>
+<td><a id="runcontext.executionarn"></a><code>executionArn</code> (required)</td>
+<td>string</td>
+<td><strong>Execution ARN.</strong> The Step Functions execution's ARN.</td>
+</tr>
+<tr>
+<td><a id="runcontext.starttime"></a><code>startTime</code> (required)</td>
+<td>string<br>format date-time</td>
+<td><strong>Start time.</strong> When the execution started (ISO 8601), for <a href="lambdas.html#finalizefunction">Finalize</a>'s run duration.</td>
+</tr>
+<tr>
+<td><a id="runcontext.bucket"></a><code>bucket</code> (required)</td>
+<td>string</td>
+<td><strong>Bucket.</strong> The sidecar's bucket, a <a href="#awsconfig.buckets"><code>BUCKETS</code></a> <a href="#bucket.bucket_name"><code>bucket_name</code></a>.</td>
+</tr>
+<tr>
+<td><a id="runcontext.prefix"></a><code>prefix</code> (required)</td>
+<td>string</td>
+<td><strong>Batch folder.</strong> The sidecar's folder, which is the batch, ending in <code>/</code>; empty for a sidecar at the bucket's root, which is rejected.</td>
+</tr>
+<tr>
+<td><a id="runcontext.sidecarkey"></a><code>sidecarKey</code> (required)</td>
+<td>string</td>
+<td><strong>Sidecar key.</strong> The sidecar's S3 key.</td>
+</tr>
+<tr>
+<td><a id="runcontext.sidecarversionid"></a><code>sidecarVersionId</code> (required)</td>
+<td>string</td>
+<td><strong>Sidecar version.</strong> The sidecar's S3 version ID.</td>
+</tr>
+<tr>
+<td><a id="runcontext.sidecarrequestid"></a><code>sidecarRequestId</code> (required)</td>
+<td>string</td>
+<td><strong>Sidecar upload request.</strong> The S3 request ID of the sidecar's upload, which its <a href="stacks.html#sidecar-trail">CloudTrail</a> record has too: <a href="lambdas.html#waitforsubmitterfunction">WaitForSubmitter</a> finds the uploader by it.</td>
+</tr>
+<tr>
+<td><a id="runcontext.sourceid"></a><code>sourceId</code> (required)</td>
+<td>string</td>
+<td><strong>Source.</strong> The bucket's <a href="#bucket.source_id"><code>source_id</code></a>.</td>
+</tr>
+<tr>
+<td><a id="runcontext.contributorid"></a><code>contributorId</code> (required)</td>
+<td>string</td>
+<td><strong>Contributor.</strong> The bucket's <a href="#bucket.contributor_id"><code>contributor_id</code></a>.</td>
+</tr>
+<tr>
+<td><a id="runcontext.batchid"></a><code>batchId</code> (required)</td>
+<td>string</td>
+<td><strong>Batch.</strong> The name of the batch's report and tasks: the sidecar's <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>batchId</code></a>, or, for a rejected sidecar, a name made from its folder (<code>_root</code> for the bucket's root).</td>
+</tr>
+<tr>
+<td><a id="runcontext.sidecarid"></a><code>sidecarId</code> (required)</td>
+<td>string or null</td>
+<td><strong>Sidecar.</strong> The sidecar's <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>@id</code></a>, which every file the run indexes is annotated with; null for a rejected batch.</td>
+</tr>
+<tr>
+<td><a id="runcontext.sidecarversion"></a><code>sidecarVersion</code> (required)</td>
+<td>string or null</td>
+<td><strong>Sidecar version.</strong> The sidecar's RDDC version, which every file the run indexes is annotated with; null for a rejected batch.</td>
+</tr>
+<tr>
+<td><a id="runcontext.projectname"></a><code>projectName</code> (required)</td>
+<td>string</td>
+<td><strong>Project.</strong> The name of the bucket's Synapse project.</td>
+</tr>
+<tr>
+<td><a id="runcontext.runasprincipalid"></a><code>runAsPrincipalId</code> (required)</td>
+<td>string</td>
+<td><strong>Service account.</strong> The bucket's <a href="#bucket.service_account_id"><code>service_account_id</code></a>, which every Synapse call is made as.</td>
+</tr>
+<tr>
+<td><a id="runcontext.patsecretarn"></a><code>patSecretArn</code> (required)</td>
+<td>string</td>
+<td><strong>PAT secret.</strong> The ARN of the pipeline's secret holding the <a href="glossary.html#service-account">service account</a>'s Synapse <a href="glossary.html#personal-access-token">personal access token</a> (PAT).</td>
+</tr>
+<tr>
+<td><a id="runcontext.filesassigneeid"></a><code>filesAssigneeId</code> (required)</td>
+<td>string or null</td>
+<td><strong>Files assignee.</strong> The principal the batch's files task is assigned to, from the project's <a href="#assignees.files"><code>assignees.files</code></a>, or null for an unassigned task.</td>
+</tr>
+<tr>
+<td><a id="runcontext.metadataschema"></a><code>metadataSchema</code> (required)</td>
+<td>string or null</td>
+<td><strong>Metadata schema.</strong> The project's <a href="#project.metadata_schema"><code>metadata_schema</code></a>, which each file's annotations must follow; null: none.</td>
+</tr>
+<tr>
+<td><a id="runcontext.reportschema"></a><code>reportSchema</code> (required)</td>
+<td>string or null</td>
+<td><strong>Report schema.</strong> The project's <a href="#project.report_schema"><code>report_schema</code></a>, which Finalize binds to the batch's <a href="glossary.html#recordset">RecordSet</a>; null: none.</td>
+</tr>
+<tr>
+<td><a id="runcontext.notify"></a><code>notify</code> (required)</td>
+<td>map of array of string</td>
+<td><strong>Notify.</strong> The project's <a href="#project.notify"><code>notify</code></a>, every list with its principals' IDs, teams and users alike.</td>
+</tr>
+<tr>
+<td><a id="runcontext.annotationkeys"></a><code>annotationKeys</code> (required)</td>
+<td>array of string</td>
+<td><strong>Annotation keys.</strong> The file annotations (<a href="#fileannotations">FileAnnotations</a>) the run owns, sorted: every one that <a class="autorefs autorefs-internal" title="file_metadata" href="api/prepare.html#receipt.file_metadata"><code>receipt.file_metadata</code></a> can set from a file's sidecar entry and class.</td>
+</tr>
+<tr>
+<td><a id="runcontext.receiptkey"></a><code>receiptKey</code> (required)</td>
+<td>string</td>
+<td><strong>Receipt.</strong> The run's receipt in the results bucket: <a href="stacks.html#receipt-json"><code>runs/&lt;runId&gt;/receipt.json</code></a>, with the run context, the issues and the report rows.</td>
+</tr>
+<tr>
+<td><a id="runcontext.itemskey"></a><code>itemsKey</code> (required)</td>
+<td>string</td>
+<td><strong>Items.</strong> The files to register, in the results bucket: <a href="stacks.html#items-json"><code>runs/&lt;runId&gt;/items.json</code></a>; empty when the batch is rejected.</td>
+</tr>
+<tr>
+<td><a id="runcontext.mapresultsprefix"></a><code>mapResultsPrefix</code> (required)</td>
+<td>string</td>
+<td><strong>Map results.</strong> Where the <a href="glossary.html#distributed-map">Distributed Map</a> writes its results, for Finalize: <a href="stacks.html#map-results"><code>runs/&lt;runId&gt;/map</code></a> in the results bucket.</td>
+</tr>
+<tr>
+<td><a id="runcontext.itemcount"></a><code>itemCount</code> (required)</td>
+<td>integer<br>at least 0</td>
+<td><strong>Item count.</strong> How many files are listed for registering.</td>
+</tr>
+<tr>
+<td><a id="runcontext.rejected"></a><code>rejected</code> (required)</td>
+<td>boolean</td>
+<td><strong>Rejected.</strong> Whether the batch is rejected: then no file is registered.</td>
+</tr>
+<tr>
+<td><a id="runcontext.busy"></a><code>busy</code> (required)</td>
+<td>boolean</td>
+<td><strong>Busy.</strong> Whether another execution holds the batch folder's lock: then this one ends at once, as <a href="glossary.html#batchbusy"><code>BatchBusy</code></a>, and does nothing else.</td>
+</tr>
+<tr>
+<td><a id="runcontext.traceparent"></a><code>traceparent</code> (required)</td>
+<td>string</td>
+<td><strong>Trace parent.</strong> The <a href="https://www.w3.org/TR/trace-context/#traceparent-header">W3C traceparent</a> of Prepare's span, the root of the run's trace, so that each later state's span is its child; empty when tracing is off.</td>
+</tr>
+</tbody>
+</table>
+<details class="note">
+<summary>Details</summary>
+<dl>
+<dt><a href="#runcontext.annotationkeys"><code>annotationKeys</code></a></dt>
+<dd><a href="lambdas.html#syncfunction">Sync</a> compares and replaces only these keys, the keys under <code>ext.</code> and the run's own attribution annotations.</dd>
+</dl>
+</details>
+<h3 id="runoutcome">RunOutcome<a class="headerlink" href="#runoutcome" title="Permanent link">&para;</a></h3>
+<p><strong>Run outcome.</strong> <a href="lambdas.html#finalizefunction">Finalize</a>'s record of a run, <a href="stacks.html#outcome-json"><code>runs/&lt;runId&gt;/outcome.json</code></a> in the <a href="stacks.html#results-bucket">results bucket</a>.</p>
+<ul>
+<li>Every run that reaches Finalize writes one, rejected and failed runs too, and it is kept for <a href="#sync.runs_retention_days"><code>SYNC.runs_retention_days</code></a>.</li>
+<li>The dashboard's <a href="lambdas.html#explorerfunction">run explorer</a> reads it.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a id="runoutcome.runid"></a><code>runId</code> (required)</td>
+<td>string</td>
+<td><strong>Run ID.</strong> The Step Functions execution's name.</td>
+</tr>
+<tr>
+<td><a id="runoutcome.bucket"></a><code>bucket</code> (required)</td>
+<td>string</td>
+<td><strong>Bucket.</strong> The <a href="glossary.html#sidecar">sidecar</a>'s bucket, a <a href="#awsconfig.buckets"><code>BUCKETS</code></a> <a href="#bucket.bucket_name"><code>bucket_name</code></a>.</td>
+</tr>
+<tr>
+<td><a id="runoutcome.prefix"></a><code>prefix</code> (required)</td>
+<td>string</td>
+<td><strong>Batch folder.</strong> The sidecar's folder, which is the batch, ending in <code>/</code>; empty for a sidecar at the bucket's root.</td>
+</tr>
+<tr>
+<td><a id="runoutcome.sidecarkey"></a><code>sidecarKey</code> (required)</td>
+<td>string</td>
+<td><strong>Sidecar key.</strong> The sidecar's S3 key: the row whose <a href="#reportrow.relativepath"><code>relativePath</code></a> is this key relative to <a href="#runoutcome.prefix"><code>prefix</code></a> is the sidecar's own row, not a data file's.</td>
+</tr>
+<tr>
+<td><a id="runoutcome.batchid"></a><code>batchId</code> (required)</td>
+<td>string</td>
+<td><strong>Batch.</strong> The name of the batch's report and tasks: the <a href="#runcontext">run context</a>'s <a href="#runcontext.batchid"><code>batchId</code></a>.</td>
+</tr>
+<tr>
+<td><a id="runoutcome.outcome"></a><code>outcome</code> (required)</td>
+<td><a href="#outcome">Outcome</a></td>
+<td><strong>Outcome.</strong> The run's outcome, Finalize's <code>outcome</code>.</td>
+</tr>
+<tr>
+<td><a id="runoutcome.cause"></a><code>cause</code> (required)</td>
+<td>string or null</td>
+<td><strong>Cause.</strong> Why a <a href="#outcome.failed"><code>FAILED</code></a> run failed, the Fail state's cause.</td>
+</tr>
+<tr>
+<td><a id="runoutcome.rejected"></a><code>rejected</code> (required)</td>
+<td>boolean</td>
+<td><strong>Rejected.</strong> Whether the batch was rejected, by <a href="lambdas.html#preparefunction">Prepare</a>'s checks or because another folder holds its <a href="#runoutcome.batchid"><code>batchId</code></a>: then no file was registered, and the sidecar's row has every issue in <a href="#reportrow.message"><code>message</code></a>.</td>
+</tr>
+<tr>
+<td><a id="runoutcome.submittedby"></a><code>submittedBy</code> (required)</td>
+<td>string or null</td>
+<td><strong>Submitted by.</strong> The Synapse user whose STS credentials uploaded the sidecar; null when it is unknown (<a href="#runoutcome.submitter"><code>submitter</code></a> says why).</td>
+</tr>
+<tr>
+<td><a id="runoutcome.submitter"></a><code>submitter</code> (required)</td>
+<td>one of <a href="#runoutcome.submitter.synapse_sts"><code>SYNAPSE_STS</code></a>, <a href="#runoutcome.submitter.other_credentials"><code>OTHER_CREDENTIALS</code></a>, <a href="#runoutcome.submitter.no_record"><code>NO_RECORD</code></a>, <a href="#runoutcome.submitter.not_checked"><code>NOT_CHECKED</code></a></td>
+<td><strong>Uploader.</strong> How <a href="#runoutcome.submittedby"><code>submittedBy</code></a> was decided, from the <a href="stacks.html#sidecar-trail">CloudTrail</a> record of the sidecar's upload (<a href="lambdas.html#waitforsubmitterfunction">WaitForSubmitter</a>).</td>
+</tr>
+<tr>
+<td><a id="runoutcome.activityid"></a><code>activityId</code> (required)</td>
+<td>string or null</td>
+<td><strong>Provenance activity.</strong> The run's own <a href="glossary.html#provenance-activity">provenance activity</a>, which each file the run wrote is linked to.</td>
+</tr>
+<tr>
+<td><a id="runoutcome.published"></a><code>published</code> (required)</td>
+<td>object or null</td>
+<td><strong>Published.</strong> What Finalize published to the project; null when it published nothing: the run had no storage (ResolveStorage failed), or publishing failed.</td>
+</tr>
+<tr>
+<td><a id="runoutcome.published.recordsetid"></a><code>published.recordSetId</code> (required)</td>
+<td>string</td>
+<td><strong>Report.</strong> The batch's <a href="glossary.html#recordset">RecordSet</a>, <a href="glossary.html#report"><code>intake-report &lt;sourceId&gt; &lt;batchId&gt;</code></a> in the project's <a href="glossary.html#intake-reports-folder"><code>intake-reports</code></a> folder.</td>
+</tr>
+<tr>
+<td><a id="runoutcome.published.recordsetversion"></a><code>published.recordSetVersion</code> (required)</td>
+<td>integer</td>
+<td><strong>Report version.</strong> The RecordSet's version this run stored.</td>
+</tr>
+<tr>
+<td><a id="runoutcome.published.filestaskid"></a><code>published.filesTaskId</code> (required)</td>
+<td>integer or null</td>
+<td><strong>Files task.</strong> The batch's file-based <a href="glossary.html#curation-task">curation task</a>, <a href="glossary.html#files-task"><code>files:&lt;sourceId&gt;:&lt;batchId&gt;</code></a>, on the <a href="glossary.html#file-view">FileView</a>; null until a run registers a file.</td>
+</tr>
+<tr>
+<td><a id="runoutcome.published.fileviewid"></a><code>published.fileViewId</code> (required)</td>
+<td>string or null</td>
+<td><strong>File view.</strong> The batch's FileView, <a href="glossary.html#file-view"><code>files &lt;sourceId&gt; &lt;batchId&gt;</code></a>, of every file under its Synapse folder; null until a run registers a file.</td>
+</tr>
+<tr>
+<td><a id="runoutcome.published.batchfolderid"></a><code>published.batchFolderId</code> (required)</td>
+<td>string or null</td>
+<td><strong>Synapse folder.</strong> The Synapse folder at the batch's S3 folder, where its files are registered; null when there is none.</td>
+</tr>
+<tr>
+<td><a id="runoutcome.rows"></a><code>rows</code> (required)</td>
+<td>array of <a href="#outcomerow">OutcomeRow</a></td>
+<td><strong>Rows.</strong> The report's rows as Finalize published them, each with its annotations in <a href="#reportrow.*"><code>annotations</code></a>, as in the <a href="glossary.html#receipt">receipt</a>, and a failed file's <a href="#outcomerow.error"><code>error</code></a>.</td>
+</tr>
+</tbody>
+</table>
+<p>Values of <a href="#runoutcome.submitter"><code>submitter</code></a>:</p>
+<table>
+<thead>
+<tr>
+<th>Value</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a id="runoutcome.submitter.synapse_sts"></a><code>SYNAPSE_STS</code></td>
+<td><strong>Synapse upload session.</strong> The record names a Synapse STS session: the sidecar came through a Synapse upload session, and <a href="#runoutcome.submittedby"><code>submittedBy</code></a> is its user.</td>
+</tr>
+<tr>
+<td><a id="runoutcome.submitter.other_credentials"></a><code>OTHER_CREDENTIALS</code></td>
+<td><strong>Other credentials.</strong> The record names no Synapse STS session: the sidecar was not uploaded with Synapse STS credentials, so <a href="#runoutcome.submittedby"><code>submittedBy</code></a> is unknown.</td>
+</tr>
+<tr>
+<td><a id="runoutcome.submitter.no_record"></a><code>NO_RECORD</code></td>
+<td><strong>No record in time.</strong> No CloudTrail record of the upload arrived within <a href="#sync.submitter_wait_seconds"><code>SYNC.submitter_wait_seconds</code></a>, so <a href="#runoutcome.submittedby"><code>submittedBy</code></a> is unknown.</td>
+</tr>
+<tr>
+<td><a id="runoutcome.submitter.not_checked"></a><code>NOT_CHECKED</code></td>
+<td><strong>Not checked.</strong> WaitForSubmitter did not run: the batch was rejected, or a step before it failed.</td>
+</tr>
+</tbody>
+</table>
+<details class="note">
+<summary>Details</summary>
+<dl>
+<dt><a href="#runoutcome.cause"><code>cause</code></a></dt>
+<dd>The cause lists the caught step's error, the failed Map batches and the first one's error, the <a href="#filestatus.error"><code>ERROR</code></a> rows and their 3 most common messages, the failed files' 3 most common errors, and why the report was not published, each at most 300 characters. Null for any other outcome.</dd>
+<dt><a href="#runoutcome.activityid"><code>activityId</code></a></dt>
+<dd>A file left <code>unchanged</code> keeps the provenance it had. Finalize deletes the activity when no file is linked to it. Null for a rejected batch, or for a run whose <a href="lambdas.html#resolvestoragefunction">ResolveStorage</a> failed.</dd>
+</dl>
+</details>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-circle-arrow-up" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m16 12-4-4-4 4M12 16V8"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="./index.html" class="md-footer__link md-footer__link--prev" aria-label="Previous: Reference">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7M19 12H5"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Reference
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="./stacks.html" class="md-footer__link md-footer__link--next" aria-label="Next: Stacks and AWS resources">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Stacks and AWS resources
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://zensical.org/" target="_blank" rel="noopener">
+      Zensical
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog" role="status" aria-atomic="true">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      
+      
+        
+        
+      <script id="__config" type="application/json">{"annotate":null,"base":"..","features":["navigation.tabs","navigation.sections","navigation.indexes","navigation.path","navigation.footer","navigation.top","toc.follow","search.suggest","search.highlight","content.code.copy"],"redirect":null,"search":"../assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.6e080b7b.min.js"></script>
+      
+      
+    
+  </body>
+</html>

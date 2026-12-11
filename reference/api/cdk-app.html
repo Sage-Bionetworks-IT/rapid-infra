@@ -1,0 +1,4926 @@
+
+
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="How RAPID intake registers data uploaded to S3 as files in Synapse">
+      
+      
+      
+        <link rel="canonical" href="https://sage-bionetworks-it.github.io/rapid-infra/reference/api/cdk-app.html">
+      
+      
+      
+      
+        <link rel="prev" href="./index.html">
+      
+      
+        <link rel="next" href="./config.html">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="zensical-0.1.6">
+    
+    
+      
+        <title>CDK app - RAPID intake</title>
+      
+    
+    
+      
+        
+      
+      <link rel="stylesheet" href="../../assets/stylesheets/modern/main.66234c7e.min.css">
+      
+        
+          
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/modern/palette.b60ce83d.min.css">
+      
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter:300,300i,400,400i,500,500i,700,700i%7CJetBrains+Mono:400,400i,700,700i&amp;display=fallback">
+        <style>:root{--md-text-font:"Inter";--md-code-font:"JetBrains Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../stylesheets/synapse.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_scope.pathname.endsWith("/")||(__md_scope=new URL(__md_scope.pathname+"/",location)),__md_hash=e=>[...e].reduce((e,t)=>(e<<5)-e+t.charCodeAt(0),0),__md_get=(e,t=localStorage,_=__md_scope)=>JSON.parse(t.getItem(_.pathname+"."+e)),__md_set=(e,t,_=localStorage,a=__md_scope)=>{try{_.setItem(a.pathname+"."+e,JSON.stringify(t))}catch(e){}},document.documentElement.setAttribute("data-platform",navigator.platform)</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer" aria-hidden="true"></label>
+    <div data-md-component="skip">
+      <a href="#__skip" class="md-skip">
+        Skip to content
+      </a>
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../../index.html" title="RAPID intake" class="md-header__button md-logo" aria-label="RAPID intake" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-book-open" viewBox="0 0 24 24"><path d="M12 5v16M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-menu" viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16"/></svg>
+      <span class="md-visually-hidden">Navigation</span>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            RAPID intake
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              CDK app
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="None" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-hidden="true"  type="radio" name="__palette" id="__palette_0">
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>
+          <span class="md-visually-hidden">Search</span>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog" aria-label="Search">
+  <button type="button" class="md-search__button">
+    Search
+  </button>
+</div>
+      
+    
+    <div class="md-header__source">
+      
+        <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    rapid-infra
+  </div>
+</a>
+      
+    </div>
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../index.html" class="md-tabs__link">
+        
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../contribute/index.html" class="md-tabs__link">
+          
+  
+  Contribute data
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../how-it-works/index.html" class="md-tabs__link">
+          
+  
+  How it works
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../develop/index.html" class="md-tabs__link">
+          
+  
+  Develop
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+      
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../index.html" class="md-tabs__link">
+          
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../../index.html" title="RAPID intake" class="md-nav__button md-logo" aria-label="RAPID intake" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-book-open" viewBox="0 0 24 24"><path d="M12 5v16M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z"/></svg>
+
+    </a>
+    RAPID intake
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    rapid-infra
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../index.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Home
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../contribute/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Contribute data
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2" id="__nav_2_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Contribute data
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../contribute/intake-steps.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Intake, step by step
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../contribute/first-batch.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Send your first batch
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_4" id="__nav_2_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  How-to guides
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_4_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2_4">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  How-to guides
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../contribute/prepare-a-batch.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Prepare and upload a batch
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../contribute/upload-with-other-tools.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Upload with other tools
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../contribute/fix-a-batch.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Fix a batch with findings
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../contribute/send-a-corrected-batch.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Send a corrected batch
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../contribute/find-your-files.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Find your files in Synapse
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_5" id="__nav_2_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Reference
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_5_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2_5">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Reference
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../contribute/outcomes-and-reports.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Outcomes, messages and reports
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../contribute/checks.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  What a run checks
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../how-it-works/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  How it works
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_3">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  How it works
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how-it-works/run.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  A run, step by step
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how-it-works/access.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Storage and access
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how-it-works/synapse.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  What Synapse gets
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how-it-works/sending-again.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Sending a batch again
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how-it-works/observability.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Observability
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how-it-works/decisions.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Decisions and limits
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../develop/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Develop
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_4" id="__nav_4_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_4">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Develop
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../develop/setup.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Set up and run the tests
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_3" id="__nav_4_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  How-to guides
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_3_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_4_3">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  How-to guides
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../develop/add-a-provider.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Add a provider
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../develop/deploy.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Deploy
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../develop/change-config.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Change the configuration
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../develop/extend.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Extend the pipeline
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../develop/validator.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Move to a new validator commit
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../develop/site.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Regenerate the schemas and the site
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../develop/code-tour.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Code tour
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" checked>
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Reference
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_5" id="__nav_5_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="true">
+            <label class="md-nav__title" for="__nav_5">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Reference
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../schemas.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Configuration and records
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../stacks.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Stacks and AWS resources
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../lambdas.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Lambda functions
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../telemetry.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Logs, metrics and traces
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tools.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Command-line tools
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_7" checked>
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="./index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Python API
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_5_7" id="__nav_5_7_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_7_label" aria-expanded="true">
+            <label class="md-nav__title" for="__nav_5_7">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Python API
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  CDK app
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="cdk-app.html" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  CDK app
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#src.sync_pipeline_stack" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        sync_pipeline_stack
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="sync_pipeline_stack">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#src.sync_pipeline_stack.SyncPipelineStack" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        SyncPipelineStack
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="SyncPipelineStack">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#src.sync_pipeline_stack.SyncPipelineStack.pat_secrets" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        pat_secrets
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.sync_pipeline_stack.SyncPipelineStack.results_bucket" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        results_bucket
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.sync_pipeline_stack.SyncPipelineStack.prepare_fn" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        prepare_fn
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.sync_pipeline_stack.SyncPipelineStack.sync_fn" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        sync_fn
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.sync_pipeline_stack.SyncPipelineStack.storage_fn" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        storage_fn
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.sync_pipeline_stack.SyncPipelineStack.finalize_fn" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        finalize_fn
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.sync_pipeline_stack.SyncPipelineStack.waiter_fn" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        waiter_fn
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.sync_pipeline_stack.SyncPipelineStack.state_machine" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        state_machine
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.sync_pipeline_stack.SyncPipelineStack.rule_dlq" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        rule_dlq
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.sync_pipeline_stack.SyncPipelineStack.trail_bucket" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        trail_bucket
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.sync_pipeline_stack.SyncPipelineStack.recorder_fn" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        recorder_fn
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.sync_pipeline_stack.SyncPipelineStack.submitter_dlq" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        submitter_dlq
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.sync_pipeline_stack.SyncPipelineStack.alarm_topic" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        alarm_topic
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.sync_pipeline_stack.SyncPipelineStack.explorer_fn" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        explorer_fn
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#src.synapse_bucket_stack" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        synapse_bucket_stack
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="synapse_bucket_stack">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#src.synapse_bucket_stack.STS_SESSION_USERID" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        STS_SESSION_USERID
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.synapse_bucket_stack.SynapseBucketStack" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        SynapseBucketStack
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="SynapseBucketStack">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#src.synapse_bucket_stack.SynapseBucketStack.bucket" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        bucket
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#src.alarms" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        alarms
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="alarms">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#src.alarms.FIVE_MINUTES" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        FIVE_MINUTES
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.alarms.DLQ_UNHANDLED_SECONDS" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        DLQ_UNHANDLED_SECONDS
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.alarms.LambdaErrorAlarms" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        LambdaErrorAlarms
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="LambdaErrorAlarms">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#src.alarms.LambdaErrorAlarms.errors_per_5_minutes" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        errors_per_5_minutes
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.alarms.LambdaErrorAlarms.alarm_topic" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        alarm_topic
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.alarms.LambdaErrorAlarms.visit" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        visit
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.alarms.dlq_age_alarm" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        dlq_age_alarm
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.alarms.error_alarm_name" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        error_alarm_name
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#src.dashboard" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        dashboard
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="dashboard">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#src.dashboard.OUTCOMES" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        OUTCOMES
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.dashboard.STATUSES" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        STATUSES
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.dashboard.RECENT_RUNS" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        RECENT_RUNS
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.dashboard.FILES_PER_MINUTE" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        FILES_PER_MINUTE
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.dashboard.SYNAPSE_STATUSES" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        SYNAPSE_STATUSES
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.dashboard.LAMBDA_HEALTH" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        LAMBDA_HEALTH
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.dashboard.FAILED_RUNS" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        FAILED_RUNS
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.dashboard.STAGE_DURATIONS" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        STAGE_DURATIONS
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.dashboard.ONE_RUN" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        ONE_RUN
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.dashboard.add_dashboard" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        add_dashboard
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#app" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        app
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="app">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#app.cdk_app" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        cdk_app
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#app.env_name" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        env_name
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#app.config" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        config
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#app.STACK_NAME_PREFIX" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        STACK_NAME_PREFIX
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#app.env" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        env
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#app.buckets" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        buckets
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#app.alarm_topic" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        alarm_topic
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#app.pipeline_stack" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        pipeline_stack
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./config.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Configuration
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./shared.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Shared modules
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./prepare.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Prepare bundle
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./sync.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Sync bundle
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./explorer.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Run explorer
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./tools.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Tools
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../glossary.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Glossary
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  
+                    
+                    
+                    
+                      
+                    
+                    
+                      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+                      <div class="md-sidebar-button__wrapper">
+                        <label class="md-sidebar-button" for="__toc"></label>
+                      </div>
+                    
+                  
+                  <div class="md-sidebar__inner">
+                    
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#src.sync_pipeline_stack" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        sync_pipeline_stack
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="sync_pipeline_stack">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#src.sync_pipeline_stack.SyncPipelineStack" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        SyncPipelineStack
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="SyncPipelineStack">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#src.sync_pipeline_stack.SyncPipelineStack.pat_secrets" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        pat_secrets
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.sync_pipeline_stack.SyncPipelineStack.results_bucket" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        results_bucket
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.sync_pipeline_stack.SyncPipelineStack.prepare_fn" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        prepare_fn
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.sync_pipeline_stack.SyncPipelineStack.sync_fn" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        sync_fn
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.sync_pipeline_stack.SyncPipelineStack.storage_fn" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        storage_fn
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.sync_pipeline_stack.SyncPipelineStack.finalize_fn" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        finalize_fn
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.sync_pipeline_stack.SyncPipelineStack.waiter_fn" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        waiter_fn
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.sync_pipeline_stack.SyncPipelineStack.state_machine" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        state_machine
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.sync_pipeline_stack.SyncPipelineStack.rule_dlq" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        rule_dlq
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.sync_pipeline_stack.SyncPipelineStack.trail_bucket" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        trail_bucket
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.sync_pipeline_stack.SyncPipelineStack.recorder_fn" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        recorder_fn
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.sync_pipeline_stack.SyncPipelineStack.submitter_dlq" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        submitter_dlq
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.sync_pipeline_stack.SyncPipelineStack.alarm_topic" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        alarm_topic
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.sync_pipeline_stack.SyncPipelineStack.explorer_fn" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        explorer_fn
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#src.synapse_bucket_stack" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        synapse_bucket_stack
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="synapse_bucket_stack">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#src.synapse_bucket_stack.STS_SESSION_USERID" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        STS_SESSION_USERID
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.synapse_bucket_stack.SynapseBucketStack" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        SynapseBucketStack
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="SynapseBucketStack">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#src.synapse_bucket_stack.SynapseBucketStack.bucket" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        bucket
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#src.alarms" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        alarms
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="alarms">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#src.alarms.FIVE_MINUTES" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        FIVE_MINUTES
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.alarms.DLQ_UNHANDLED_SECONDS" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        DLQ_UNHANDLED_SECONDS
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.alarms.LambdaErrorAlarms" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        LambdaErrorAlarms
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="LambdaErrorAlarms">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#src.alarms.LambdaErrorAlarms.errors_per_5_minutes" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        errors_per_5_minutes
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.alarms.LambdaErrorAlarms.alarm_topic" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        alarm_topic
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.alarms.LambdaErrorAlarms.visit" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        visit
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.alarms.dlq_age_alarm" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        dlq_age_alarm
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.alarms.error_alarm_name" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        error_alarm_name
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#src.dashboard" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        dashboard
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="dashboard">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#src.dashboard.OUTCOMES" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        OUTCOMES
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.dashboard.STATUSES" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        STATUSES
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.dashboard.RECENT_RUNS" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        RECENT_RUNS
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.dashboard.FILES_PER_MINUTE" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        FILES_PER_MINUTE
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.dashboard.SYNAPSE_STATUSES" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        SYNAPSE_STATUSES
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.dashboard.LAMBDA_HEALTH" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        LAMBDA_HEALTH
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.dashboard.FAILED_RUNS" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        FAILED_RUNS
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.dashboard.STAGE_DURATIONS" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        STAGE_DURATIONS
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.dashboard.ONE_RUN" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        ONE_RUN
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#src.dashboard.add_dashboard" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        add_dashboard
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#app" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        app
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="app">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#app.cdk_app" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        cdk_app
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#app.env_name" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        env_name
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#app.config" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        config
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#app.STACK_NAME_PREFIX" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        STACK_NAME_PREFIX
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#app.env" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        env
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#app.buckets" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        buckets
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#app.alarm_topic" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        alarm_topic
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#app.pipeline_stack" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        pipeline_stack
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+                
+
+
+
+  
+
+
+  <nav class="md-path" aria-label="Navigation" >
+    <ol class="md-path__list">
+      
+        
+  
+  
+    <li class="md-path__item">
+      <a href="../../index.html" class="md-path__link">
+        
+  
+  <span class="md-ellipsis">
+    Home
+  </span>
+
+      </a>
+    </li>
+  
+
+      
+      
+        
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+    
+      <li class="md-path__item">
+        <a href="../index.html" class="md-path__link">
+          
+  
+  <span class="md-ellipsis">
+    Reference
+  </span>
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+    
+      <li class="md-path__item">
+        <a href="./index.html" class="md-path__link">
+          
+  
+  <span class="md-ellipsis">
+    Python API
+  </span>
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ol>
+  </nav>
+
+              
+              <article class="md-content__inner md-typeset">
+                <a id="__skip" tabindex="-1"></a>
+                
+                  
+
+  
+  
+
+
+<h1 id="cdk-app">CDK app<a class="headerlink" href="#cdk-app" title="Permanent link">&para;</a></h1>
+<p><a class="autorefs autorefs-internal" title="app" href="#app"><code>app.py</code></a> builds one <a class="autorefs autorefs-internal" title="SynapseBucketStack" href="#src.synapse_bucket_stack.SynapseBucketStack"><code>SynapseBucketStack</code></a> per <a href="../schemas.html#awsconfig.buckets"><code>BUCKETS</code></a> entry and one <a class="autorefs autorefs-internal" title="SyncPipelineStack" href="#src.sync_pipeline_stack.SyncPipelineStack"><code>SyncPipelineStack</code></a>, then applies <a class="autorefs autorefs-internal" title="LambdaErrorAlarms" href="#src.alarms.LambdaErrorAlarms"><code>LambdaErrorAlarms</code></a> to every stack. <a href="../stacks.html">Stacks and AWS resources</a> lists what each stack creates.</p>
+<table>
+<thead>
+<tr>
+<th>Module</th>
+<th>Purpose</th>
+<th>Source</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a class="autorefs autorefs-internal" title="src.sync_pipeline_stack" href="#src.sync_pipeline_stack"><code>src.sync_pipeline_stack</code></a></td>
+<td>the <a href="../stacks.html#pipeline-stack">pipeline stack</a>: the state machine, its Lambdas, rules, trail, alarms and dashboard</td>
+<td><a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/sync_pipeline_stack.py"><code>src/sync_pipeline_stack.py</code></a></td>
+</tr>
+<tr>
+<td><a class="autorefs autorefs-internal" title="src.synapse_bucket_stack" href="#src.synapse_bucket_stack"><code>src.synapse_bucket_stack</code></a></td>
+<td>a provider's <a href="../stacks.html#bucket-stack">bucket stack</a>: the bucket, its policy and its <a href="../stacks.html#owner-txt"><code>owner.txt</code></a></td>
+<td><a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/synapse_bucket_stack.py"><code>src/synapse_bucket_stack.py</code></a></td>
+</tr>
+<tr>
+<td><a class="autorefs autorefs-internal" title="src.alarms" href="#src.alarms"><code>src.alarms</code></a></td>
+<td>the <a href="../stacks.html#lambda-errors-alarms"><code>Errors</code></a> alarm of every Lambda function and the <a href="../stacks.html#dlq-age-alarms">age alarm</a> of every dead-letter queue</td>
+<td><a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/alarms.py"><code>src/alarms.py</code></a></td>
+</tr>
+<tr>
+<td><a class="autorefs autorefs-internal" title="src.dashboard" href="#src.dashboard"><code>src.dashboard</code></a></td>
+<td>the pipeline's CloudWatch <a href="../stacks.html#dashboard">dashboard</a></td>
+<td><a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/dashboard.py"><code>src/dashboard.py</code></a></td>
+</tr>
+<tr>
+<td><a class="autorefs autorefs-internal" title="app" href="#app"><code>app</code></a></td>
+<td>the CDK app: loads the environment's config and builds every stack</td>
+<td><a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/app.py"><code>app.py</code></a></td>
+</tr>
+</tbody>
+</table>
+
+
+<div class="doc doc-object doc-module">
+
+
+
+<h2 id="src.sync_pipeline_stack" class="doc doc-heading">
+            <span class="doc doc-object-name doc-module-name">src.sync_pipeline_stack</span>
+
+
+<a href="#src.sync_pipeline_stack" class="headerlink" title="Permanent link">&para;</a></h2>
+
+    <div class="doc doc-contents first">
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+<div class="doc doc-object doc-class">
+
+
+
+<h3 id="src.sync_pipeline_stack.SyncPipelineStack" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">SyncPipelineStack</span>
+
+
+<a href="#src.sync_pipeline_stack.SyncPipelineStack" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">SyncPipelineStack</span><span class="p">(</span><span class="n">scope</span><span class="p">:</span> <span class="n">Construct</span><span class="p">,</span> <span class="n">construct_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">buckets</span><span class="p">:</span> <span class="nb">list</span><span class="p">,</span> <span class="n">projects</span><span class="p">:</span> <span class="nb">dict</span><span class="p">,</span> <span class="n">sync_config</span><span class="p">:</span> <span class="nb">dict</span><span class="p">,</span> <span class="n">synapse_aws_account_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">alarm_email</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">''</span><span class="p">,</span> <span class="n">telemetry</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">project_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">''</span><span class="p">,</span> <span class="n">env_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">''</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="aws_cdk.Stack">Stack</span></code></p>
+
+
+
+        <p>Sidecar-triggered S3 → Synapse indexing for every bucket in config BUCKETS.</p>
+<p>A data provider uploads a folder of files, then writes <code>{folder}/&lt;name&gt;_sidecar.json</code> last:</p>
+<div class="highlight"><pre><span></span><code>S3 "Object Created" (EventBridge, from each SynapseBucketStack bucket)
+  → EventBridge rule: key ends with _sidecar.json, bucket is a configured one
+    → Step Functions:
+        Prepare         take the batch's lock (busy: Succeed BatchBusy), check the
+                        sidecar and its folder, write the receipt and the items to
+                        the results bucket, and build the run context (prepare.py)
+        ResolveStorage  look up (never create) the project's ID, its storage location
+                        on the bucket and its intake-reports folder, which
+                        tools/setup_synapse_projects.py sets up after every deploy;
+                        create the run's provenance activity. A rejected batch gets
+                        no activity and goes on to Finalize
+        WaitForSubmitter
+                        find who uploaded the sidecar (submittedBy): wait up to
+                        SYNC.submitter_wait_seconds for its CloudTrail record (below),
+                        then go on without it
+        SyncFiles       Distributed Map over the files to register (items.json, with
+                        each file's content type and annotations), in batches of
+                        SYNC.files_per_batch → one sync Lambda per batch
+                        (indexer.index_file), which reads no S3 object, adds the
+                        run's attribution annotations, and links each file it writes
+                        to the activity
+        Finalize        build the report from the receipt and the Map's results and
+                        publish it to the project's intake-reports folder as a
+                        RecordSet, with the batch's files task (report.py); message the
+                        outcome to the project's notify lists; delete each activity no
+                        file links to (the run's own, or one its in-place updates
+                        emptied); write runs/&lt;runId&gt;/outcome.json; release the lock.
+                        A FAILED outcome, which a caught ResolveStorage,
+                        WaitForSubmitter or SyncFiles error also gives, ends in Fail
+
+CloudTrail data event of a sidecar write (a trail of those only)
+  → EventBridge rule: bucket is a configured one → the recorder (submitter.record):
+    the Synapse user in the STS session name → submitters/ in the results bucket
+</code></pre></div>
+<p>Re-uploading a sidecar re-runs the batch: a file whose Synapse file has the same MD5, size,
+content type and annotations is left alone, so a run that failed partway is resumed.
+Deleting from S3 does not delete from Synapse.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h4 id="src.sync_pipeline_stack.SyncPipelineStack.pat_secrets" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">pat_secrets</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#src.sync_pipeline_stack.SyncPipelineStack.pat_secrets" class="headerlink" title="Permanent link">&para;</a></h4>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">pat_secrets</span> <span class="o">=</span> <span class="p">{</span><span class="n">account</span><span class="p">:</span> <span class="n">secretsmanager</span><span class="o">.</span><span class="n">Secret</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="sa">f</span><span class="s1">'SynapsePat</span><span class="si">{</span><span class="n">account</span><span class="si">}</span><span class="s1">'</span><span class="p">,</span> <span class="n">secret_name</span><span class="o">=</span><span class="sa">f</span><span class="s1">'</span><span class="si">{</span><span class="n">construct_id</span><span class="si">}</span><span class="s1">/synapse-pat/</span><span class="si">{</span><span class="n">account</span><span class="si">}</span><span class="s1">'</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="sa">f</span><span class="s1">'Synapse personal access token of service account </span><span class="si">{</span><span class="n">account</span><span class="si">}</span><span class="s1">'</span><span class="p">)</span> <span class="k">for</span> <span class="n">account</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">({</span><span class="nb">str</span><span class="p">(</span><span class="n">b</span><span class="p">[</span><span class="s1">'service_account_id'</span><span class="p">])</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="n">buckets</span><span class="p">})}</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h4 id="src.sync_pipeline_stack.SyncPipelineStack.results_bucket" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">results_bucket</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#src.sync_pipeline_stack.SyncPipelineStack.results_bucket" class="headerlink" title="Permanent link">&para;</a></h4>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">results_bucket</span> <span class="o">=</span> <span class="n">s3</span><span class="o">.</span><span class="n">Bucket</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s1">'ResultsBucket'</span><span class="p">,</span> <span class="n">encryption</span><span class="o">=</span><span class="n">s3</span><span class="o">.</span><span class="n">BucketEncryption</span><span class="o">.</span><span class="n">S3_MANAGED</span><span class="p">,</span> <span class="n">block_public_access</span><span class="o">=</span><span class="n">s3</span><span class="o">.</span><span class="n">BlockPublicAccess</span><span class="o">.</span><span class="n">BLOCK_ALL</span><span class="p">,</span> <span class="n">object_ownership</span><span class="o">=</span><span class="n">s3</span><span class="o">.</span><span class="n">ObjectOwnership</span><span class="o">.</span><span class="n">BUCKET_OWNER_ENFORCED</span><span class="p">,</span> <span class="n">enforce_ssl</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">lifecycle_rules</span><span class="o">=</span><span class="p">[</span><span class="n">s3</span><span class="o">.</span><span class="n">LifecycleRule</span><span class="p">(</span><span class="n">prefix</span><span class="o">=</span><span class="s1">'runs/'</span><span class="p">,</span> <span class="n">expiration</span><span class="o">=</span><span class="n">cdk</span><span class="o">.</span><span class="n">Duration</span><span class="o">.</span><span class="n">days</span><span class="p">(</span><span class="n">sync_config</span><span class="p">[</span><span class="s1">'runs_retention_days'</span><span class="p">]))])</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h4 id="src.sync_pipeline_stack.SyncPipelineStack.prepare_fn" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">prepare_fn</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#src.sync_pipeline_stack.SyncPipelineStack.prepare_fn" class="headerlink" title="Permanent link">&para;</a></h4>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">prepare_fn</span> <span class="o">=</span> <span class="n">lambda_</span><span class="o">.</span><span class="n">Function</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s1">'PrepareFunction'</span><span class="p">,</span> <span class="n">runtime</span><span class="o">=</span><span class="n">_RUNTIME</span><span class="p">,</span> <span class="n">architecture</span><span class="o">=</span><span class="n">_ARCH</span><span class="p">,</span> <span class="n">handler</span><span class="o">=</span><span class="s1">'prepare.handler'</span><span class="p">,</span> <span class="n">code</span><span class="o">=</span><span class="n">prepare_code</span><span class="p">,</span> <span class="n">environment</span><span class="o">=</span><span class="n">results_env</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="n">cdk</span><span class="o">.</span><span class="n">Duration</span><span class="o">.</span><span class="n">minutes</span><span class="p">(</span><span class="mi">15</span><span class="p">),</span> <span class="n">memory_size</span><span class="o">=</span><span class="n">sync_config</span><span class="p">[</span><span class="s1">'prepare_memory_mb'</span><span class="p">],</span> <span class="n">log_group</span><span class="o">=</span><span class="n">logs</span><span class="o">.</span><span class="n">LogGroup</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s1">'PrepareFunctionLogs'</span><span class="p">,</span> <span class="n">retention</span><span class="o">=</span><span class="n">logs</span><span class="o">.</span><span class="n">RetentionDays</span><span class="o">.</span><span class="n">ONE_YEAR</span><span class="p">))</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h4 id="src.sync_pipeline_stack.SyncPipelineStack.sync_fn" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">sync_fn</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#src.sync_pipeline_stack.SyncPipelineStack.sync_fn" class="headerlink" title="Permanent link">&para;</a></h4>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">sync_fn</span> <span class="o">=</span> <span class="n">lambda_</span><span class="o">.</span><span class="n">Function</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s1">'SyncFunction'</span><span class="p">,</span> <span class="n">runtime</span><span class="o">=</span><span class="n">_RUNTIME</span><span class="p">,</span> <span class="n">architecture</span><span class="o">=</span><span class="n">_ARCH</span><span class="p">,</span> <span class="n">handler</span><span class="o">=</span><span class="s1">'sync.handler'</span><span class="p">,</span> <span class="n">code</span><span class="o">=</span><span class="n">_code</span><span class="p">(</span><span class="s1">'lambda_sync'</span><span class="p">),</span> <span class="n">environment</span><span class="o">=</span><span class="n">synapse_env</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="n">cdk</span><span class="o">.</span><span class="n">Duration</span><span class="o">.</span><span class="n">minutes</span><span class="p">(</span><span class="mi">15</span><span class="p">),</span> <span class="n">memory_size</span><span class="o">=</span><span class="n">sync_config</span><span class="p">[</span><span class="s1">'sync_memory_mb'</span><span class="p">],</span> <span class="n">log_group</span><span class="o">=</span><span class="n">logs</span><span class="o">.</span><span class="n">LogGroup</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s1">'SyncFunctionLogs'</span><span class="p">,</span> <span class="n">retention</span><span class="o">=</span><span class="n">logs</span><span class="o">.</span><span class="n">RetentionDays</span><span class="o">.</span><span class="n">ONE_YEAR</span><span class="p">))</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h4 id="src.sync_pipeline_stack.SyncPipelineStack.storage_fn" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">storage_fn</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#src.sync_pipeline_stack.SyncPipelineStack.storage_fn" class="headerlink" title="Permanent link">&para;</a></h4>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">storage_fn</span> <span class="o">=</span> <span class="n">lambda_</span><span class="o">.</span><span class="n">Function</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s1">'ResolveStorageFunction'</span><span class="p">,</span> <span class="n">runtime</span><span class="o">=</span><span class="n">_RUNTIME</span><span class="p">,</span> <span class="n">architecture</span><span class="o">=</span><span class="n">_ARCH</span><span class="p">,</span> <span class="n">handler</span><span class="o">=</span><span class="s1">'sync.resolve_storage'</span><span class="p">,</span> <span class="n">code</span><span class="o">=</span><span class="n">_code</span><span class="p">(</span><span class="s1">'lambda_sync'</span><span class="p">),</span> <span class="n">environment</span><span class="o">=</span><span class="n">synapse_env</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="n">cdk</span><span class="o">.</span><span class="n">Duration</span><span class="o">.</span><span class="n">minutes</span><span class="p">(</span><span class="mi">2</span><span class="p">),</span> <span class="n">memory_size</span><span class="o">=</span><span class="mi">512</span><span class="p">,</span> <span class="n">log_group</span><span class="o">=</span><span class="n">logs</span><span class="o">.</span><span class="n">LogGroup</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s1">'ResolveStorageFunctionLogs'</span><span class="p">,</span> <span class="n">retention</span><span class="o">=</span><span class="n">logs</span><span class="o">.</span><span class="n">RetentionDays</span><span class="o">.</span><span class="n">ONE_YEAR</span><span class="p">))</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h4 id="src.sync_pipeline_stack.SyncPipelineStack.finalize_fn" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">finalize_fn</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#src.sync_pipeline_stack.SyncPipelineStack.finalize_fn" class="headerlink" title="Permanent link">&para;</a></h4>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">finalize_fn</span> <span class="o">=</span> <span class="n">lambda_</span><span class="o">.</span><span class="n">Function</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s1">'FinalizeFunction'</span><span class="p">,</span> <span class="n">runtime</span><span class="o">=</span><span class="n">_RUNTIME</span><span class="p">,</span> <span class="n">architecture</span><span class="o">=</span><span class="n">_ARCH</span><span class="p">,</span> <span class="n">handler</span><span class="o">=</span><span class="s1">'finalize.handler'</span><span class="p">,</span> <span class="n">code</span><span class="o">=</span><span class="n">_code</span><span class="p">(</span><span class="s1">'lambda_sync'</span><span class="p">),</span> <span class="n">environment</span><span class="o">=</span><span class="p">{</span><span class="o">**</span><span class="n">synapse_env</span><span class="p">,</span> <span class="o">**</span><span class="n">results_env</span><span class="p">,</span> <span class="s1">'METRICS_NAMESPACE'</span><span class="p">:</span> <span class="sa">f</span><span class="s1">'</span><span class="si">{</span><span class="n">project_name</span><span class="si">}</span><span class="s1">/Intake'</span><span class="p">,</span> <span class="s1">'ENVIRONMENT'</span><span class="p">:</span> <span class="n">env_name</span><span class="p">},</span> <span class="n">timeout</span><span class="o">=</span><span class="n">cdk</span><span class="o">.</span><span class="n">Duration</span><span class="o">.</span><span class="n">minutes</span><span class="p">(</span><span class="mi">15</span><span class="p">),</span> <span class="n">memory_size</span><span class="o">=</span><span class="n">sync_config</span><span class="p">[</span><span class="s1">'finalize_memory_mb'</span><span class="p">],</span> <span class="n">log_group</span><span class="o">=</span><span class="n">logs</span><span class="o">.</span><span class="n">LogGroup</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s1">'FinalizeFunctionLogs'</span><span class="p">,</span> <span class="n">retention</span><span class="o">=</span><span class="n">logs</span><span class="o">.</span><span class="n">RetentionDays</span><span class="o">.</span><span class="n">ONE_YEAR</span><span class="p">))</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h4 id="src.sync_pipeline_stack.SyncPipelineStack.waiter_fn" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">waiter_fn</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#src.sync_pipeline_stack.SyncPipelineStack.waiter_fn" class="headerlink" title="Permanent link">&para;</a></h4>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">waiter_fn</span> <span class="o">=</span> <span class="n">lambda_</span><span class="o">.</span><span class="n">Function</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s1">'WaitForSubmitterFunction'</span><span class="p">,</span> <span class="n">runtime</span><span class="o">=</span><span class="n">_RUNTIME</span><span class="p">,</span> <span class="n">architecture</span><span class="o">=</span><span class="n">_ARCH</span><span class="p">,</span> <span class="n">handler</span><span class="o">=</span><span class="s1">'submitter.wait'</span><span class="p">,</span> <span class="n">code</span><span class="o">=</span><span class="n">prepare_code</span><span class="p">,</span> <span class="n">environment</span><span class="o">=</span><span class="p">{</span><span class="o">**</span><span class="n">results_env</span><span class="p">,</span> <span class="s1">'SUBMITTER_WAIT_SECONDS'</span><span class="p">:</span> <span class="nb">str</span><span class="p">(</span><span class="n">wait_seconds</span><span class="p">)},</span> <span class="n">timeout</span><span class="o">=</span><span class="n">cdk</span><span class="o">.</span><span class="n">Duration</span><span class="o">.</span><span class="n">seconds</span><span class="p">(</span><span class="n">wait_seconds</span> <span class="o">+</span> <span class="mi">60</span><span class="p">),</span> <span class="n">memory_size</span><span class="o">=</span><span class="mi">256</span><span class="p">,</span> <span class="n">log_group</span><span class="o">=</span><span class="n">logs</span><span class="o">.</span><span class="n">LogGroup</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s1">'WaitForSubmitterFunctionLogs'</span><span class="p">,</span> <span class="n">retention</span><span class="o">=</span><span class="n">logs</span><span class="o">.</span><span class="n">RetentionDays</span><span class="o">.</span><span class="n">ONE_YEAR</span><span class="p">))</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h4 id="src.sync_pipeline_stack.SyncPipelineStack.state_machine" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">state_machine</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#src.sync_pipeline_stack.SyncPipelineStack.state_machine" class="headerlink" title="Permanent link">&para;</a></h4>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">state_machine</span> <span class="o">=</span> <span class="n">sfn</span><span class="o">.</span><span class="n">StateMachine</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s1">'SyncStateMachine'</span><span class="p">,</span> <span class="n">definition_body</span><span class="o">=</span><span class="n">sfn</span><span class="o">.</span><span class="n">DefinitionBody</span><span class="o">.</span><span class="n">from_chainable</span><span class="p">(</span><span class="n">definition</span><span class="p">),</span> <span class="n">state_machine_type</span><span class="o">=</span><span class="n">sfn</span><span class="o">.</span><span class="n">StateMachineType</span><span class="o">.</span><span class="n">STANDARD</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="n">cdk</span><span class="o">.</span><span class="n">Duration</span><span class="o">.</span><span class="n">hours</span><span class="p">(</span><span class="n">sync_config</span><span class="p">[</span><span class="s1">'run_timeout_hours'</span><span class="p">]),</span> <span class="n">logs</span><span class="o">=</span><span class="n">sfn</span><span class="o">.</span><span class="n">LogOptions</span><span class="p">(</span><span class="n">destination</span><span class="o">=</span><span class="n">state_machine_logs</span><span class="p">,</span> <span class="n">level</span><span class="o">=</span><span class="n">sfn</span><span class="o">.</span><span class="n">LogLevel</span><span class="o">.</span><span class="n">ALL</span><span class="p">,</span> <span class="n">include_execution_data</span><span class="o">=</span><span class="kc">False</span><span class="p">))</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h4 id="src.sync_pipeline_stack.SyncPipelineStack.rule_dlq" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">rule_dlq</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#src.sync_pipeline_stack.SyncPipelineStack.rule_dlq" class="headerlink" title="Permanent link">&para;</a></h4>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">rule_dlq</span> <span class="o">=</span> <span class="n">sqs</span><span class="o">.</span><span class="n">Queue</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s1">'SidecarRuleDLQ'</span><span class="p">,</span> <span class="n">retention_period</span><span class="o">=</span><span class="n">cdk</span><span class="o">.</span><span class="n">Duration</span><span class="o">.</span><span class="n">days</span><span class="p">(</span><span class="mi">14</span><span class="p">),</span> <span class="n">enforce_ssl</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h4 id="src.sync_pipeline_stack.SyncPipelineStack.trail_bucket" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">trail_bucket</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#src.sync_pipeline_stack.SyncPipelineStack.trail_bucket" class="headerlink" title="Permanent link">&para;</a></h4>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">trail_bucket</span> <span class="o">=</span> <span class="n">s3</span><span class="o">.</span><span class="n">Bucket</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s1">'SidecarTrailBucket'</span><span class="p">,</span> <span class="n">encryption</span><span class="o">=</span><span class="n">s3</span><span class="o">.</span><span class="n">BucketEncryption</span><span class="o">.</span><span class="n">S3_MANAGED</span><span class="p">,</span> <span class="n">block_public_access</span><span class="o">=</span><span class="n">s3</span><span class="o">.</span><span class="n">BlockPublicAccess</span><span class="o">.</span><span class="n">BLOCK_ALL</span><span class="p">,</span> <span class="n">object_ownership</span><span class="o">=</span><span class="n">s3</span><span class="o">.</span><span class="n">ObjectOwnership</span><span class="o">.</span><span class="n">BUCKET_OWNER_ENFORCED</span><span class="p">,</span> <span class="n">enforce_ssl</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">removal_policy</span><span class="o">=</span><span class="n">cdk</span><span class="o">.</span><span class="n">RemovalPolicy</span><span class="o">.</span><span class="n">RETAIN</span><span class="p">,</span> <span class="n">lifecycle_rules</span><span class="o">=</span><span class="p">[</span><span class="n">s3</span><span class="o">.</span><span class="n">LifecycleRule</span><span class="p">(</span><span class="n">expiration</span><span class="o">=</span><span class="n">cdk</span><span class="o">.</span><span class="n">Duration</span><span class="o">.</span><span class="n">days</span><span class="p">(</span><span class="n">sync_config</span><span class="p">[</span><span class="s1">'trail_retention_days'</span><span class="p">]))])</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h4 id="src.sync_pipeline_stack.SyncPipelineStack.recorder_fn" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">recorder_fn</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#src.sync_pipeline_stack.SyncPipelineStack.recorder_fn" class="headerlink" title="Permanent link">&para;</a></h4>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">recorder_fn</span> <span class="o">=</span> <span class="n">lambda_</span><span class="o">.</span><span class="n">Function</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s1">'SubmitterRecorderFunction'</span><span class="p">,</span> <span class="n">runtime</span><span class="o">=</span><span class="n">_RUNTIME</span><span class="p">,</span> <span class="n">architecture</span><span class="o">=</span><span class="n">_ARCH</span><span class="p">,</span> <span class="n">handler</span><span class="o">=</span><span class="s1">'submitter.record'</span><span class="p">,</span> <span class="n">code</span><span class="o">=</span><span class="n">prepare_code</span><span class="p">,</span> <span class="n">environment</span><span class="o">=</span><span class="p">{</span><span class="o">**</span><span class="n">results_env</span><span class="p">,</span> <span class="s1">'SYNAPSE_AWS_ACCOUNT_ID'</span><span class="p">:</span> <span class="n">synapse_aws_account_id</span><span class="p">},</span> <span class="n">timeout</span><span class="o">=</span><span class="n">cdk</span><span class="o">.</span><span class="n">Duration</span><span class="o">.</span><span class="n">seconds</span><span class="p">(</span><span class="mi">30</span><span class="p">),</span> <span class="n">memory_size</span><span class="o">=</span><span class="mi">256</span><span class="p">,</span> <span class="n">log_group</span><span class="o">=</span><span class="n">logs</span><span class="o">.</span><span class="n">LogGroup</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s1">'SubmitterRecorderFunctionLogs'</span><span class="p">,</span> <span class="n">retention</span><span class="o">=</span><span class="n">logs</span><span class="o">.</span><span class="n">RetentionDays</span><span class="o">.</span><span class="n">ONE_YEAR</span><span class="p">))</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h4 id="src.sync_pipeline_stack.SyncPipelineStack.submitter_dlq" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">submitter_dlq</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#src.sync_pipeline_stack.SyncPipelineStack.submitter_dlq" class="headerlink" title="Permanent link">&para;</a></h4>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">submitter_dlq</span> <span class="o">=</span> <span class="n">sqs</span><span class="o">.</span><span class="n">Queue</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s1">'SubmitterRuleDLQ'</span><span class="p">,</span> <span class="n">retention_period</span><span class="o">=</span><span class="n">cdk</span><span class="o">.</span><span class="n">Duration</span><span class="o">.</span><span class="n">days</span><span class="p">(</span><span class="mi">14</span><span class="p">),</span> <span class="n">enforce_ssl</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h4 id="src.sync_pipeline_stack.SyncPipelineStack.alarm_topic" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">alarm_topic</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#src.sync_pipeline_stack.SyncPipelineStack.alarm_topic" class="headerlink" title="Permanent link">&para;</a></h4>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">alarm_topic</span> <span class="o">=</span> <span class="n">sns</span><span class="o">.</span><span class="n">Topic</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s1">'AlarmTopic'</span><span class="p">,</span> <span class="n">enforce_ssl</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h4 id="src.sync_pipeline_stack.SyncPipelineStack.explorer_fn" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">explorer_fn</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#src.sync_pipeline_stack.SyncPipelineStack.explorer_fn" class="headerlink" title="Permanent link">&para;</a></h4>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">explorer_fn</span> <span class="o">=</span> <span class="n">lambda_</span><span class="o">.</span><span class="n">Function</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s1">'ExplorerFunction'</span><span class="p">,</span> <span class="n">function_name</span><span class="o">=</span><span class="sa">f</span><span class="s1">'customWidget-</span><span class="si">{</span><span class="n">construct_id</span><span class="si">}</span><span class="s1">-explorer'</span><span class="p">,</span> <span class="n">runtime</span><span class="o">=</span><span class="n">_RUNTIME</span><span class="p">,</span> <span class="n">architecture</span><span class="o">=</span><span class="n">_ARCH</span><span class="p">,</span> <span class="n">handler</span><span class="o">=</span><span class="s1">'explorer.handler'</span><span class="p">,</span> <span class="n">code</span><span class="o">=</span><span class="n">lambda_</span><span class="o">.</span><span class="n">Code</span><span class="o">.</span><span class="n">from_asset</span><span class="p">(</span><span class="n">_explorer_bundle</span><span class="p">()),</span> <span class="n">environment</span><span class="o">=</span><span class="p">{</span><span class="s1">'STATE_MACHINE_ARN'</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">state_machine</span><span class="o">.</span><span class="n">state_machine_arn</span><span class="p">,</span> <span class="s1">'RESULTS_BUCKET'</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">results_bucket</span><span class="o">.</span><span class="n">bucket_name</span><span class="p">,</span> <span class="s1">'FINALIZE_LOG_GROUP'</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">finalize_fn</span><span class="o">.</span><span class="n">log_group</span><span class="o">.</span><span class="n">log_group_name</span><span class="p">,</span> <span class="s1">'SYNC_LOG_GROUP'</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">sync_fn</span><span class="o">.</span><span class="n">log_group</span><span class="o">.</span><span class="n">log_group_name</span><span class="p">,</span> <span class="s1">'RUN_LOG_GROUPS'</span><span class="p">:</span> <span class="s1">','</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">run_logs</span><span class="p">),</span> <span class="s1">'STATE_MACHINE_LOG_GROUP'</span><span class="p">:</span> <span class="n">state_machine_logs</span><span class="o">.</span><span class="n">log_group_name</span><span class="p">,</span> <span class="s1">'SPANS_LOG_GROUP'</span><span class="p">:</span> <span class="s1">'aws/spans'</span> <span class="k">if</span> <span class="n">spans</span> <span class="k">else</span> <span class="s1">''</span><span class="p">},</span> <span class="n">timeout</span><span class="o">=</span><span class="n">cdk</span><span class="o">.</span><span class="n">Duration</span><span class="o">.</span><span class="n">seconds</span><span class="p">(</span><span class="mi">60</span><span class="p">),</span> <span class="n">memory_size</span><span class="o">=</span><span class="mi">512</span><span class="p">,</span> <span class="n">log_group</span><span class="o">=</span><span class="n">logs</span><span class="o">.</span><span class="n">LogGroup</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s1">'ExplorerFunctionLogs'</span><span class="p">,</span> <span class="n">retention</span><span class="o">=</span><span class="n">logs</span><span class="o">.</span><span class="n">RetentionDays</span><span class="o">.</span><span class="n">ONE_YEAR</span><span class="p">))</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-module">
+
+
+
+<h2 id="src.synapse_bucket_stack" class="doc doc-heading">
+            <span class="doc doc-object-name doc-module-name">src.synapse_bucket_stack</span>
+
+
+<a href="#src.synapse_bucket_stack" class="headerlink" title="Permanent link">&para;</a></h2>
+
+    <div class="doc doc-contents first">
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="src.synapse_bucket_stack.STS_SESSION_USERID" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">STS_SESSION_USERID</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-module-attribute"><code>module-attribute</code></small>
+  </span>
+
+<a href="#src.synapse_bucket_stack.STS_SESSION_USERID" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">STS_SESSION_USERID</span> <span class="o">=</span> <span class="s1">'*:sts-*'</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+
+
+<div class="doc doc-object doc-class">
+
+
+
+<h3 id="src.synapse_bucket_stack.SynapseBucketStack" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">SynapseBucketStack</span>
+
+
+<a href="#src.synapse_bucket_stack.SynapseBucketStack" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">SynapseBucketStack</span><span class="p">(</span><span class="n">scope</span><span class="p">:</span> <span class="n">Construct</span><span class="p">,</span> <span class="n">construct_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">bucket_config</span><span class="p">:</span> <span class="nb">dict</span><span class="p">,</span> <span class="n">synapse_aws_account_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">data_store_tags</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="aws_cdk.Stack">Stack</span></code></p>
+
+
+
+        <p>One S3 bucket usable as a Synapse external storage location
+(https://help.synapse.org/docs/Custom-Storage-Locations.2048327803.html).</p>
+<p>The CDK form of s3-synapse-sync's s3-synapse-sync-bucket.j2, minus its Lambda notification
+wiring: the bucket sends every event to EventBridge, and the sync pipeline's rule picks out
+sidecar uploads, so the stack deploys in one pass where the template needs two.</p>
+<ul>
+<li>Bucket policy: Synapse's AWS account may list the bucket and read/write objects, as
+  Synapse needs for uploads/downloads through Synapse clients</li>
+<li>Synapse STS sessions (upload credentials, which Synapse issues for the whole
+  bucket with read, list, write and delete) get only what uploading needs:<ul>
+<li>DenyStsRead: no s3:GetObject* on any object. STS sessions never read data; Synapse's own
+  sessions (downloads, workers) are not STS sessions, so they are unaffected</li>
+<li>DenyStsDelete: no s3:DeleteObject* on any object</li>
+<li>DenyStsOverwrite: an object is created only with If-None-Match: *, so no upload replaces
+  an object, except a sidecar sent again to resume its batch</li>
+</ul>
+</li>
+<li>Versioned, so every version of every object is kept</li>
+<li>Synapse's whole AWS account, STS sessions included:<ul>
+<li>DenySynapseOwnerFileWrite: no s3:PutObject* or s3:DeleteObject* on a key ending in
+  owner.txt, at the root or under any prefix. Synapse never needs to write or delete an
+  owner.txt; this stack writes the root one as this account</li>
+</ul>
+</li>
+<li>owner.txt at the root, listing the Synapse users/teams allowed to create a storage
+  location on the bucket (always including the bucket's service account)</li>
+<li>CORS for browser uploads from synapse.org</li>
+<li>The bucket is retained when the stack is deleted</li>
+<li><code>data_store_tags</code> (config DATA_STORE_TAGS) on the bucket, e.g. Vanta's data classification</li>
+</ul>
+<p>The bucket's Synapse project (config/synapse/{env}.yaml) is set up from this stack's outputs
+by tools/setup_synapse_projects.py, which CI runs after every deploy. Never create the project
+by hand: a new project uploads to Synapse's default storage.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h4 id="src.synapse_bucket_stack.SynapseBucketStack.bucket" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">bucket</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#src.synapse_bucket_stack.SynapseBucketStack.bucket" class="headerlink" title="Permanent link">&para;</a></h4>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">bucket</span> <span class="o">=</span> <span class="n">s3</span><span class="o">.</span><span class="n">Bucket</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s1">'Bucket'</span><span class="p">,</span> <span class="n">bucket_name</span><span class="o">=</span><span class="n">bucket_config</span><span class="p">[</span><span class="s1">'bucket_name'</span><span class="p">],</span> <span class="n">encryption</span><span class="o">=</span><span class="n">s3</span><span class="o">.</span><span class="n">BucketEncryption</span><span class="o">.</span><span class="n">S3_MANAGED</span><span class="p">,</span> <span class="n">block_public_access</span><span class="o">=</span><span class="n">s3</span><span class="o">.</span><span class="n">BlockPublicAccess</span><span class="o">.</span><span class="n">BLOCK_ALL</span><span class="p">,</span> <span class="n">object_ownership</span><span class="o">=</span><span class="n">s3</span><span class="o">.</span><span class="n">ObjectOwnership</span><span class="o">.</span><span class="n">BUCKET_OWNER_ENFORCED</span><span class="p">,</span> <span class="n">enforce_ssl</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">versioned</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">removal_policy</span><span class="o">=</span><span class="n">cdk</span><span class="o">.</span><span class="n">RemovalPolicy</span><span class="o">.</span><span class="n">RETAIN</span><span class="p">,</span> <span class="n">cors</span><span class="o">=</span><span class="p">[</span><span class="n">s3</span><span class="o">.</span><span class="n">CorsRule</span><span class="p">(</span><span class="nb">id</span><span class="o">=</span><span class="s1">'SynapseCORSRule'</span><span class="p">,</span> <span class="n">allowed_headers</span><span class="o">=</span><span class="p">[</span><span class="s1">'*'</span><span class="p">],</span> <span class="n">allowed_origins</span><span class="o">=</span><span class="p">[</span><span class="s1">'*'</span><span class="p">],</span> <span class="n">allowed_methods</span><span class="o">=</span><span class="p">[</span><span class="n">s3</span><span class="o">.</span><span class="n">HttpMethods</span><span class="o">.</span><span class="n">GET</span><span class="p">,</span> <span class="n">s3</span><span class="o">.</span><span class="n">HttpMethods</span><span class="o">.</span><span class="n">POST</span><span class="p">,</span> <span class="n">s3</span><span class="o">.</span><span class="n">HttpMethods</span><span class="o">.</span><span class="n">PUT</span><span class="p">,</span> <span class="n">s3</span><span class="o">.</span><span class="n">HttpMethods</span><span class="o">.</span><span class="n">HEAD</span><span class="p">],</span> <span class="n">max_age</span><span class="o">=</span><span class="mi">3000</span><span class="p">)])</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-module">
+
+
+
+<h2 id="src.alarms" class="doc doc-heading">
+            <span class="doc doc-object-name doc-module-name">src.alarms</span>
+
+
+<a href="#src.alarms" class="headerlink" title="Permanent link">&para;</a></h2>
+
+    <div class="doc doc-contents first">
+
+        <p>CloudWatch alarms required by Vanta's AWS tests.</p>
+<p>Don't add a <code>label</code> to these metrics: CDK then writes a math alarm, which Vanta doesn't
+recognize (it only checks the alarm's top-level <code>MetricName</code> and dimensions).</p>
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="src.alarms.FIVE_MINUTES" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">FIVE_MINUTES</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-module-attribute"><code>module-attribute</code></small>
+  </span>
+
+<a href="#src.alarms.FIVE_MINUTES" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">FIVE_MINUTES</span> <span class="o">=</span> <span class="n">cdk</span><span class="o">.</span><span class="n">Duration</span><span class="o">.</span><span class="n">minutes</span><span class="p">(</span><span class="mi">5</span><span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="src.alarms.DLQ_UNHANDLED_SECONDS" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">DLQ_UNHANDLED_SECONDS</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-module-attribute"><code>module-attribute</code></small>
+  </span>
+
+<a href="#src.alarms.DLQ_UNHANDLED_SECONDS" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">DLQ_UNHANDLED_SECONDS</span> <span class="o">=</span> <span class="mi">3600</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+
+
+<div class="doc doc-object doc-class">
+
+
+
+<h3 id="src.alarms.LambdaErrorAlarms" class="doc doc-heading">
+            <span class="doc doc-object-name doc-class-name">LambdaErrorAlarms</span>
+
+
+<a href="#src.alarms.LambdaErrorAlarms" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">LambdaErrorAlarms</span><span class="p">(</span><span class="n">errors_per_5_minutes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span><span class="p">,</span> <span class="n">alarm_topic</span><span class="p">:</span> <span class="n">ITopic</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+
+        <p>Add an <code>Errors</code> alarm to every Lambda function in the app.</p>
+<p>Required by Vanta ("Serverless function error rate monitored (AWS)"), which checks every
+function, including the ones CDK creates for you.</p>
+<p>It's a CDK Aspect: applied once in app.py, it runs at synth after all stacks are built, so new
+functions get an alarm automatically. Each alarm goes in its function's stack and emails
+<code>alarm_topic</code> when it fires and again when it recovers.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h4 id="src.alarms.LambdaErrorAlarms.errors_per_5_minutes" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">errors_per_5_minutes</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#src.alarms.LambdaErrorAlarms.errors_per_5_minutes" class="headerlink" title="Permanent link">&para;</a></h4>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">errors_per_5_minutes</span> <span class="o">=</span> <span class="n">errors_per_5_minutes</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h4 id="src.alarms.LambdaErrorAlarms.alarm_topic" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">alarm_topic</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#src.alarms.LambdaErrorAlarms.alarm_topic" class="headerlink" title="Permanent link">&para;</a></h4>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">alarm_topic</span> <span class="o">=</span> <span class="n">alarm_topic</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h4 id="src.alarms.LambdaErrorAlarms.visit" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">visit</span>
+
+
+<a href="#src.alarms.LambdaErrorAlarms.visit" class="headerlink" title="Permanent link">&para;</a></h4>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">visit</span><span class="p">(</span><span class="n">node</span><span class="p">:</span> <span class="n">IConstruct</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="src.alarms.dlq_age_alarm" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">dlq_age_alarm</span>
+
+
+<a href="#src.alarms.dlq_age_alarm" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">dlq_age_alarm</span><span class="p">(</span><span class="n">scope</span><span class="p">:</span> <span class="n">Construct</span><span class="p">,</span> <span class="n">construct_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">dlq</span><span class="p">:</span> <span class="n">IQueue</span><span class="p">,</span> <span class="n">what</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">alarm_topic</span><span class="p">:</span> <span class="n">ITopic</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">cw</span><span class="o">.</span><span class="n">Alarm</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Alarm when <code>dlq</code>'s oldest message is an hour old. Use one for every new queue (Vanta).</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="src.alarms.error_alarm_name" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">error_alarm_name</span>
+
+
+<a href="#src.alarms.error_alarm_name" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">error_alarm_name</span><span class="p">(</span><span class="n">function</span><span class="p">:</span> <span class="n">IConstruct</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The name of the Errors alarm LambdaErrorAlarms adds for a Lambda function's L1 resource.</p>
+
+
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-module">
+
+
+
+<h2 id="src.dashboard" class="doc doc-heading">
+            <span class="doc doc-object-name doc-module-name">src.dashboard</span>
+
+
+<a href="#src.dashboard" class="headerlink" title="Permanent link">&para;</a></h2>
+
+    <div class="doc doc-contents first">
+
+        <p>The pipeline's CloudWatch dashboard (add_dashboard): every run together, then the run explorer.</p>
+<p>Runs: Step Functions' executions; the run metrics (finalize.run_metrics) by outcome and status;
+the run_finalized log lines; the failed, aborted and timed-out executions and each state's
+durations, from Step Functions' events; files indexed per minute from the file_sync log lines.
+Lambdas, Synapse and queues: each Lambda's invocations, errors, duration and throttles, and its
+cold starts, memory and timeouts from its REPORT lines; the Sync function's concurrency;
+synapseclient's HTTP status codes; WaitForSubmitter's duration, which is how long a run waited
+for its uploader's record; both DLQs and each rule's failed invocations; and the stack's alarms.</p>
+<p>The run explorer (src/lambda_explorer/) is a custom widget: it lists every run in the dashboard's
+time range, then shows any one of them, then any one of its files.</p>
+<p>Each log widget shows a few named columns, its long values cut to fit the widget (a row's
+expansion in Logs Insights has the whole line), and never a whole log line (@message).</p>
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="src.dashboard.OUTCOMES" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">OUTCOMES</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-module-attribute"><code>module-attribute</code></small>
+  </span>
+
+<a href="#src.dashboard.OUTCOMES" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">OUTCOMES</span> <span class="o">=</span> <span class="p">(</span><span class="s1">'SUCCEEDED'</span><span class="p">,</span> <span class="s1">'SUCCEEDED_WITH_FINDINGS'</span><span class="p">,</span> <span class="s1">'FAILED'</span><span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="src.dashboard.STATUSES" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">STATUSES</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-module-attribute"><code>module-attribute</code></small>
+  </span>
+
+<a href="#src.dashboard.STATUSES" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">STATUSES</span> <span class="o">=</span> <span class="p">(</span><span class="s1">'REGISTERED'</span><span class="p">,</span> <span class="s1">'MISSING'</span><span class="p">,</span> <span class="s1">'SIZE_MISMATCH'</span><span class="p">,</span> <span class="s1">'CHECKSUM_MISSING'</span><span class="p">,</span> <span class="s1">'UNEXPECTED'</span><span class="p">,</span> <span class="s1">'METADATA_MISSING'</span><span class="p">,</span> <span class="s1">'ERROR'</span><span class="p">,</span> <span class="s1">'ORPHANED'</span><span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="src.dashboard.RECENT_RUNS" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">RECENT_RUNS</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-module-attribute"><code>module-attribute</code></small>
+  </span>
+
+<a href="#src.dashboard.RECENT_RUNS" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">RECENT_RUNS</span> <span class="o">=</span> <span class="p">[</span><span class="s1">'filter event = "run_finalized"'</span><span class="p">,</span> <span class="sa">f</span><span class="s1">'fields @timestamp as time, batchId as batch, concat(Outcome, if(BatchesFailed &gt; 0, concat(" (", BatchesFailed, " Map batches failed)"), "")) as outcome, </span><span class="si">{</span><span class="n">_FILES_BY_STATUS</span><span class="si">}</span><span class="s1"> as files, round(DurationSeconds) as seconds, runId as `run ID`'</span><span class="p">,</span> <span class="s1">'display time, batch, outcome, files, seconds, `run ID`'</span><span class="p">,</span> <span class="s1">'sort @timestamp desc'</span><span class="p">,</span> <span class="s1">'limit 100'</span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="src.dashboard.FILES_PER_MINUTE" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">FILES_PER_MINUTE</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-module-attribute"><code>module-attribute</code></small>
+  </span>
+
+<a href="#src.dashboard.FILES_PER_MINUTE" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">FILES_PER_MINUTE</span> <span class="o">=</span> <span class="p">[</span><span class="s1">'filter event = "file_sync"'</span><span class="p">,</span> <span class="s1">'stats count(*) as files by bin(1m)'</span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="src.dashboard.SYNAPSE_STATUSES" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">SYNAPSE_STATUSES</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-module-attribute"><code>module-attribute</code></small>
+  </span>
+
+<a href="#src.dashboard.SYNAPSE_STATUSES" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">SYNAPSE_STATUSES</span> <span class="o">=</span> <span class="p">[</span><span class="s1">'filter @message like "HTTP Request:"'</span><span class="p">,</span> <span class="s1">'parse @message /HTTP Request: </span><span class="se">\\</span><span class="s1">S+ </span><span class="se">\\</span><span class="s1">S+ "HTTP</span><span class="se">\\</span><span class="s1">/[0-9.]+ (?&lt;code&gt;</span><span class="se">\\</span><span class="s1">d</span><span class="si">{3}</span><span class="s1">)/'</span><span class="p">,</span> <span class="s1">'stats count(*) as requests, sum(strcontains(code, "429")) as throttled, sum(startsWith(code, "5")) as server_errors by bin(5m)'</span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="src.dashboard.LAMBDA_HEALTH" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">LAMBDA_HEALTH</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-module-attribute"><code>module-attribute</code></small>
+  </span>
+
+<a href="#src.dashboard.LAMBDA_HEALTH" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">LAMBDA_HEALTH</span> <span class="o">=</span> <span class="p">[</span><span class="s1">'filter @type = "REPORT"'</span><span class="p">,</span> <span class="s1">'parse @log /-(?&lt;lambda&gt;[A-Za-z]+)FunctionLogs/'</span><span class="p">,</span> <span class="s1">'stats count(*) as invocations, sum(ispresent(@initDuration)) as `cold starts`, round(avg(@initDuration)) as `init ms`, round(pct(@duration, 95)) as `p95 ms`, round(max(@duration)) as `max ms`, round(100 * max(@maxMemoryUsed / @memorySize)) as `max memory %`, sum(strcontains(@message, "Status: timeout")) as timeouts by lambda'</span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="src.dashboard.FAILED_RUNS" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">FAILED_RUNS</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-module-attribute"><code>module-attribute</code></small>
+  </span>
+
+<a href="#src.dashboard.FAILED_RUNS" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">FAILED_RUNS</span> <span class="o">=</span> <span class="p">[</span><span class="s1">'filter type in ["ExecutionFailed", "ExecutionAborted", "ExecutionTimedOut"] and execution_arn like /execution:[^</span><span class="se">\\</span><span class="s1">/:]+:[^:</span><span class="se">\\</span><span class="s1">/]+$/'</span><span class="p">,</span> <span class="s1">'parse execution_arn /:(?&lt;run&gt;[^:]+)$/'</span><span class="p">,</span> <span class="sa">f</span><span class="s1">'fields @timestamp as time, replace(type, "Execution", "") as outcome, details.error as error, run as `run ID`, </span><span class="si">{</span><span class="n">_short</span><span class="p">(</span><span class="n">_CAUSE</span><span class="p">,</span><span class="w"> </span><span class="mi">220</span><span class="p">)</span><span class="si">}</span><span class="s1"> as cause'</span><span class="p">,</span> <span class="s1">'display time, outcome, error, `run ID`, cause'</span><span class="p">,</span> <span class="s1">'sort @timestamp desc'</span><span class="p">,</span> <span class="s1">'limit 100'</span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="src.dashboard.STAGE_DURATIONS" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">STAGE_DURATIONS</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-module-attribute"><code>module-attribute</code></small>
+  </span>
+
+<a href="#src.dashboard.STAGE_DURATIONS" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">STAGE_DURATIONS</span> <span class="o">=</span> <span class="p">[</span><span class="s1">'filter type like /^(Task|Map)State(Entered|Exited)$/'</span><span class="p">,</span> <span class="s1">'fields details.name as state'</span><span class="p">,</span> <span class="s1">'stats (max(@timestamp) - min(@timestamp)) / 1000 as seconds by state, execution_arn'</span><span class="p">,</span> <span class="s1">'stats count(*) as times, round(pct(seconds, 50), 1) as `p50 s`, round(pct(seconds, 95), 1) as `p95 s`, round(max(seconds), 1) as `max s` by state'</span><span class="p">,</span> <span class="s1">'sort `p95 s` desc'</span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="src.dashboard.ONE_RUN" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">ONE_RUN</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-module-attribute"><code>module-attribute</code></small>
+  </span>
+
+<a href="#src.dashboard.ONE_RUN" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">ONE_RUN</span> <span class="o">=</span> <span class="s2">"## One run</span><span class="se">\n</span><span class="s2">The run explorer below lists every run in the dashboard's time range: open a run by its run ID, then a file by its path, and go back by the links at the top. Hover over a column, label or badge for what it shows, and over a **?** for more."</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="src.dashboard.add_dashboard" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">add_dashboard</span>
+
+
+<a href="#src.dashboard.add_dashboard" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">add_dashboard</span><span class="p">(</span><span class="n">scope</span><span class="p">:</span> <span class="n">Construct</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">functions</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Function</span><span class="p">],</span> <span class="n">state_machine</span><span class="p">:</span> <span class="n">StateMachine</span><span class="p">,</span> <span class="n">state_machine_logs</span><span class="p">:</span> <span class="n">ILogGroup</span><span class="p">,</span> <span class="n">queues</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Queue</span><span class="p">],</span> <span class="n">rules</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">IRule</span><span class="p">],</span> <span class="n">alarms</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">IAlarm</span><span class="p">],</span> <span class="n">metrics_namespace</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">environment</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">wait_seconds</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">max_concurrency</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">explorer</span><span class="p">:</span> <span class="n">IFunction</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">cw</span><span class="o">.</span><span class="n">Dashboard</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The dashboard, named for the stack. functions are the stack's Lambdas by label; alarms are
+the stack's own, to which each function's Errors alarm (LambdaErrorAlarms, added at synth)
+is added by name. wait_seconds and max_concurrency are SYNC's settings, drawn on their
+graphs. explorer is the run explorer's function.</p>
+
+
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-module">
+
+
+
+<h2 id="app" class="doc doc-heading">
+            <span class="doc doc-object-name doc-module-name">app</span>
+
+
+<a href="#app" class="headerlink" title="Permanent link">&para;</a></h2>
+
+    <div class="doc doc-contents first">
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="app.cdk_app" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">cdk_app</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-module-attribute"><code>module-attribute</code></small>
+  </span>
+
+<a href="#app.cdk_app" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">cdk_app</span> <span class="o">=</span> <span class="n">cdk</span><span class="o">.</span><span class="n">App</span><span class="p">()</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="app.env_name" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">env_name</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-module-attribute"><code>module-attribute</code></small>
+  </span>
+
+<a href="#app.env_name" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">env_name</span> <span class="o">=</span> <span class="n">cdk_app</span><span class="o">.</span><span class="n">node</span><span class="o">.</span><span class="n">try_get_context</span><span class="p">(</span><span class="s1">'env'</span><span class="p">)</span> <span class="ow">or</span> <span class="s1">'dev'</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="app.config" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">config</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-module-attribute"><code>module-attribute</code></small>
+  </span>
+
+<a href="#app.config" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">config</span> <span class="o">=</span> <span class="n">load_context_config</span><span class="p">(</span><span class="n">env_name</span><span class="o">=</span><span class="n">env_name</span><span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="app.STACK_NAME_PREFIX" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">STACK_NAME_PREFIX</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-module-attribute"><code>module-attribute</code></small>
+  </span>
+
+<a href="#app.STACK_NAME_PREFIX" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">STACK_NAME_PREFIX</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">config</span><span class="p">[</span><span class="s1">'PROJECT_NAME'</span><span class="p">]</span><span class="si">}</span><span class="s2">-</span><span class="si">{</span><span class="n">env_name</span><span class="si">}</span><span class="s2">"</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="app.env" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">env</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-module-attribute"><code>module-attribute</code></small>
+  </span>
+
+<a href="#app.env" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">env</span> <span class="o">=</span> <span class="n">cdk</span><span class="o">.</span><span class="n">Environment</span><span class="p">(</span><span class="n">account</span><span class="o">=</span><span class="nb">str</span><span class="p">(</span><span class="n">config</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'AWS_ACCOUNT'</span><span class="p">)</span> <span class="ow">or</span> <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'CDK_DEFAULT_ACCOUNT'</span><span class="p">)</span> <span class="ow">or</span> <span class="s1">''</span><span class="p">)</span> <span class="ow">or</span> <span class="kc">None</span><span class="p">,</span> <span class="n">region</span><span class="o">=</span><span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'CDK_DEFAULT_REGION'</span><span class="p">,</span> <span class="s1">'us-east-1'</span><span class="p">))</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="app.buckets" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">buckets</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-module-attribute"><code>module-attribute</code></small>
+  </span>
+
+<a href="#app.buckets" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">buckets</span> <span class="o">=</span> <span class="n">config</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'BUCKETS'</span><span class="p">)</span> <span class="ow">or</span> <span class="p">[]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="app.alarm_topic" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">alarm_topic</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-module-attribute"><code>module-attribute</code></small>
+  </span>
+
+<a href="#app.alarm_topic" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">alarm_topic</span> <span class="o">=</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="app.pipeline_stack" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">pipeline_stack</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-module-attribute"><code>module-attribute</code></small>
+  </span>
+
+<a href="#app.pipeline_stack" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">pipeline_stack</span> <span class="o">=</span> <span class="n">SyncPipelineStack</span><span class="p">(</span><span class="n">scope</span><span class="o">=</span><span class="n">cdk_app</span><span class="p">,</span> <span class="n">construct_id</span><span class="o">=</span><span class="sa">f</span><span class="s1">'</span><span class="si">{</span><span class="n">STACK_NAME_PREFIX</span><span class="si">}</span><span class="s1">-pipeline'</span><span class="p">,</span> <span class="n">buckets</span><span class="o">=</span><span class="n">buckets</span><span class="p">,</span> <span class="n">projects</span><span class="o">=</span><span class="n">project_settings</span><span class="p">(</span><span class="n">load_template</span><span class="p">(</span><span class="sa">f</span><span class="s1">'config/synapse/</span><span class="si">{</span><span class="n">env_name</span><span class="si">}</span><span class="s1">.yaml'</span><span class="p">),</span> <span class="n">buckets</span><span class="p">),</span> <span class="n">sync_config</span><span class="o">=</span><span class="n">config</span><span class="p">[</span><span class="s1">'SYNC'</span><span class="p">],</span> <span class="n">synapse_aws_account_id</span><span class="o">=</span><span class="n">config</span><span class="p">[</span><span class="s1">'SYNAPSE'</span><span class="p">][</span><span class="s1">'aws_account_id'</span><span class="p">],</span> <span class="n">alarm_email</span><span class="o">=</span><span class="n">config</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'ALARM_EMAIL'</span><span class="p">)</span> <span class="ow">or</span> <span class="s1">''</span><span class="p">,</span> <span class="n">telemetry</span><span class="o">=</span><span class="n">config</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'TELEMETRY'</span><span class="p">),</span> <span class="n">project_name</span><span class="o">=</span><span class="n">config</span><span class="p">[</span><span class="s1">'PROJECT_NAME'</span><span class="p">],</span> <span class="n">env_name</span><span class="o">=</span><span class="n">env_name</span><span class="p">,</span> <span class="n">env</span><span class="o">=</span><span class="n">env</span><span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-circle-arrow-up" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m16 12-4-4-4 4M12 16V8"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="./index.html" class="md-footer__link md-footer__link--prev" aria-label="Previous: Python API">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7M19 12H5"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Python API
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="./config.html" class="md-footer__link md-footer__link--next" aria-label="Next: Configuration">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Configuration
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://zensical.org/" target="_blank" rel="noopener">
+      Zensical
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog" role="status" aria-atomic="true">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      
+      
+        
+        
+      <script id="__config" type="application/json">{"annotate":null,"base":"../..","features":["navigation.tabs","navigation.sections","navigation.indexes","navigation.path","navigation.footer","navigation.top","toc.follow","search.suggest","search.highlight","content.code.copy"],"redirect":null,"search":"../../assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.6e080b7b.min.js"></script>
+      
+      
+    
+  </body>
+</html>

@@ -1,0 +1,3010 @@
+
+
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="How RAPID intake registers data uploaded to S3 as files in Synapse">
+      
+      
+      
+        <link rel="canonical" href="https://sage-bionetworks-it.github.io/rapid-infra/reference/telemetry.html">
+      
+      
+      
+      
+        <link rel="prev" href="./lambdas.html">
+      
+      
+        <link rel="next" href="./tools.html">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="zensical-0.1.6">
+    
+    
+      
+        <title>Logs, metrics and traces - RAPID intake</title>
+      
+    
+    
+      
+        
+      
+      <link rel="stylesheet" href="../assets/stylesheets/modern/main.66234c7e.min.css">
+      
+        
+          
+        
+        <link rel="stylesheet" href="../assets/stylesheets/modern/palette.b60ce83d.min.css">
+      
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter:300,300i,400,400i,500,500i,700,700i%7CJetBrains+Mono:400,400i,700,700i&amp;display=fallback">
+        <style>:root{--md-text-font:"Inter";--md-code-font:"JetBrains Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../stylesheets/synapse.css">
+    
+    <script>__md_scope=new URL("..",location),__md_scope.pathname.endsWith("/")||(__md_scope=new URL(__md_scope.pathname+"/",location)),__md_hash=e=>[...e].reduce((e,t)=>(e<<5)-e+t.charCodeAt(0),0),__md_get=(e,t=localStorage,_=__md_scope)=>JSON.parse(t.getItem(_.pathname+"."+e)),__md_set=(e,t,_=localStorage,a=__md_scope)=>{try{_.setItem(a.pathname+"."+e,JSON.stringify(t))}catch(e){}},document.documentElement.setAttribute("data-platform",navigator.platform)</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer" aria-hidden="true"></label>
+    <div data-md-component="skip">
+      <a href="#__skip" class="md-skip">
+        Skip to content
+      </a>
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../index.html" title="RAPID intake" class="md-header__button md-logo" aria-label="RAPID intake" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-book-open" viewBox="0 0 24 24"><path d="M12 5v16M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-menu" viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16"/></svg>
+      <span class="md-visually-hidden">Navigation</span>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            RAPID intake
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Logs, metrics and traces
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="None" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-hidden="true"  type="radio" name="__palette" id="__palette_0">
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>
+          <span class="md-visually-hidden">Search</span>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog" aria-label="Search">
+  <button type="button" class="md-search__button">
+    Search
+  </button>
+</div>
+      
+    
+    <div class="md-header__source">
+      
+        <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    rapid-infra
+  </div>
+</a>
+      
+    </div>
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../index.html" class="md-tabs__link">
+        
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="../contribute/index.html" class="md-tabs__link">
+          
+  
+  Contribute data
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="../how-it-works/index.html" class="md-tabs__link">
+          
+  
+  How it works
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="../develop/index.html" class="md-tabs__link">
+          
+  
+  Develop
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+      
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="./index.html" class="md-tabs__link">
+          
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../index.html" title="RAPID intake" class="md-nav__button md-logo" aria-label="RAPID intake" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-book-open" viewBox="0 0 24 24"><path d="M12 5v16M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z"/></svg>
+
+    </a>
+    RAPID intake
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    rapid-infra
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../index.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Home
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../contribute/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Contribute data
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2" id="__nav_2_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Contribute data
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../contribute/intake-steps.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Intake, step by step
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../contribute/first-batch.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Send your first batch
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_4" id="__nav_2_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  How-to guides
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_4_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2_4">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  How-to guides
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../contribute/prepare-a-batch.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Prepare and upload a batch
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../contribute/upload-with-other-tools.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Upload with other tools
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../contribute/fix-a-batch.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Fix a batch with findings
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../contribute/send-a-corrected-batch.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Send a corrected batch
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../contribute/find-your-files.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Find your files in Synapse
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_5" id="__nav_2_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Reference
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_5_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2_5">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Reference
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../contribute/outcomes-and-reports.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Outcomes, messages and reports
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../contribute/checks.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  What a run checks
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../how-it-works/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  How it works
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_3">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  How it works
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-it-works/run.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  A run, step by step
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-it-works/access.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Storage and access
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-it-works/synapse.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  What Synapse gets
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-it-works/sending-again.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Sending a batch again
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-it-works/observability.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Observability
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-it-works/decisions.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Decisions and limits
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../develop/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Develop
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_4" id="__nav_4_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_4">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Develop
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../develop/setup.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Set up and run the tests
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_3" id="__nav_4_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  How-to guides
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_3_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_4_3">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  How-to guides
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../develop/add-a-provider.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Add a provider
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../develop/deploy.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Deploy
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../develop/change-config.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Change the configuration
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../develop/extend.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Extend the pipeline
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../develop/validator.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Move to a new validator commit
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../develop/site.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Regenerate the schemas and the site
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../develop/code-tour.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Code tour
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" checked>
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="./index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Reference
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_5" id="__nav_5_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="true">
+            <label class="md-nav__title" for="__nav_5">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Reference
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./schemas.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Configuration and records
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./stacks.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Stacks and AWS resources
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./lambdas.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Lambda functions
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Logs, metrics and traces
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="telemetry.html" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Logs, metrics and traces
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#log-events" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Log events
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Log events">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#failed-run-cause" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        A failed run's cause
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#run-metrics" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Run metrics
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#traces" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Traces
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Traces">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#stage-spans" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Stage spans
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#child-spans" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Child spans
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#attributes" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Attributes
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#redaction" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Redaction
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./tools.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Command-line tools
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_7" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="./api/index.html" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Python API
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_5_7" id="__nav_5_7_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_7_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_5_7">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Python API
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./api/cdk-app.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  CDK app
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./api/config.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Configuration
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./api/shared.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Shared modules
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./api/prepare.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Prepare bundle
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./api/sync.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Sync bundle
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./api/explorer.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Run explorer
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./api/tools.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Tools
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./glossary.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Glossary
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  
+                    
+                    
+                    
+                      
+                    
+                    
+                      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+                      <div class="md-sidebar-button__wrapper">
+                        <label class="md-sidebar-button" for="__toc"></label>
+                      </div>
+                    
+                  
+                  <div class="md-sidebar__inner">
+                    
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#log-events" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Log events
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Log events">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#failed-run-cause" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        A failed run's cause
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#run-metrics" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Run metrics
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#traces" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Traces
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Traces">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#stage-spans" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Stage spans
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#child-spans" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Child spans
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#attributes" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Attributes
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#redaction" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Redaction
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+                
+
+
+
+  
+
+
+  <nav class="md-path" aria-label="Navigation" >
+    <ol class="md-path__list">
+      
+        
+  
+  
+    <li class="md-path__item">
+      <a href="../index.html" class="md-path__link">
+        
+  
+  <span class="md-ellipsis">
+    Home
+  </span>
+
+      </a>
+    </li>
+  
+
+      
+      
+        
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+    
+      <li class="md-path__item">
+        <a href="./index.html" class="md-path__link">
+          
+  
+  <span class="md-ellipsis">
+    Reference
+  </span>
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ol>
+  </nav>
+
+              
+              <article class="md-content__inner md-typeset">
+                <a id="__skip" tabindex="-1"></a>
+                
+                  
+
+  
+  
+
+
+<h1 id="logs-metrics-and-traces">Logs, metrics and traces<a class="headerlink" href="#logs-metrics-and-traces" title="Permanent link">&para;</a></h1>
+<p>The pipeline's code emits these logs, metrics and traces whether telemetry is on or off, unless a section says otherwise. <a href="../how-it-works/observability.html">Observability</a> explains the design.</p>
+<h2 id="log-events">Log events<a class="headerlink" href="#log-events" title="Permanent link">&para;</a></h2>
+<p>Each of the pipeline's own log lines carries one JSON object with an <code>event</code> name, after the Lambda runtime's <code>[LEVEL]</code>, time and request ID (<a href="https://docs.aws.amazon.com/lambda/latest/dg/python-logging.html#python-logging-output">log output</a>). A line is <code>INFO</code> unless the table gives its level. Every line about a run has the run's <a href="glossary.html#run-id"><code>runId</code></a>.</p>
+<table>
+<thead>
+<tr>
+<th><code>event</code></th>
+<th>Logged by</th>
+<th>Has</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a id="stage_failed"></a><code>stage_failed</code> (<code>ERROR</code>)</td>
+<td>any <a href="glossary.html#stage">stage</a> whose handler raised, each <a href="glossary.html#map-batch">Map batch</a> attempt included (<a class="autorefs autorefs-internal" title="traced" href="api/shared.html#src.telemetry.traced"><code>traced</code></a>)</td>
+<td><code>stage</code>, the <a href="#stage-spans">stage span</a>'s name; <a href="schemas.html#runcontext.runid"><code>runId</code></a>; <a href="schemas.html#runcontext.batchid"><code>batchId</code></a>; <code>error</code>, the exception's type and message, at most 500 characters (<a class="autorefs autorefs-internal" title="error_text" href="api/shared.html#src.telemetry.error_text"><code>error_text</code></a>)</td>
+</tr>
+<tr>
+<td><a id="stage_timeout"></a><code>stage_timeout</code> (<code>ERROR</code>)</td>
+<td>any <a href="glossary.html#stage">stage</a>, 10 seconds before its Lambda times out (<a class="autorefs autorefs-internal" title="TIMEOUT_WARNING_SECONDS
+
+
+  
+      module-attribute
+  " href="api/shared.html#src.telemetry.TIMEOUT_WARNING_SECONDS"><code>TIMEOUT_WARNING_SECONDS</code></a>)</td>
+<td><a href="#stage_failed"><code>stage</code></a>, <a href="schemas.html#runcontext.runid"><code>runId</code></a>, <a href="schemas.html#runcontext.batchid"><code>batchId</code></a>, and in a <a href="lambdas.html#syncfunction">Sync</a> invocation the <code>key</code> of the file it was registering</td>
+</tr>
+<tr>
+<td><a id="batch_busy"></a><code>batch_busy</code></td>
+<td><a href="lambdas.html#preparefunction">Prepare</a>, when another run holds the batch's <a href="glossary.html#lock">lock</a></td>
+<td><a href="schemas.html#runcontext.bucket"><code>bucket</code></a>, <a href="schemas.html#runcontext.prefix"><code>prefix</code></a>, and <code>holder</code>, the <a href="glossary.html#run-id">run ID</a> of the run that holds the lock</td>
+</tr>
+<tr>
+<td><a id="lock_taken_over"></a><code>lock_taken_over</code> (<code>WARNING</code>)</td>
+<td><a href="lambdas.html#preparefunction">Prepare</a>, when it takes over the lock of a run that stopped without <a href="lambdas.html#finalizefunction">Finalize</a></td>
+<td><a href="schemas.html#runcontext.bucket"><code>bucket</code></a>, <a href="schemas.html#runcontext.prefix"><code>prefix</code></a>, and <a href="#batch_busy"><code>holder</code></a>, the earlier run's ID</td>
+</tr>
+<tr>
+<td><a id="batch_prepared"></a><code>batch_prepared</code></td>
+<td><a href="lambdas.html#preparefunction">Prepare</a></td>
+<td><a href="schemas.html#runcontext.bucket"><code>bucket</code></a>, <a href="schemas.html#runcontext.prefix"><code>prefix</code></a>, <a href="schemas.html#runcontext.rejected"><code>rejected</code></a>, <a href="schemas.html#runcontext.itemcount"><code>itemCount</code></a>, <code>issues</code> (a count) and <code>issueText</code> (the first 5 issues, at most 200 characters each)</td>
+</tr>
+<tr>
+<td><a id="submitter_found"></a><code>submitter_found</code></td>
+<td><a href="lambdas.html#waitforsubmitterfunction">WaitForSubmitter</a>, once the <a href="stacks.html#submitter-record">uploader's record</a> exists</td>
+<td><code>waitedSeconds</code>, and <code>known</code>, false when the sidecar was not written with Synapse STS credentials</td>
+</tr>
+<tr>
+<td><a id="submitter_unknown"></a><code>submitter_unknown</code> (<code>WARNING</code>)</td>
+<td><a href="lambdas.html#waitforsubmitterfunction">WaitForSubmitter</a>, when no record came within <a href="schemas.html#sync.submitter_wait_seconds"><code>SYNC.submitter_wait_seconds</code></a></td>
+<td><code>key</code>, the <a href="stacks.html#submitter-record">record</a>'s key</td>
+</tr>
+<tr>
+<td><a id="submitter_recorded"></a><code>submitter_recorded</code></td>
+<td>the <a href="lambdas.html#submitterrecorderfunction">recorder</a></td>
+<td><a href="#submitter_unknown"><code>key</code></a>; <code>principalType</code>, the type of the uploader's CloudTrail identity; <a href="#submitter_found"><code>known</code></a>; and <code>lagSeconds</code>, how long after the upload CloudTrail delivered its record; no <a href="glossary.html#run-id"><code>runId</code></a></td>
+</tr>
+<tr>
+<td><a id="file_sync"></a><code>file_sync</code> (<code>ERROR</code> for an <a href="schemas.html#filestatus.error"><code>ERROR</code></a> file, with its traceback)</td>
+<td><a href="lambdas.html#syncfunction">Sync</a>, once per file</td>
+<td><code>key</code>, the file's S3 key; <a href="schemas.html#reportrow.status"><code>status</code></a>, <a href="schemas.html#reportrow.message"><code>message</code></a>, <a href="schemas.html#reportrow.filehandleid"><code>fileHandleId</code></a> and <a href="schemas.html#reportrow.entityid"><code>entityId</code></a>; a <a href="schemas.html#filestatus.metadata_missing"><code>METADATA_MISSING</code></a> file's <a href="schemas.html#reportrow.missingmetadata"><code>missingMetadata</code></a>; an <a href="schemas.html#filestatus.error"><code>ERROR</code></a> file's <a href="#stage_failed"><code>error</code></a></td>
+</tr>
+<tr>
+<td><a id="batch_failed"></a><code>batch_failed</code> (<code>WARNING</code>)</td>
+<td><a href="lambdas.html#finalizefunction">Finalize</a>, once per failed <a href="glossary.html#map-batch">Map batch</a></td>
+<td><code>error</code> and <code>cause</code>, the Map batch's error and cause; <code>files</code>, how many files it had; <code>firstKey</code>, its first file's key</td>
+</tr>
+<tr>
+<td><a id="storage_location"></a><code>storage_location</code></td>
+<td><a href="lambdas.html#resolvestoragefunction">ResolveStorage</a></td>
+<td><a href="schemas.html#runcontext.bucket"><code>bucket</code></a>, <code>project_name</code>, and what it found: <code>projectId</code>, <code>dataStorageLocationId</code> (the <a href="glossary.html#storage-location">storage location</a>), <code>reportFolderId</code> (the <a href="glossary.html#intake-reports-folder">reports folder</a>) and <code>activityId</code> (the <a href="glossary.html#provenance-activity">provenance activity</a>)</td>
+</tr>
+<tr>
+<td><a id="report_published"></a><code>report_published</code></td>
+<td><a href="lambdas.html#finalizefunction">Finalize</a>, once the <a href="glossary.html#report">report</a> is published</td>
+<td><code>recordSetId</code> (<code>syn&lt;id&gt;.&lt;version&gt;</code>), <code>rows</code>, and <code>recipients</code>, how many it messaged</td>
+</tr>
+<tr>
+<td><a id="activity_delete_failed"></a><code>activity_delete_failed</code> (<code>ERROR</code>)</td>
+<td><a href="lambdas.html#finalizefunction">Finalize</a>, when an unused <a href="glossary.html#provenance-activity">provenance activity</a> could not be deleted</td>
+<td><a href="#storage_location"><code>activityId</code></a>, with the exception's traceback</td>
+</tr>
+<tr>
+<td><a id="report_failed"></a><code>report_failed</code> (<code>ERROR</code>)</td>
+<td><a href="lambdas.html#finalizefunction">Finalize</a>, when publishing failed</td>
+<td>the traceback</td>
+</tr>
+<tr>
+<td><a id="run_finalized"></a><code>run_finalized</code></td>
+<td><a href="lambdas.html#finalizefunction">Finalize</a>, once per run (<a class="autorefs autorefs-internal" title="run_metrics" href="api/sync.html#finalize.run_metrics"><code>run_metrics</code></a>)</td>
+<td>the <a href="#run-metrics">run metrics</a> and their dimensions; <a href="schemas.html#runoutcome.bucket"><code>bucket</code></a>, <a href="schemas.html#runoutcome.prefix"><code>prefix</code></a>, <a href="schemas.html#runoutcome.batchid"><code>batchId</code></a>, <a href="schemas.html#runoutcome.rejected"><code>rejected</code></a> and <a href="schemas.html#runoutcome.submitter"><code>submitter</code></a>; <code>sidecarStatus</code>, the status of the sidecar's own row</td>
+</tr>
+<tr>
+<td><a id="span_export_failed"></a><code>span_export_failed</code> (<code>WARNING</code>)</td>
+<td>any function, with <a href="schemas.html#telemetry.enabled">telemetry</a> on, when spans were not, or may not have been, exported</td>
+<td><code>spans</code>, how many failed to export, or, when a flush did not finish, the stage's <a href="#stage_failed"><code>stage</code></a>, <a href="schemas.html#runcontext.runid"><code>runId</code></a> and <a href="schemas.html#runcontext.batchid"><code>batchId</code></a>; and the <a href="#stage_failed"><code>error</code></a></td>
+</tr>
+</tbody>
+</table>
+<p><a href="#run_finalized"><code>run_finalized</code></a> alone has no <code>[LEVEL]</code> prefix: <a href="lambdas.html#finalizefunction">Finalize</a> prints it, since CloudWatch takes metrics only from a line that is all JSON. Besides these events, each synapseclient call logs httpx's <code>HTTP Request:</code> line, with every query string removed (<a class="autorefs autorefs-internal" title="src.telemetry" href="api/shared.html#src.telemetry"><code>src.telemetry</code></a>).</p>
+<h3 id="failed-run-cause">A failed run's cause<a class="headerlink" href="#failed-run-cause" title="Permanent link">&para;</a></h3>
+<p>A <a href="schemas.html#outcome.failed"><code>FAILED</code></a> run's cause is in its execution and in the failure email (<a class="autorefs autorefs-internal" title="failure_cause" href="api/sync.html#finalize.failure_cause"><code>failure_cause</code></a>). It joins these parts, in order, each at most 300 characters:</p>
+<ol>
+<li>The caught step's error.</li>
+<li>How many <a href="glossary.html#map-batch">Map batches</a> failed, with the first one's error.</li>
+<li>How many rows are <a href="schemas.html#filestatus.error"><code>ERROR</code></a>, with their three most common messages.</li>
+<li>The failed files' three most common errors, one part each.</li>
+<li>Why the <a href="glossary.html#report">report</a> was not published.</li>
+</ol>
+<h2 id="run-metrics">Run metrics<a class="headerlink" href="#run-metrics" title="Permanent link">&para;</a></h2>
+<p><a href="lambdas.html#finalizefunction">Finalize</a>'s <a href="#run_finalized"><code>run_finalized</code></a> line is in CloudWatch's <a href="https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch_Embedded_Metric_Format_Specification.html">embedded metric format</a>, in the namespace <code>&lt;PROJECT_NAME&gt;/Intake</code> (<a href="schemas.html#awsconfig.project_name"><code>PROJECT_NAME</code></a>). The <a id="environment-dimension"></a><code>Environment</code> dimension is the environment's name, and <a id="outcome-dimension"></a><code>Outcome</code> is the run's <a href="glossary.html#outcome">outcome</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th>Dimensions</th>
+<th>Value per run</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a id="runs-metric"></a><code>Runs</code></td>
+<td><a href="#environment-dimension"><code>Environment</code></a>, <a href="#outcome-dimension"><code>Outcome</code></a></td>
+<td>1</td>
+</tr>
+<tr>
+<td><a id="files-metric"></a><code>Files</code></td>
+<td><a href="#environment-dimension"><code>Environment</code></a></td>
+<td>the data files: every report row but the sidecar's own</td>
+</tr>
+<tr>
+<td><a id="durationseconds-metric"></a><code>DurationSeconds</code></td>
+<td><a href="#environment-dimension"><code>Environment</code></a></td>
+<td>the time since the execution started</td>
+</tr>
+<tr>
+<td><a id="batchesfailed-metric"></a><code>BatchesFailed</code></td>
+<td><a href="#environment-dimension"><code>Environment</code></a></td>
+<td>the <a href="glossary.html#map-batch">Map batches</a> that failed</td>
+</tr>
+<tr>
+<td><a id="status-metrics"></a>one per <a href="schemas.html#filestatus">status</a>, such as <a href="schemas.html#filestatus.registered"><code>REGISTERED</code></a> or <a href="schemas.html#filestatus.missing"><code>MISSING</code></a></td>
+<td><a href="#environment-dimension"><code>Environment</code></a></td>
+<td>the data files with that status</td>
+</tr>
+</tbody>
+</table>
+<p>No metric has a run or batch dimension. The sidecar's own row is the line's <a href="#run_finalized"><code>sidecarStatus</code></a>, not a metric.</p>
+<h2 id="traces">Traces<a class="headerlink" href="#traces" title="Permanent link">&para;</a></h2>
+<p>With <a href="schemas.html#telemetry.enabled"><code>TELEMETRY.enabled</code></a>, each run is one trace. <a href="lambdas.html#preparefunction">Prepare</a>'s span is its root, and every later stage's span is a child through the <a href="glossary.html#run-context">run context</a>'s <a href="schemas.html#runcontext.traceparent"><code>traceparent</code></a>. Each <a href="lambdas.html#submitterrecorderfunction">recorder</a> invocation is a small trace of its own. Every AWS call (botocore) and every Synapse HTTP call (synapseclient) inside a stage is a span too (<a class="autorefs autorefs-internal" title="setup" href="api/shared.html#src.telemetry.setup"><code>setup</code></a>).</p>
+<h3 id="stage-spans">Stage spans<a class="headerlink" href="#stage-spans" title="Permanent link">&para;</a></h3>
+<p>Each <a href="glossary.html#stage">stage</a>'s handler runs in a stage span (<a class="autorefs autorefs-internal" title="traced" href="api/shared.html#src.telemetry.traced"><code>traced</code></a>).</p>
+<table>
+<thead>
+<tr>
+<th>Span</th>
+<th>Lambda</th>
+<th>Handler</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a id="span-prepare"></a><code>prepare</code></td>
+<td><a href="lambdas.html#preparefunction">Prepare</a></td>
+<td><a class="autorefs autorefs-internal" title="handler" href="api/prepare.html#prepare.handler"><code>prepare.handler</code></a></td>
+</tr>
+<tr>
+<td><a id="span-resolve-storage"></a><code>resolve storage</code></td>
+<td><a href="lambdas.html#resolvestoragefunction">ResolveStorage</a></td>
+<td><a class="autorefs autorefs-internal" title="resolve_storage" href="api/sync.html#sync.resolve_storage"><code>sync.resolve_storage</code></a></td>
+</tr>
+<tr>
+<td><a id="span-wait-for-submitter"></a><code>wait for submitter</code></td>
+<td><a href="lambdas.html#waitforsubmitterfunction">WaitForSubmitter</a></td>
+<td><a class="autorefs autorefs-internal" title="wait" href="api/prepare.html#submitter.wait"><code>submitter.wait</code></a></td>
+</tr>
+<tr>
+<td><a id="span-sync-batch"></a><code>sync batch</code></td>
+<td><a href="lambdas.html#syncfunction">Sync</a>, once per <a href="glossary.html#map-batch">Map batch</a></td>
+<td><a class="autorefs autorefs-internal" title="handler" href="api/sync.html#sync.handler"><code>sync.handler</code></a></td>
+</tr>
+<tr>
+<td><a id="span-finalize"></a><code>finalize</code></td>
+<td><a href="lambdas.html#finalizefunction">Finalize</a></td>
+<td><a class="autorefs autorefs-internal" title="handler" href="api/sync.html#finalize.handler"><code>finalize.handler</code></a></td>
+</tr>
+<tr>
+<td><a id="span-record-submitter"></a><code>record submitter</code></td>
+<td>the <a href="lambdas.html#submitterrecorderfunction">recorder</a></td>
+<td><a class="autorefs autorefs-internal" title="record" href="api/prepare.html#submitter.record"><code>submitter.record</code></a></td>
+</tr>
+</tbody>
+</table>
+<h3 id="child-spans">Child spans<a class="headerlink" href="#child-spans" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Span</th>
+<th>In</th>
+<th>Code</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a id="span-take-lock"></a><code>take lock</code></td>
+<td><a href="#span-prepare"><code>prepare</code></a></td>
+<td><a class="autorefs autorefs-internal" title="take_lock" href="api/prepare.html#prepare.take_lock"><code>prepare.take_lock</code></a></td>
+</tr>
+<tr>
+<td><a id="span-read-sidecar"></a><code>read sidecar</code></td>
+<td><a href="#span-prepare"><code>prepare</code></a></td>
+<td><a class="autorefs autorefs-internal" title="Prepare" href="../how-it-works/run.html#prepare"><code>prepare</code></a></td>
+</tr>
+<tr>
+<td><a id="span-parse-sidecar"></a><code>parse sidecar</code></td>
+<td><a href="#span-prepare"><code>prepare</code></a></td>
+<td><a class="autorefs autorefs-internal" title="Prepare" href="../how-it-works/run.html#prepare"><code>prepare</code></a></td>
+</tr>
+<tr>
+<td><a id="span-check-sidecar"></a><code>check sidecar</code></td>
+<td><a href="#span-prepare"><code>prepare</code></a></td>
+<td><a class="autorefs autorefs-internal" title="check_sidecar" href="api/prepare.html#receipt.check_sidecar"><code>receipt.check_sidecar</code></a></td>
+</tr>
+<tr>
+<td><a id="span-validate-sidecar"></a><code>validate sidecar</code></td>
+<td><a href="#span-prepare"><code>prepare</code></a></td>
+<td><a class="autorefs autorefs-internal" title="validator_errors" href="api/prepare.html#receipt.validator_errors"><code>receipt.validator_errors</code></a></td>
+</tr>
+<tr>
+<td><a id="span-list-folder"></a><code>list folder</code></td>
+<td><a href="#span-prepare"><code>prepare</code></a></td>
+<td><a class="autorefs autorefs-internal" title="Prepare" href="../how-it-works/run.html#prepare"><code>prepare</code></a></td>
+</tr>
+<tr>
+<td><a id="span-compare-with-the-first-sidecar"></a><code>compare with the first sidecar</code></td>
+<td><a href="#span-prepare"><code>prepare</code></a></td>
+<td><a class="autorefs autorefs-internal" title="Prepare" href="../how-it-works/run.html#prepare"><code>prepare</code></a></td>
+</tr>
+<tr>
+<td><a id="span-compare-files"></a><code>compare files</code></td>
+<td><a href="#span-prepare"><code>prepare</code></a></td>
+<td><a class="autorefs autorefs-internal" title="file_rows" href="api/prepare.html#receipt.file_rows"><code>receipt.file_rows</code></a></td>
+</tr>
+<tr>
+<td><a id="span-write-receipt-and-items"></a><code>write receipt and items</code></td>
+<td><a href="#span-prepare"><code>prepare</code></a></td>
+<td><a class="autorefs autorefs-internal" title="handler" href="api/prepare.html#prepare.handler"><code>prepare.handler</code></a></td>
+</tr>
+<tr>
+<td><a id="span-synapse-login"></a><code>synapse login</code></td>
+<td><a href="#span-resolve-storage"><code>resolve storage</code></a>, <a href="#span-sync-batch"><code>sync batch</code></a>, <a href="#span-finalize"><code>finalize</code></a>, once per new login</td>
+<td><a class="autorefs autorefs-internal" title="Sync" href="schemas.html#sync"><code>sync</code></a></td>
+</tr>
+<tr>
+<td><a id="span-index-file"></a><code>index file</code></td>
+<td><a href="#span-sync-batch"><code>sync batch</code></a>, once per file</td>
+<td><a class="autorefs autorefs-internal" title="Sync" href="schemas.html#sync"><code>sync</code></a></td>
+</tr>
+<tr>
+<td><a id="span-merge-results"></a><code>merge results</code></td>
+<td><a href="#span-finalize"><code>finalize</code></a></td>
+<td><a class="autorefs autorefs-internal" title="report_rows" href="api/sync.html#finalize.report_rows"><code>finalize.report_rows</code></a></td>
+</tr>
+<tr>
+<td><a id="span-find-orphaned-files"></a><code>find orphaned files</code></td>
+<td><a href="#span-finalize"><code>finalize</code></a></td>
+<td><a class="autorefs autorefs-internal" title="orphaned_rows" href="api/sync.html#report.orphaned_rows"><code>report.orphaned_rows</code></a></td>
+</tr>
+<tr>
+<td><a id="span-write-csv"></a><code>write csv</code></td>
+<td><a href="#span-finalize"><code>finalize</code></a></td>
+<td><a class="autorefs autorefs-internal" title="csv_text" href="api/sync.html#report.csv_text"><code>report.csv_text</code></a></td>
+</tr>
+<tr>
+<td><a id="span-upload-report"></a><code>upload report</code></td>
+<td><a href="#span-finalize"><code>finalize</code></a></td>
+<td><a class="autorefs autorefs-internal" title="store_report" href="api/sync.html#report.store_report"><code>report.store_report</code></a></td>
+</tr>
+<tr>
+<td><a id="span-store-record-set"></a><code>store record set</code></td>
+<td><a href="#span-finalize"><code>finalize</code></a></td>
+<td><a class="autorefs autorefs-internal" title="store_report" href="api/sync.html#report.store_report"><code>report.store_report</code></a></td>
+</tr>
+<tr>
+<td><a id="span-bind-report-schema"></a><code>bind report schema</code></td>
+<td><a href="#span-finalize"><code>finalize</code></a></td>
+<td><a class="autorefs autorefs-internal" title="store_report" href="api/sync.html#report.store_report"><code>report.store_report</code></a></td>
+</tr>
+<tr>
+<td><a id="span-create-curation-task"></a><code>create curation task</code></td>
+<td><a href="#span-finalize"><code>finalize</code></a></td>
+<td><a class="autorefs autorefs-internal" title="publish" href="api/sync.html#report.publish"><code>report.publish</code></a></td>
+</tr>
+<tr>
+<td><a id="span-create-file-view"></a><code>create file view</code></td>
+<td><a href="#span-create-curation-task"><code>create curation task</code></a></td>
+<td><a class="autorefs autorefs-internal" href="glossary.html#report"><code>report</code></a></td>
+</tr>
+<tr>
+<td><a id="span-send-message"></a><code>send message</code></td>
+<td><a href="#span-finalize"><code>finalize</code></a></td>
+<td><a class="autorefs autorefs-internal" title="send_message" href="api/sync.html#report.send_message"><code>report.send_message</code></a></td>
+</tr>
+<tr>
+<td><a id="span-release-lock"></a><code>release lock</code></td>
+<td><a href="#span-finalize"><code>finalize</code></a></td>
+<td><a class="autorefs autorefs-internal" title="release_lock" href="api/sync.html#finalize.release_lock"><code>finalize.release_lock</code></a></td>
+</tr>
+</tbody>
+</table>
+<h3 id="attributes">Attributes<a class="headerlink" href="#attributes" title="Permanent link">&para;</a></h3>
+<p>A stage span records each of the <a href="schemas.html#runcontext">run context</a>'s IDs that its input carries. A <a href="glossary.html#map-batch">Map batch</a>'s input carries all but <a href="schemas.html#runcontext.executionarn"><code>executionArn</code></a> and <a href="schemas.html#runcontext.sidecarkey"><code>sidecarKey</code></a>.</p>
+<table>
+<thead>
+<tr>
+<th>Attribute</th>
+<th>On</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a id="rapid.run.id"></a><code>rapid.run.id</code></td>
+<td>every stage span of a run, and every span started in one</td>
+<td>the <a href="glossary.html#run-id">run ID</a></td>
+</tr>
+<tr>
+<td><a id="rapid.execution.arn"></a><code>rapid.execution.arn</code></td>
+<td>stage spans</td>
+<td>the run context's <a href="schemas.html#runcontext.executionarn"><code>executionArn</code></a></td>
+</tr>
+<tr>
+<td><a id="rapid.bucket"></a><code>rapid.bucket</code></td>
+<td>stage spans</td>
+<td>the run context's <a href="schemas.html#runcontext.bucket"><code>bucket</code></a>, or the sidecar's bucket on <a href="#span-record-submitter"><code>record submitter</code></a></td>
+</tr>
+<tr>
+<td><a id="rapid.source.id"></a><code>rapid.source.id</code></td>
+<td>stage spans</td>
+<td>the run context's <a href="schemas.html#runcontext.sourceid"><code>sourceId</code></a></td>
+</tr>
+<tr>
+<td><a id="rapid.batch.id"></a><code>rapid.batch.id</code></td>
+<td>stage spans</td>
+<td>the run context's <a href="schemas.html#runcontext.batchid"><code>batchId</code></a></td>
+</tr>
+<tr>
+<td><a id="rapid.sidecar.key"></a><code>rapid.sidecar.key</code></td>
+<td>stage spans</td>
+<td>the run context's <a href="schemas.html#runcontext.sidecarkey"><code>sidecarKey</code></a>, or the sidecar's key on <a href="#span-record-submitter"><code>record submitter</code></a></td>
+</tr>
+<tr>
+<td><a id="rapid.sidecar.size"></a><code>rapid.sidecar.size</code></td>
+<td><a href="#span-prepare"><code>prepare</code></a></td>
+<td>the sidecar's size in bytes</td>
+</tr>
+<tr>
+<td><a id="rapid.busy"></a><code>rapid.busy</code></td>
+<td><a href="#span-prepare"><code>prepare</code></a></td>
+<td>true when another run holds the batch's <a href="glossary.html#lock">lock</a></td>
+</tr>
+<tr>
+<td><a id="rapid.rejected"></a><code>rapid.rejected</code></td>
+<td><a href="#span-prepare"><code>prepare</code></a></td>
+<td>the run context's <a href="schemas.html#runcontext.rejected"><code>rejected</code></a></td>
+</tr>
+<tr>
+<td><a id="rapid.issue_count"></a><code>rapid.issue_count</code></td>
+<td><a href="#span-prepare"><code>prepare</code></a></td>
+<td>how many issues Prepare found</td>
+</tr>
+<tr>
+<td><a id="rapid.file_count"></a><code>rapid.file_count</code></td>
+<td><a href="#span-prepare"><code>prepare</code></a>, <a href="#span-list-folder"><code>list folder</code></a></td>
+<td>the files to register, or the objects in the folder</td>
+</tr>
+<tr>
+<td><a id="rapid.lock.taken_over"></a><code>rapid.lock.taken_over</code></td>
+<td><a href="#span-take-lock"><code>take lock</code></a></td>
+<td>true when Prepare took over a stopped run's lock</td>
+</tr>
+<tr>
+<td><a id="rapid.submitter.known"></a><code>rapid.submitter.known</code></td>
+<td><a href="#span-wait-for-submitter"><code>wait for submitter</code></a>, <a href="#span-record-submitter"><code>record submitter</code></a></td>
+<td>whether the sidecar was written with Synapse STS credentials; in <a href="#span-wait-for-submitter"><code>wait for submitter</code></a>, also false when no <a href="stacks.html#submitter-record">record</a> came within <a href="schemas.html#sync.submitter_wait_seconds"><code>SYNC.submitter_wait_seconds</code></a></td>
+</tr>
+<tr>
+<td><a id="rapid.project.id"></a><code>rapid.project.id</code></td>
+<td><a href="#span-resolve-storage"><code>resolve storage</code></a></td>
+<td>the project's Synapse ID</td>
+</tr>
+<tr>
+<td><a id="rapid.batch.size"></a><code>rapid.batch.size</code></td>
+<td><a href="#span-sync-batch"><code>sync batch</code></a></td>
+<td>how many files the <a href="glossary.html#map-batch">Map batch</a> has</td>
+</tr>
+<tr>
+<td><a id="rapid.file.path"></a><code>rapid.file.path</code></td>
+<td><a href="#span-index-file"><code>index file</code></a></td>
+<td>the file's <a href="schemas.html#reportrow.relativepath"><code>relativePath</code></a></td>
+</tr>
+<tr>
+<td><a id="rapid.file.name"></a><code>rapid.file.name</code></td>
+<td><a href="#span-index-file"><code>index file</code></a></td>
+<td>the last segment of the file's key</td>
+</tr>
+<tr>
+<td><a id="rapid.file.size"></a><code>rapid.file.size</code></td>
+<td><a href="#span-index-file"><code>index file</code></a></td>
+<td>the file's size in bytes</td>
+</tr>
+<tr>
+<td><a id="rapid.file.status"></a><code>rapid.file.status</code></td>
+<td><a href="#span-index-file"><code>index file</code></a></td>
+<td>the row's <a href="schemas.html#reportrow.status"><code>status</code></a></td>
+</tr>
+<tr>
+<td><a id="rapid.file.result"></a><code>rapid.file.result</code></td>
+<td><a href="#span-index-file"><code>index file</code></a>, when indexing succeeded</td>
+<td>the row's <a href="schemas.html#reportrow.message"><code>message</code></a></td>
+</tr>
+<tr>
+<td><a id="rapid.entity.id"></a><code>rapid.entity.id</code></td>
+<td><a href="#span-index-file"><code>index file</code></a>, <a href="#span-store-record-set"><code>store record set</code></a></td>
+<td>the file's or the <a href="glossary.html#report">report</a>'s Synapse ID and version, <code>syn&lt;id&gt;.&lt;version&gt;</code></td>
+</tr>
+<tr>
+<td><a id="rapid.outcome"></a><code>rapid.outcome</code></td>
+<td><a href="#span-finalize"><code>finalize</code></a></td>
+<td>the run's <a href="glossary.html#outcome">outcome</a></td>
+</tr>
+<tr>
+<td><a id="rapid.row_count"></a><code>rapid.row_count</code></td>
+<td><a href="#span-finalize"><code>finalize</code></a></td>
+<td>how many rows the report has</td>
+</tr>
+<tr>
+<td><a id="rapid.status"></a><code>rapid.status.&lt;status&gt;</code></td>
+<td><a href="#span-prepare"><code>prepare</code></a>, <a href="#span-sync-batch"><code>sync batch</code></a>, <a href="#span-finalize"><code>finalize</code></a></td>
+<td>how many rows have each <a href="schemas.html#filestatus">status</a> (<a class="autorefs autorefs-internal" title="status_counts" href="api/shared.html#src.telemetry.status_counts"><code>status_counts</code></a>)</td>
+</tr>
+<tr>
+<td><a id="faas.invocation_id"></a><code>faas.invocation_id</code></td>
+<td>stage spans</td>
+<td>the Lambda request ID (<a href="https://opentelemetry.io/docs/specs/semconv/registry/attributes/faas/#faas-invocation-id">OpenTelemetry</a>)</td>
+</tr>
+<tr>
+<td><a id="faas.coldstart"></a><code>faas.coldstart</code></td>
+<td>stage spans</td>
+<td>whether it is the process's first invocation (<a href="https://opentelemetry.io/docs/specs/semconv/registry/attributes/faas/#faas-coldstart">OpenTelemetry</a>)</td>
+</tr>
+</tbody>
+</table>
+<h3 id="redaction">Redaction<a class="headerlink" href="#redaction" title="Permanent link">&para;</a></h3>
+<p>Only these attributes can hold a value that identifies someone:</p>
+<ul>
+<li><strong>The pipeline's own:</strong> <a href="#rapid.file.path"><code>rapid.file.path</code></a>, <a href="#rapid.file.name"><code>rapid.file.name</code></a> and <a href="#rapid.sidecar.key"><code>rapid.sidecar.key</code></a>.</li>
+<li><strong>OpenTelemetry's:</strong> <a href="https://opentelemetry.io/docs/specs/semconv/registry/attributes/exception/#exception-message"><code>exception.message</code></a>, on a span that raised.</li>
+<li><strong>synapseclient's:</strong> <a id="synapse.file.name"></a><code>synapse.file.name</code>.</li>
+</ul>
+<p><a href="schemas.html#telemetry.redact_attributes"><code>TELEMETRY.redact_attributes</code></a> lists the attributes to redact (<a class="autorefs autorefs-internal" title="RedactingExporter" href="api/shared.html#src.telemetry.RedactingExporter"><code>RedactingExporter</code></a>):</p>
+<ul>
+<li><strong>A listed attribute:</strong> its value is <code>[REDACTED]</code> on every span and span event.</li>
+<li><strong><a href="https://opentelemetry.io/docs/specs/semconv/registry/attributes/exception/#exception-message"><code>exception.message</code></a>:</strong> listing it also redacts the <a href="https://opentelemetry.io/docs/specs/semconv/registry/attributes/exception/#exception-stacktrace"><code>exception.stacktrace</code></a> and the span status that repeat it.</li>
+<li><strong><a class="autorefs autorefs-internal" title="SPAN_NAME
+
+
+  
+      module-attribute
+  " href="api/shared.html#src.telemetry.SPAN_NAME"><code>span.name</code></a>:</strong> not an attribute. Listing it cuts every span name at its first <code>:</code>.</li>
+<li><strong>URLs:</strong> the query string of every <a href="https://opentelemetry.io/docs/specs/semconv/registry/attributes/http/#http-url"><code>http.url</code></a> and <a href="https://opentelemetry.io/docs/specs/semconv/registry/attributes/url/#url-full"><code>url.full</code></a> value is always removed, listed or not.</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-circle-arrow-up" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m16 12-4-4-4 4M12 16V8"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="./lambdas.html" class="md-footer__link md-footer__link--prev" aria-label="Previous: Lambda functions">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7M19 12H5"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Lambda functions
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="./tools.html" class="md-footer__link md-footer__link--next" aria-label="Next: Command-line tools">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Command-line tools
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://zensical.org/" target="_blank" rel="noopener">
+      Zensical
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog" role="status" aria-atomic="true">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      
+      
+        
+        
+      <script id="__config" type="application/json">{"annotate":null,"base":"..","features":["navigation.tabs","navigation.sections","navigation.indexes","navigation.path","navigation.footer","navigation.top","toc.follow","search.suggest","search.highlight","content.code.copy"],"redirect":null,"search":"../assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.6e080b7b.min.js"></script>
+      
+      
+    
+  </body>
+</html>
