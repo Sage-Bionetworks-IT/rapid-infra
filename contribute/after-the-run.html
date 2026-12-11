@@ -2103,7 +2103,7 @@
 
 
 <h1 id="after-the-run">After the run<a class="headerlink" href="#after-the-run" title="Permanent link">&para;</a></h1>
-<p>Each run ends with one outcome, publishes the batch's <a href="../reference/glossary.html#report">report</a> and sends one message about the outcome. Start from the message, or from the report when no message came. This page says what each outcome and each report status means, how to fix each finding, and when to send the batch again.</p>
+<p>Each run ends with one outcome. A run that reaches its last stage with its project found publishes the batch's <a href="../reference/glossary.html#report">report</a> and sends one message about the outcome. Start from the message, or from the report when no message came. This page says what each outcome and each report status means, how to fix each finding, and when to send the batch again.</p>
 <h2 id="outcomes">Outcomes<a class="headerlink" href="#outcomes" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -2140,7 +2140,6 @@
 </tbody>
 </table>
 <ul>
-<li><strong>A rejected batch's run</strong> is <a href="../reference/schemas.html#outcome.succeeded_with_findings"><code>SUCCEEDED_WITH_FINDINGS</code></a>, unless a stage or the publishing fails.</li>
 <li><strong>Synapse emails each message.</strong> A principal on more than one of the outcome's lists gets one copy, and every member of a listed team gets it. When the outcome's lists are empty, no message is sent.</li>
 <li><strong>The message's body</strong> has three lines: a notice, a link to the batch's report and the <a href="../reference/glossary.html#run-id">run ID</a>. It never names a path, a file or a finding.</li>
 </ul>
@@ -2196,7 +2195,7 @@ Run ID: &lt;run ID&gt;
 </tr>
 <tr>
 <td><a href="../reference/schemas.html#reportrow.checksumverification"><code>checksumVerification</code></a></td>
-<td>Always <code>UNVERIFIED</code>, since no run reads a data file (<a href="checks.html#what-no-run-checks">What no run checks</a>). A truncated upload shows as <a href="../reference/schemas.html#filestatus.size_mismatch"><code>SIZE_MISMATCH</code></a>.</td>
+<td>Always <a href="../reference/schemas.html#reportrow.checksumverification"><code>UNVERIFIED</code></a>, since no run reads a data file (<a href="checks.html#what-no-run-checks">What no run checks</a>). A truncated upload shows as <a href="../reference/schemas.html#filestatus.size_mismatch"><code>SIZE_MISMATCH</code></a>.</td>
 </tr>
 <tr>
 <td>Versions</td>
@@ -2264,7 +2263,7 @@ Run ID: &lt;run ID&gt;
 <td><a id="fix-missing"></a><a href="../reference/schemas.html#filestatus.missing"><code>MISSING</code></a></td>
 <td><code>not in S3</code></td>
 <td>The sidecar lists the file, and the bucket's folder did not hold it when the sidecar arrived, such as a file still uploading.</td>
-<td>Upload the file. Once no run of the batch is going, upload the same sidecar again, unchanged and under the same name. Running <a href="../reference/tools.html#contribute-py"><code>contribute.py</code></a> on the same local folder does both. To leave the file out instead, send a <a href="#send-a-corrected-batch">corrected batch</a> without its entry.</td>
+<td>Upload the file. Once <a href="#send-the-batch-again">the earlier run has ended</a>, upload the same sidecar again, unchanged and under the same name. Running <a href="../reference/tools.html#contribute-py"><code>contribute.py</code></a> on the same local folder does both. To leave the file out instead, send a <a href="#send-a-corrected-batch">corrected batch</a> without its entry.</td>
 </tr>
 <tr>
 <td><a id="fix-unexpected"></a><a href="../reference/schemas.html#filestatus.unexpected"><code>UNEXPECTED</code></a></td>
@@ -2340,8 +2339,8 @@ Run ID: &lt;run ID&gt;
 <p>The subject <code>RAPID intake: failed</code> means a stage of the run failed, or a file could not be registered.</p>
 <ul>
 <li><strong>What stays.</strong> Files the run registered stay registered, and the report says which.</li>
-<li><strong>Who else hears.</strong> <a href="../reference/stacks.html#syncfailedrule"><code>SyncFailedRule</code></a> sends the run's ID and error to the pipeline's <a href="../reference/schemas.html#awsconfig.alarm_email"><code>ALARM_EMAIL</code></a>.</li>
-<li><strong>Next.</strong> Once the cause is fixed, upload the same sidecar again. The new run registers what the failed run did not, and leaves the rest <a href="#registered-messages"><code>unchanged</code></a>.</li>
+<li><strong>The cause.</strong> A file's row says <code>indexing failed (&lt;error type&gt;)</code>, the only cause a report shows. A file the run never reached says <code>not processed</code>.</li>
+<li><strong>Next.</strong> Upload the same sidecar again, which is always safe. The new run registers what the failed run did not, and leaves the rest <a href="#registered-messages"><code>unchanged</code></a>. A run that fails the same way again has a cause that is not fixed yet.</li>
 </ul>
 <h2 id="no-message-arrived">No message arrived<a class="headerlink" href="#no-message-arrived" title="Permanent link">&para;</a></h2>
 <p><a id="when-no-message-is-sent"></a></p>
@@ -2367,7 +2366,7 @@ Run ID: &lt;run ID&gt;
 <tr>
 <td><strong>Busy.</strong> Another run of the batch was going when the sidecar arrived, so this run ended at once as <a href="../reference/glossary.html#batchbusy"><code>BatchBusy</code></a>.</td>
 <td>Has no version from this upload.</td>
-<td>Upload the same sidecar again once the earlier run has finished.</td>
+<td>Upload the same sidecar again once <a href="#send-the-batch-again">the earlier run has ended</a>.</td>
 </tr>
 <tr>
 <td><strong>Still running.</strong> A larger batch takes longer.</td>
@@ -2375,14 +2374,14 @@ Run ID: &lt;run ID&gt;
 <td>Wait.</td>
 </tr>
 <tr>
-<td><strong>Stopped early.</strong> The run's first stage failed, or the run timed out or was stopped. <a href="../reference/stacks.html#syncfailedrule"><code>SyncFailedRule</code></a> sends each such run to <a href="../reference/schemas.html#awsconfig.alarm_email"><code>ALARM_EMAIL</code></a>.</td>
+<td><strong>Stopped early.</strong> The run's first stage failed, or the run timed out or was stopped.</td>
 <td>Has no version from this run.</td>
-<td>Upload the same sidecar again once the cause is fixed.</td>
+<td>Upload the same sidecar again.</td>
 </tr>
 <tr>
 <td><strong>Synapse not ready.</strong> The run could not log in to Synapse, create its <a href="../reference/glossary.html#provenance-activity">provenance activity</a>, or find the bucket's project, the project's <a href="../reference/glossary.html#storage-location">storage location</a> on the bucket or its <a href="../reference/glossary.html#intake-reports-folder"><code>intake-reports</code></a> folder. A project that the bucket's <a href="../reference/glossary.html#service-account">service account</a> did not create is not used.</td>
 <td>Has no version from this run.</td>
-<td>The provider's setup is incomplete (<a href="index.html#preconditions">Preconditions</a>).</td>
+<td>Upload the same sidecar again once every <a href="index.html#preconditions">precondition</a> holds.</td>
 </tr>
 <tr>
 <td><strong>Publishing failed.</strong> Storing the report, creating the <a href="../reference/glossary.html#files-task">files task</a> or sending the message failed, so the run is <a href="../reference/schemas.html#outcome.failed"><code>FAILED</code></a>.</td>
@@ -2392,50 +2391,13 @@ Run ID: &lt;run ID&gt;
 </tbody>
 </table>
 <h2 id="send-the-batch-again">Send the batch again<a class="headerlink" href="#send-the-batch-again" title="Permanent link">&para;</a></h2>
-<p>Each upload of the sidecar starts a new run, which compares the batch with Synapse as it is. <a href="../reference/glossary.html#upload-credentials">Upload credentials</a> neither replace nor delete a file, and a sidecar can go up again only with the same bytes (<a href="../how-it-works/run.html#a-received-batch-does-not-change">A received batch does not change</a>). So a batch whose files or sidecar must change goes up as a <a href="#send-a-corrected-batch">corrected batch</a>.</p>
-<table>
-<thead>
-<tr>
-<th>After</th>
-<th>Upload</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>A <a href="../reference/schemas.html#filestatus.missing"><code>MISSING</code></a> file</td>
-<td>The file, then the same sidecar. If the sidecar does not list the file, a <a href="#send-a-corrected-batch">corrected batch</a> instead.</td>
-</tr>
-<tr>
-<td>An unknown uploader</td>
-<td>The same sidecar, with <a href="../reference/glossary.html#upload-credentials">upload credentials</a>.</td>
-</tr>
-<tr>
-<td>Any other finding</td>
-<td>A <a href="#send-a-corrected-batch">corrected batch</a>.</td>
-</tr>
-<tr>
-<td>A <a href="../reference/schemas.html#outcome.failed"><code>FAILED</code></a> run</td>
-<td>The same sidecar, once the cause is fixed.</td>
-</tr>
-<tr>
-<td>A <a href="../reference/glossary.html#batchbusy"><code>BatchBusy</code></a> run</td>
-<td>The same sidecar, once no run of the batch is going (<a href="../how-it-works/run.html#two-uploads-at-once">Two uploads at once</a>).</td>
-</tr>
-</tbody>
-</table>
+<p>Each upload of the sidecar starts a new run, which compares the batch with Synapse as it is. Sending the same sidecar again is always safe: files already registered come back <a href="#registered-messages"><code>unchanged</code></a>, and a file that gets the <a href="../reference/schemas.html#fileannotations.submittedby"><code>submittedBy</code></a> it lacked comes back <code>annotations updated</code>.</p>
 <ul>
+<li><strong>Wait for the earlier run to end.</strong> A run of the batch has ended once its message arrives, or at the latest <a href="../reference/schemas.html#sync.run_timeout_hours"><code>SYNC.run_timeout_hours</code></a> (24 by default) after its sidecar arrived. A sidecar uploaded while a run of the batch is going gets a <a href="../reference/glossary.html#batchbusy"><code>BatchBusy</code></a> run that does nothing (<a href="../how-it-works/run.html#two-uploads-at-once">Two uploads at once</a>).</li>
+<li><strong>Only the same bytes.</strong> A run rejects a sidecar whose bytes differ from the first one received in its folder, and <a href="../reference/glossary.html#upload-credentials">upload credentials</a> never replace or delete a data file (<a href="../how-it-works/run.html#a-received-batch-does-not-change">A received batch does not change</a>). A batch whose files or sidecar must change goes up as a <a href="#send-a-corrected-batch">corrected batch</a>.</li>
 <li><strong>Each run sends its own message.</strong> The batch's <a href="../reference/glossary.html#files-task">files task</a> is created only once, by the first run that registers a file.</li>
-<li><strong>Registered files come back <a href="#registered-messages"><code>unchanged</code></a>.</strong> A file that gets the <a href="../reference/schemas.html#fileannotations.submittedby"><code>submittedBy</code></a> it lacked comes back <code>annotations updated</code>.</li>
+<li><strong>Some things stay as the first run left them</strong>, such as each file's first <a href="../reference/schemas.html#fileannotations.submittedby"><code>submittedBy</code></a> (<a href="../how-it-works/run.html#what-a-second-run-leaves-alone">What a second run leaves alone</a>).</li>
 </ul>
-<details class="note">
-<summary>Edge cases</summary>
-<ul>
-<li>A <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>batchId</code></a> belongs to one folder. A batch moved to another folder needs a new <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>batchId</code></a>.</li>
-<li>Deleting a file from S3, which only credentials other than upload credentials can do, does not delete its Synapse file. Each later run of the batch reports the file <a href="../reference/schemas.html#filestatus.missing"><code>MISSING</code></a>.</li>
-<li>A write that replaces a file, which only credentials other than upload credentials can make (<a href="../reference/schemas.html#bucket.s3_user_arns"><code>s3_user_arns</code></a>), replaces the bytes that the file's earlier Synapse versions point at.</li>
-<li>A file keeps the first <a href="../reference/schemas.html#fileannotations.submittedby"><code>submittedBy</code></a> it gets. A run of the batch that someone else sends again, or whose uploader is unknown, leaves each file's uploader as it is (<a href="../how-it-works/run.html#what-a-second-run-leaves-alone">What a second run leaves alone</a>).</li>
-</ul>
-</details>
 <h2 id="send-a-corrected-batch">Send a corrected batch<a class="headerlink" href="#send-a-corrected-batch" title="Permanent link">&para;</a></h2>
 <p>Any change to a received batch, even to one annotation, goes up as a new batch with a new <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>batchId</code></a>.</p>
 <ol>

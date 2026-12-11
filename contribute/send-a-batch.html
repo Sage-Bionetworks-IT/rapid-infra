@@ -2177,7 +2177,7 @@
 <p>Anyone who can view the project sees every folder name, file name and <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>batchId</code></a>.</p>
 </div>
 <h2 id="2-lay-out-the-local-folder">2. Lay out the local folder<a class="headerlink" href="#2-lay-out-the-local-folder" title="Permanent link">&para;</a></h2>
-<p>Lay out a local folder exactly as the batch's folder in the bucket should look, subfolders included. The layout is the layout the batch gets in the bucket and in Synapse.</p>
+<p>Lay out a local folder exactly as the batch's folder should look in the bucket and in Synapse, subfolders included.</p>
 <p><strong>Example:</strong> a folder <code>my-first-batch</code> with one CSV file in a <code>registry</code> subfolder.</p>
 <div class="highlight"><pre><span></span><code><span class="go">mkdir -p my-first-batch/registry</span>
 <span class="go">printf 'subject_id,visit_year,diagnosis\nP001,2024,example\nP002,2025,example\nP003,2025,example\n' \</span>
@@ -2194,7 +2194,7 @@
 <li>Check the batch's sensitivity flags, and each file's own flags, against the <a href="https://sage-bionetworks.github.io/rddc-model/data-overview.html#sensitivity-flags-by-class">sensitivity flags by class</a>. A flag that neither the file, its class nor the batch sets takes the value that claims less: <code>false</code> for <a href="../reference/schemas.html#fileannotations.directidentifiersremoved"><code>directIdentifiersRemoved</code></a> and <a href="../reference/schemas.html#fileannotations.synthetic"><code>synthetic</code></a>, and <code>true</code> for each <a href="../reference/schemas.html#fileannotations"><code>contains*</code></a> flag.</li>
 </ol>
 <p><strong>Result:</strong> the last line that <a href="../reference/tools.html#rddc-sidecar-generate"><code>rddc-sidecar generate</code></a> prints says the sidecar is <code>ok</code>. The note and the warning about a source descriptor are expected: a run checks the sidecar's <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>sourceId</code></a> and <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>contributorId</code></a> against your bucket's values instead.</p>
-<p><strong>Example:</strong> a file table that names the CSV's three <a href="https://sage-bionetworks.github.io/rddc-model/concepts.html#subjects">subjects</a>, then the <code>upload</code> task's command with the batch's values and the two flags for made-up data.</p>
+<p><strong>Example:</strong> a file table that names the CSV's three <a href="https://sage-bionetworks.github.io/rddc-model/concepts.html#subjects">subjects</a>, then the <a href="../reference/glossary.html#upload-task"><code>upload</code></a> task's command with the batch's values and the two flags for made-up data.</p>
 <div class="highlight"><pre><span></span><code><span class="go">printf 'key,subject_id\nregistry/visits.csv,P001\nregistry/visits.csv,P002\nregistry/visits.csv,P003\n' \</span>
 <span class="go">  &gt; files.csv</span>
 <span class="go">rddc-sidecar generate my-first-batch --files files.csv \</span>
@@ -2214,7 +2214,7 @@ my-first-batch/_sidecar.json: ok (0 errors, 1 warnings, 0 info)
 <ol>
 <li>Accept or correct each value the tool inferred with <a href="../reference/tools.html#rddc-sidecar-confirm"><code>rddc-sidecar confirm</code></a>. A value left unconfirmed rejects the batch.</li>
 <li>Validate the sidecar against the schema and your files with <a href="../reference/tools.html#rddc-sidecar-validate"><code>rddc-sidecar validate</code></a>, and fix every error. Warnings reject nothing.</li>
-<li>Check the <a href="checks.html#rules-this-pipeline-adds">rules that only this pipeline adds</a>, which the validator cannot check without your bucket's values.</li>
+<li>Check the <a href="checks.html#rules-this-pipeline-adds">rules this pipeline adds</a>, which <a href="../reference/tools.html#rddc-sidecar-validate"><code>rddc-sidecar validate</code></a> does not check. With the pinned rddc-sidecar, the <a href="../reference/glossary.html#upload-task"><code>upload</code></a> task's command meets each of them but the <a href="#naming-rules">naming rules</a>.</li>
 </ol>
 <p>Each run validates the sidecar again with the <a href="checks.html#the-rddc-validator">same validator</a>, at the <a class="autorefs autorefs-internal" title="SHA
 
@@ -2354,7 +2354,7 @@ my-first-batch/_sidecar.json: ok (0 errors, 1 warnings, 0 info)
 </details>
 <h2 id="upload-the-batch">5. Upload the batch<a class="headerlink" href="#upload-the-batch" title="Permanent link">&para;</a></h2>
 <ol>
-<li>Export your <a href="../reference/glossary.html#personal-access-token">personal access token</a> as <code>SYNAPSE_AUTH_TOKEN</code>.</li>
+<li>Export your <a href="../reference/glossary.html#personal-access-token">personal access token</a> as <a href="../reference/tools.html#contribute-py-synapse-auth-token"><code>SYNAPSE_AUTH_TOKEN</code></a>.</li>
 <li>Run the <a href="../reference/glossary.html#upload-task"><code>upload</code></a> task's <a href="../reference/tools.html#contribute-py"><code>contribute.py</code></a> command on the local folder.</li>
 </ol>
 <p><strong>Result:</strong> the script prints a line for each file it uploads or skips. Its last line, for the sidecar, ends with <code>indexing into &lt;folder&gt;/ has started</code>. The sidecar's arrival in the bucket starts a run of your batch.</p>

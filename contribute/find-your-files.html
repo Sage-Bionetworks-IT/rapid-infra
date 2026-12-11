@@ -2019,12 +2019,7 @@
 </tbody>
 </table>
 <h2 id="open-one-file">Open one file<a class="headerlink" href="#open-one-file" title="Permanent link">&para;</a></h2>
-<ol>
-<li>Open the project in Synapse.</li>
-<li>Open the folders of the file's path. The bucket's <code>example-source-dev/batch-01/fhir/Patient.ndjson</code> is the project's <code>example-source-dev/batch-01/fhir/Patient.ndjson</code>.</li>
-<li>Open the file.</li>
-</ol>
-<p><strong>Result:</strong> the file's annotations come from its sidecar entry and from the run. <a href="../reference/schemas.html#fileannotations">FileAnnotations</a> lists every key, and <a href="../how-it-works/synapse.html#annotations">Annotations</a> says where each one comes from.</p>
+<p>Open the folders of the file's path in the project: the bucket's <code>example-source-dev/batch-01/fhir/Patient.ndjson</code> is the project's <code>example-source-dev/batch-01/fhir/Patient.ndjson</code>. The file's annotations come from its sidecar entry and from the run. <a href="../reference/schemas.html#fileannotations">FileAnnotations</a> lists every key, and <a href="../how-it-works/synapse.html#annotations">Annotations</a> says where each one comes from.</p>
 <p><strong>Example:</strong> the worked example's <code>example-source-dev/first-batch-01/registry/visits.csv</code> (<a href="send-a-batch.html">Sending a batch</a>) has these annotations, among others:</p>
 <table>
 <thead>
@@ -2064,7 +2059,7 @@
 <p>Open the batch's <a href="../reference/glossary.html#file-view">file view</a>, <a href="../reference/glossary.html#file-view"><code>files &lt;sourceId&gt; &lt;batchId&gt;</code></a>, in the project's <a href="../reference/glossary.html#intake-reports-folder"><code>intake-reports</code></a> folder. The view lists every file under the batch's folder, subfolders included.</p>
 <ul>
 <li><strong>Created once.</strong> The batch's first run that registers a file creates the view.</li>
-<li><strong>Columns.</strong> Synapse's default columns, and one for each annotation key of that first run's files. The columns never change after that (<a href="../how-it-works/run.html#what-a-second-run-leaves-alone">What a second run leaves alone</a>).</li>
+<li><strong>Columns.</strong> Synapse's default columns, and one for each annotation key that the first run's files get from their sidecar entries. The run's own keys, <a href="../reference/schemas.html#fileannotations.sourceid"><code>sourceId</code></a>, <a href="../reference/schemas.html#fileannotations.batchid"><code>batchId</code></a>, <a href="../reference/schemas.html#fileannotations.contributorid"><code>contributorId</code></a>, <a href="../reference/schemas.html#fileannotations.sidecarid"><code>sidecarId</code></a>, <a href="../reference/schemas.html#fileannotations.sidecarversion"><code>sidecarVersion</code></a> and <a href="../reference/schemas.html#fileannotations.submittedby"><code>submittedBy</code></a>, have no column. The columns never change after that (<a href="../how-it-works/run.html#what-a-second-run-leaves-alone">What a second run leaves alone</a>).</li>
 <li><strong>Later files.</strong> Files that later runs register appear in the view too.</li>
 </ul>
 <h2 id="curation-tasks">Curation tasks<a class="headerlink" href="#curation-tasks" title="Permanent link">&para;</a></h2>

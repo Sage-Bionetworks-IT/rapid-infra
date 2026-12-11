@@ -2004,16 +2004,7 @@
 
 <h1 id="what-rejects-a-batch">What rejects a batch<a class="headerlink" href="#what-rejects-a-batch" title="Permanent link">&para;</a></h1>
 <p>A run checks the sidecar and its folder before any file. Any issue there rejects the whole batch, and no file is registered. A finding about one file leaves only that file unregistered (<a href="after-the-run.html#statuses">Statuses</a>).</p>
-<pre class="mermaid"><code>flowchart TB
-    A[The sidecar arrives] --&gt; B{Sidecar and folder&lt;br&gt;pass every check?}
-    B -- no --&gt; R[Rejected: no file registered.&lt;br&gt;The sidecar's row lists every issue.]
-    B -- yes --&gt; C[Compare each file in the sidecar&lt;br&gt;with the bucket's folder]
-    C --&gt; D{File has a finding?}
-    D -- yes --&gt; F[Not registered.&lt;br&gt;Its row names the finding.]
-    D -- no --&gt; M{Annotations follow the project's&lt;br&gt;metadata schema, if it has one?}
-    M -- no --&gt; X[METADATA_MISSING]
-    M -- yes --&gt; G[Registered]</code></pre>
-<p>A rejected batch's report has a row for the sidecar, whose <a href="../reference/schemas.html#reportrow.status"><code>status</code></a> is <a href="../reference/schemas.html#filestatus.error"><code>ERROR</code></a> and whose <a href="../reference/schemas.html#reportrow.message"><code>message</code></a> lists every issue, separated by <code>;</code>. Every file without a finding of its own is <a href="../reference/schemas.html#filestatus.error"><code>ERROR</code></a> with <code>not registered: the sidecar was rejected</code>. Fix each issue as its row below says, then send a <a href="after-the-run.html#send-a-corrected-batch">corrected batch</a>.</p>
+<p>The sidecar's row in the report lists every issue, separated by <code>;</code> (<a href="after-the-run.html#statuses">Statuses</a>). Fix each issue as its row below says, then send a <a href="after-the-run.html#send-a-corrected-batch">corrected batch</a>.</p>
 <h2 id="the-sidecar-and-its-folder">The sidecar and its folder<a class="headerlink" href="#the-sidecar-and-its-folder" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -2052,7 +2043,7 @@
 </tbody>
 </table>
 <h2 id="rules-this-pipeline-adds">Rules this pipeline adds<a class="headerlink" href="#rules-this-pipeline-adds" title="Permanent link">&para;</a></h2>
-<p>The <a href="../reference/tools.html#rddc-sidecar"><code>rddc-sidecar</code></a> tool on your machine cannot check these rules, since it does not know your bucket's values. The <a href="send-a-batch.html#naming-rules">naming rules</a> list the characters that a Synapse name allows.</p>
+<p>These are this pipeline's rules, not the RDDC model's, so <a href="../reference/tools.html#rddc-sidecar-validate"><code>rddc-sidecar validate</code></a> does not check them. The <a href="send-a-batch.html#naming-rules">naming rules</a> list the characters that a Synapse name allows.</p>
 <table>
 <thead>
 <tr>

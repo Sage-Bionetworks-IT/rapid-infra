@@ -621,6 +621,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#next" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Next
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1869,6 +1880,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#next" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Next
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1960,6 +1982,7 @@
 
 <h1 id="uploading-with-other-tools">Uploading with other tools<a class="headerlink" href="#uploading-with-other-tools" title="Permanent link">&para;</a></h1>
 <p><a href="../reference/tools.html#contribute-py"><code>contribute.py</code></a> is one way to upload. Any S3 client works with the same <a href="../reference/glossary.html#upload-credentials">upload credentials</a>, as long as every write carries the two settings the bucket requires.</p>
+<p><strong>Before starting:</strong> every row of the <a href="index.html#preconditions">preconditions</a> holds, and the batch's local folder and sidecar are ready and validated, as steps 1 to 4 of <a href="send-a-batch.html">Sending a batch</a> describe.</p>
 <h2 id="what-every-write-needs">What every write needs<a class="headerlink" href="#what-every-write-needs" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -1989,6 +2012,7 @@
 <ul>
 <li><strong>boto3's <a href="https://boto3.amazonaws.com/v1/documentation/api/latest/reference/services/s3/client/upload_file.html"><code>upload_file</code></a></strong> cannot send <a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html"><code>If-None-Match</code></a>, so use <a href="https://boto3.amazonaws.com/v1/documentation/api/latest/reference/services/s3/client/put_object.html"><code>put_object</code></a> or a multipart upload.</li>
 <li><strong>AWS CLI v2's <a href="../reference/tools.html#aws-s3-cp"><code>--no-overwrite</code></a></strong> skips a key that already exists without saying so.</li>
+<li><strong>Hidden files</strong>, such as <code>.DS_Store</code>, go up with a plain recursive upload. Each one is <a href="../reference/schemas.html#filestatus.unexpected"><code>UNEXPECTED</code></a> in every run of the batch, since <a href="../reference/glossary.html#upload-credentials">upload credentials</a> cannot delete it. The commands below leave out every file or folder whose name starts with <code>.</code>, as <a href="send-a-batch.html#what-contributepy-does"><code>contribute.py</code></a> does.</li>
 </ul>
 <h2 id="upload-a-batch">Upload a batch<a class="headerlink" href="#upload-a-batch" title="Permanent link">&para;</a></h2>
 <p>Synapse issues the credentials from your project's <a href="../reference/glossary.html#sts-folder"><code>sts</code></a> folder, to anyone the folder's sharing gives <a href="../reference/schemas.html#acl.edit_delete"><code>edit_delete</code></a>. They last 12 hours and cover the whole bucket. Write only inside the batch folder, the data files first and the sidecar last.</p>
@@ -2020,7 +2044,8 @@
 <span class="gp">DEST=s3://rapid-dev-provider-example/example-source-dev/batch-01/  # </span>your<span class="w"> </span>sidecar<span class="err">'</span>s<span class="w"> </span>url
 
 <span class="go">aws s3 cp "$BATCH" "$DEST" --recursive \</span>
-<span class="go">  --exclude "*_sidecar.json*" --acl bucket-owner-full-control --no-overwrite</span>
+<span class="go">  --exclude "*_sidecar.json*" --exclude ".*" --exclude "*/.*" \</span>
+<span class="go">  --acl bucket-owner-full-control --no-overwrite</span>
 <span class="go">aws s3 cp "$BATCH/_sidecar.json" "$DEST" --acl bucket-owner-full-control</span>
 </code></pre></div>
 </li>
@@ -2075,8 +2100,13 @@
 
 
 <span class="n">sidecar</span> <span class="o">=</span> <span class="n">BATCH</span> <span class="o">/</span> <span class="s2">"_sidecar.json"</span>
-<span class="k">for</span> <span class="n">path</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">p</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">BATCH</span><span class="o">.</span><span class="n">rglob</span><span class="p">(</span><span class="s2">"*"</span><span class="p">)</span> <span class="k">if</span> <span class="n">p</span><span class="o">.</span><span class="n">is_file</span><span class="p">()</span> <span class="ow">and</span> <span class="s2">"_sidecar.json"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">p</span><span class="o">.</span><span class="n">name</span><span class="p">):</span>
-    <span class="n">key</span> <span class="o">=</span> <span class="n">FOLDER</span> <span class="o">+</span> <span class="n">path</span><span class="o">.</span><span class="n">relative_to</span><span class="p">(</span><span class="n">BATCH</span><span class="p">)</span><span class="o">.</span><span class="n">as_posix</span><span class="p">()</span>
+<span class="k">for</span> <span class="n">path</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">BATCH</span><span class="o">.</span><span class="n">rglob</span><span class="p">(</span><span class="s2">"*"</span><span class="p">)):</span>
+    <span class="n">relative</span> <span class="o">=</span> <span class="n">path</span><span class="o">.</span><span class="n">relative_to</span><span class="p">(</span><span class="n">BATCH</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">path</span><span class="o">.</span><span class="n">is_file</span><span class="p">()</span> <span class="ow">or</span> <span class="s2">"_sidecar.json"</span> <span class="ow">in</span> <span class="n">path</span><span class="o">.</span><span class="n">name</span><span class="p">:</span>
+        <span class="k">continue</span>
+    <span class="k">if</span> <span class="nb">any</span><span class="p">(</span><span class="n">part</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"."</span><span class="p">)</span> <span class="k">for</span> <span class="n">part</span> <span class="ow">in</span> <span class="n">relative</span><span class="o">.</span><span class="n">parts</span><span class="p">):</span>
+        <span class="k">continue</span>  <span class="c1"># a hidden file, such as .DS_Store, would be UNEXPECTED in every run</span>
+    <span class="n">key</span> <span class="o">=</span> <span class="n">FOLDER</span> <span class="o">+</span> <span class="n">relative</span><span class="o">.</span><span class="n">as_posix</span><span class="p">()</span>
     <span class="k">try</span><span class="p">:</span>
         <span class="k">if</span> <span class="n">path</span><span class="o">.</span><span class="n">stat</span><span class="p">()</span><span class="o">.</span><span class="n">st_size</span> <span class="o">&gt;</span> <span class="n">PART_SIZE</span><span class="p">:</span>
             <span class="n">upload_in_parts</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">key</span><span class="p">)</span>
@@ -2108,6 +2138,8 @@
 <p class="admonition-title">The sidecar goes last</p>
 <p>The run checks the folder as it is when the sidecar arrives, so a file still uploading then is reported <a href="../reference/schemas.html#filestatus.missing"><code>MISSING</code></a>.</p>
 </div>
+<h2 id="next">Next<a class="headerlink" href="#next" title="Permanent link">&para;</a></h2>
+<p><a href="send-a-batch.html#wait-for-the-message">Wait for the message</a>, as for an upload with <code>contribute.py</code>.</p>
 
 
 

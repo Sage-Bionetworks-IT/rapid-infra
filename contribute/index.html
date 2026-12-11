@@ -1941,17 +1941,22 @@
 <tr>
 <td>Optionally, messages about your batches</td>
 <td>The project's <a href="../reference/schemas.html#project.notify"><code>notify</code></a> lists</td>
-<td>You, or a team you are in, are on the lists of the outcomes you want messages about (<a href="after-the-run.html#outcomes">Outcomes</a>). Without a message, the batch's <a href="../reference/glossary.html#report">report</a> is where a run's results are.</td>
+<td>The project's <a href="../reference/schemas.html#project.notify"><code>notify</code></a> entry in <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/config/synapse"><code>config/synapse/&lt;env&gt;.yaml</code></a> lists you, or a team you are in, for the <a href="after-the-run.html#outcomes">outcomes</a> you want messages about. Without a message, the batch's <a href="../reference/glossary.html#report">report</a> holds a run's results.</td>
 </tr>
 <tr>
 <td>A Synapse <a href="../reference/glossary.html#personal-access-token">personal access token</a></td>
 <td>Your Synapse account's <a href="https://help.synapse.org/docs/Managing-Your-Account.2055405596.html#ManagingYourAccount-PersonalAccessTokens(PATs)">personal access tokens</a></td>
-<td><a href="../reference/tools.html#contribute-py"><code>contribute.py</code></a> logs in with <code>SYNAPSE_AUTH_TOKEN</code>, or with <a href="https://python-docs.synapse.org/en/stable/tutorials/authentication/#use-synapseconfig"><code>~/.synapseConfig</code></a> when the variable is unset.</td>
+<td><a href="../reference/tools.html#contribute-py"><code>contribute.py</code></a> logs in with <a href="../reference/tools.html#contribute-py-synapse-auth-token"><code>SYNAPSE_AUTH_TOKEN</code></a>, or with <a href="https://python-docs.synapse.org/en/stable/tutorials/authentication/#use-synapseconfig"><code>~/.synapseConfig</code></a> when the variable is unset.</td>
 </tr>
 <tr>
-<td>The tools: <a href="https://github.com/Sage-Bionetworks/rddc-sidecar#usage">rddc-sidecar</a>, Python 3 with <a href="https://python-docs.synapse.org/en/stable/">synapseclient</a> and <a href="https://boto3.amazonaws.com/v1/documentation/api/latest/index.html">boto3</a>, and a checkout of the <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra">rapid-infra repository</a> for <a href="../reference/tools.html#contribute-py"><code>tools/contribute.py</code></a></td>
-<td><code>pip install synapseclient boto3</code>, and the <a href="https://github.com/Sage-Bionetworks/rddc-sidecar#usage">rddc-sidecar README</a></td>
-<td><code>rddc-sidecar --help</code> and <code>python tools/contribute.py --help</code> both print their usage.</td>
+<td>The tools: <a href="https://github.com/Sage-Bionetworks/rddc-sidecar#usage">rddc-sidecar</a> at the <a class="autorefs autorefs-internal" title="SHA
+
+
+  
+      module-attribute
+  " href="../reference/api/shared.html#src.rddc_sidecar.SHA">commit this pipeline pins</a>, Python 3 with <a href="https://python-docs.synapse.org/en/stable/">synapseclient</a> and <a href="https://boto3.amazonaws.com/v1/documentation/api/latest/index.html">boto3</a>, and a checkout of the <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra">rapid-infra repository</a> for <a href="../reference/tools.html#contribute-py"><code>tools/contribute.py</code></a></td>
+<td><code>pip install synapseclient boto3</code>, and the <a href="https://github.com/Sage-Bionetworks/rddc-sidecar#usage">rddc-sidecar README</a> at the pinned commit</td>
+<td><code>rddc-sidecar --help</code> and <code>python tools/contribute.py --help</code> both print their usage, and a sidecar that <a href="../reference/tools.html#rddc-sidecar-generate"><code>rddc-sidecar generate</code></a> writes has the <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>conformsTo</code></a> <code>https://w3id.org/rddc/sidecar/0.1.0</code>, the one version a run accepts.</td>
 </tr>
 </tbody>
 </table>
@@ -1994,39 +1999,32 @@
 <thead>
 <tr>
 <th>Rule</th>
-<th>What it means for you</th>
 <th>Details</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><a href="../reference/glossary.html#upload-credentials">Upload credentials</a> only add objects.</td>
-<td>Nothing you upload can be read back, replaced or deleted with them, your own files included.</td>
+<td><a href="../reference/glossary.html#upload-credentials">Upload credentials</a> never read, replace or delete a data file. A sidecar can go up again, and a run rejects one whose bytes differ from the first one received.</td>
 <td><a href="../how-it-works/access.html#what-the-bucket-allows-an-upload">What the bucket allows an upload</a></td>
 </tr>
 <tr>
-<td>The sidecar goes up last.</td>
-<td>The sidecar's arrival starts the run, and the run checks the folder as it is then. A file still uploading is <a href="../reference/schemas.html#filestatus.missing"><code>MISSING</code></a>.</td>
+<td>The sidecar goes up last, since its arrival starts the run.</td>
 <td><a href="send-a-batch.html#upload-the-batch">Upload the batch</a></td>
 </tr>
 <tr>
-<td>A received batch never changes.</td>
-<td>Any change, even to one annotation, goes up as a new batch with a new <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>batchId</code></a>.</td>
+<td>A received batch never changes, so a correction goes up as a new batch.</td>
 <td><a href="after-the-run.html#send-a-corrected-batch">Send a corrected batch</a></td>
 </tr>
 <tr>
-<td>Every name is visible.</td>
-<td>Anyone who can view the project sees every folder name, file name and <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>batchId</code></a>, so keep participant identifiers out of them.</td>
+<td>Every folder name, file name and <a href="https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar"><code>batchId</code></a> is visible to anyone who can view the project.</td>
 <td><a href="send-a-batch.html#naming-rules">Naming rules</a></td>
 </tr>
 <tr>
 <td>Uploads go to S3, never through the Synapse website.</td>
-<td>No run registers a file uploaded through the Synapse website.</td>
 <td><a href="send-a-batch.html#upload-the-batch">Upload the batch</a></td>
 </tr>
 <tr>
-<td>Sharing comes from config.</td>
-<td>A sharing change made in Synapse lasts only until the next deploy, which sets the project's and the <a href="../reference/glossary.html#sts-folder"><code>sts</code></a> folder's sharing to match <a href="../reference/schemas.html#project.acl"><code>acl</code></a> and <a href="../reference/schemas.html#project.sts_acl"><code>sts_acl</code></a> again.</td>
+<td>Sharing comes from config, so a change made in Synapse lasts only until the next deploy.</td>
 <td><a href="../how-it-works/access.html#sharing-matches-config">Sharing matches config</a></td>
 </tr>
 </tbody>

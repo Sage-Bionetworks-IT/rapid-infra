@@ -2172,43 +2172,7 @@
 <p><strong>Result:</strong> CI deploys the new <a href="../reference/stacks.html#bucket-stack">bucket stack</a>, then the <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/.github/workflows/aws-deploy.yaml"><code>synapse-setup</code></a> job sets up the project. The job's summary lists the project's ID, its <a href="../reference/glossary.html#sts-folder"><code>sts</code></a> folder's ID and its <a href="../reference/glossary.html#upload-task"><code>upload</code></a> task's ID. The job's log holds the <code>upload</code> task's instructions.</p>
 <p>A project whose setup fails does not stop the others. The job then fails, and re-running it retries the project.</p>
 <h2 id="what-the-providers-contributors-then-have">What the provider's contributors then have<a class="headerlink" href="#what-the-providers-contributors-then-have" title="Permanent link">&para;</a></h2>
-<table>
-<thead>
-<tr>
-<th>In Synapse</th>
-<th>Set up from</th>
-<th>Gives a contributor</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>The project, named <a href="../reference/schemas.html#project.name"><code>name</code></a></td>
-<td>the project's entry</td>
-<td>the files, each batch's report in the <a href="../reference/glossary.html#intake-reports-folder"><code>intake-reports</code></a> folder, and the curation tasks</td>
-</tr>
-<tr>
-<td>The project's <a href="../reference/glossary.html#sharing-settings">sharing settings</a></td>
-<td><a href="../reference/schemas.html#project.acl"><code>acl</code></a></td>
-<td><code>view</code>: opening the <code>upload</code> task, the reports and the files</td>
-</tr>
-<tr>
-<td>The <a href="../reference/glossary.html#sts-folder"><code>sts</code></a> folder and its sharing settings</td>
-<td><a href="../reference/schemas.html#project.sts_acl"><code>sts_acl</code></a></td>
-<td><code>edit_delete</code>: the <a href="../reference/glossary.html#upload-credentials">upload credentials</a> for the bucket</td>
-</tr>
-<tr>
-<td>The <a href="../reference/glossary.html#upload-task"><code>upload</code></a> task, assigned to <a href="../reference/schemas.html#assignees.upload"><code>assignees.upload</code></a></td>
-<td>the bucket's <a href="../reference/schemas.html#bucket.source_id"><code>source_id</code></a>, <a href="../reference/schemas.html#bucket.contributor_id"><code>contributor_id</code></a> and <a href="../reference/schemas.html#bucket.bucket_name"><code>bucket_name</code></a>, and the <code>sts</code> folder's ID</td>
-<td>the <a href="../reference/tools.html#rddc-sidecar-generate"><code>rddc-sidecar generate</code></a> command with the bucket's values, and the <a href="../reference/tools.html#contribute-py"><code>contribute.py</code></a> command with the <code>sts</code> folder's ID</td>
-</tr>
-<tr>
-<td>Each run's message</td>
-<td>the <a href="../reference/schemas.html#project.notify"><code>notify</code></a> lists, each of which names the <a href="../contribute/after-the-run.html#outcomes">outcomes</a> it is messaged about</td>
-<td>the run's outcome and the report's link</td>
-</tr>
-</tbody>
-</table>
-<p><a href="../contribute/index.html#preconditions">Before you start</a> in Contribute lists what each contributor needs from the project, the <code>sts</code> folder and the <code>upload</code> task.</p>
+<p>The project, its <a href="../reference/glossary.html#sts-folder"><code>sts</code></a> folder and its <a href="../reference/glossary.html#upload-task"><code>upload</code></a> task, shared as <a href="../reference/schemas.html#project.acl"><code>acl</code></a> and <a href="../reference/schemas.html#project.sts_acl"><code>sts_acl</code></a> say. <a href="../contribute/index.html#preconditions">Before you start</a> lists what each contributor needs from them, and <a href="../how-it-works/access.html#uploading-and-reading-are-separate-grants">Uploading and reading are separate grants</a> what each grant gives.</p>
 
 
 
