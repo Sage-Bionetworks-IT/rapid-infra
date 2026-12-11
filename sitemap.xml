@@ -25,25 +25,10 @@
         <loc>https://sage-bionetworks-it.github.io/rapid-infra/develop/change-config.html</loc>
       </url>
       <url>
-        <loc>https://sage-bionetworks-it.github.io/rapid-infra/develop/code-tour.html</loc>
-      </url>
-      <url>
         <loc>https://sage-bionetworks-it.github.io/rapid-infra/develop/deploy.html</loc>
       </url>
       <url>
-        <loc>https://sage-bionetworks-it.github.io/rapid-infra/develop/extend.html</loc>
-      </url>
-      <url>
         <loc>https://sage-bionetworks-it.github.io/rapid-infra/develop/index.html</loc>
-      </url>
-      <url>
-        <loc>https://sage-bionetworks-it.github.io/rapid-infra/develop/setup.html</loc>
-      </url>
-      <url>
-        <loc>https://sage-bionetworks-it.github.io/rapid-infra/develop/site.html</loc>
-      </url>
-      <url>
-        <loc>https://sage-bionetworks-it.github.io/rapid-infra/develop/validator.html</loc>
       </url>
       <url>
         <loc>https://sage-bionetworks-it.github.io/rapid-infra/how-it-works/access.html</loc>
@@ -64,48 +49,12 @@
         <loc>https://sage-bionetworks-it.github.io/rapid-infra/index.html</loc>
       </url>
       <url>
-        <loc>https://sage-bionetworks-it.github.io/rapid-infra/reference/api/cdk-app.html</loc>
-      </url>
-      <url>
-        <loc>https://sage-bionetworks-it.github.io/rapid-infra/reference/api/config.html</loc>
-      </url>
-      <url>
-        <loc>https://sage-bionetworks-it.github.io/rapid-infra/reference/api/explorer.html</loc>
-      </url>
-      <url>
-        <loc>https://sage-bionetworks-it.github.io/rapid-infra/reference/api/index.html</loc>
-      </url>
-      <url>
-        <loc>https://sage-bionetworks-it.github.io/rapid-infra/reference/api/prepare.html</loc>
-      </url>
-      <url>
-        <loc>https://sage-bionetworks-it.github.io/rapid-infra/reference/api/shared.html</loc>
-      </url>
-      <url>
-        <loc>https://sage-bionetworks-it.github.io/rapid-infra/reference/api/sync.html</loc>
-      </url>
-      <url>
-        <loc>https://sage-bionetworks-it.github.io/rapid-infra/reference/api/tools.html</loc>
-      </url>
-      <url>
         <loc>https://sage-bionetworks-it.github.io/rapid-infra/reference/glossary.html</loc>
       </url>
       <url>
         <loc>https://sage-bionetworks-it.github.io/rapid-infra/reference/index.html</loc>
       </url>
       <url>
-        <loc>https://sage-bionetworks-it.github.io/rapid-infra/reference/lambdas.html</loc>
-      </url>
-      <url>
         <loc>https://sage-bionetworks-it.github.io/rapid-infra/reference/schemas.html</loc>
-      </url>
-      <url>
-        <loc>https://sage-bionetworks-it.github.io/rapid-infra/reference/stacks.html</loc>
-      </url>
-      <url>
-        <loc>https://sage-bionetworks-it.github.io/rapid-infra/reference/telemetry.html</loc>
-      </url>
-      <url>
-        <loc>https://sage-bionetworks-it.github.io/rapid-infra/reference/tools.html</loc>
       </url>
 </urlset>
