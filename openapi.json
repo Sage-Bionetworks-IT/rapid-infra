@@ -3,13 +3,13 @@
   "info": {
     "title": "RAPID intake",
     "version": "1.0.0",
-    "description": "The config files of rapid-infra (AwsConfig, SynapseTemplate) and the objects its pipeline writes. Each object is in definitions, by name. Written by tools/make_schema_docs.py from schema/src/: edit those, then run it."
+    "description": "The config files of rapid-infra (AwsConfig, SynapseTemplate) and the objects its pipeline writes. Each object is in definitions, by name. Written by tools/make_schema_docs.py from schema/src/: edit the files there, then run it."
   },
   "components": {
     "schemas": {
       "Acl": {
         "title": "Sharing settings",
-        "description": "Synapse sharing settings, by permission level: the levels of Synapse's sharing dialog, each with the principals that get it. The setup script makes the entity's own sharing settings exactly these, as CloudFormation makes a stack match its template: each principal gets exactly its level's access types, and every other principal (anyone shared by hand, public access) is removed, except the service account, whose access is never changed. A principal is under one level only, and the service account under none.",
+        "description": "Synapse sharing settings, by permission level: the levels of Synapse's sharing dialog, each with the principals that get it. The setup script makes the project's or sts folder's own sharing settings exactly these, as CloudFormation makes a stack match its template: each principal gets exactly its level's access types, and every other principal (anyone shared by hand, public access) is removed, except the service account, whose access is never changed. A principal is under one level only, and the service account under none.",
         "type": "object",
         "properties": {
           "view": {
@@ -62,12 +62,12 @@
           "upload": {
             "$ref": "#/components/schemas/Principals",
             "title": "Upload task",
-            "description": "Assigned the project's file-based `upload` task, on the sts folder and the project's `files` file view, which the setup script creates."
+            "description": "The team or user assigned the project's file-based `upload` task, which the setup script creates on the sts folder and the project's `files` file view."
           },
           "files": {
             "$ref": "#/components/schemas/Principals",
             "title": "Files task",
-            "description": "Assigned each batch's file-based `files:<sourceId>:<batchId>` task, on the batch's file view, which the sample-sheet generator takes."
+            "description": "The team or user assigned each batch's file-based `files:<sourceId>:<batchId>` task, on the batch's file view, from which the sample-sheet generator is started."
           }
         },
         "additionalProperties": false,
@@ -123,7 +123,7 @@
           },
           "DATA_STORE_TAGS": {
             "title": "Data store tags",
-            "description": "Tags added to the provider buckets only, where contributed data is stored. Vanta reads them to classify the data.",
+            "description": "Tags added to the provider buckets only, where contributed data is stored. The compliance tool Vanta reads them to classify the data.",
             "type": "object",
             "additionalProperties": {
               "title": "Tag value",
@@ -162,7 +162,7 @@
           },
           "ALARM_EMAIL": {
             "title": "Alarm email",
-            "description": "The address every alarm emails (failed syncs, the sidecar DLQ, Lambda errors). Confirm the SNS subscription email once. Empty: no email.",
+            "description": "The address every alarm emails (README \"Alarms\"). SNS first sends the address a subscription confirmation, and emails no alarm until it is confirmed. Empty: no email.",
             "type": "string",
             "pattern": "^([^@\\s]+@[^@\\s]+)?$",
             "default": "",
@@ -177,7 +177,7 @@
             "properties": {
               "errors_per_5_minutes": {
                 "title": "Errors per 5 minutes",
-                "description": "The errors in 5 minutes at which a function's alarm fires.",
+                "description": "The number of errors in 5 minutes at which a function's alarm fires.",
                 "type": "integer",
                 "minimum": 1,
                 "default": 1
@@ -192,7 +192,7 @@
           },
           "BUCKETS": {
             "title": "Buckets",
-            "description": "The Synapse-connected provider buckets, one stack each. No buckets: no pipeline stack either.",
+            "description": "The Synapse-connected provider buckets, one stack each. With no buckets, no pipeline stack is deployed.",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Bucket"
@@ -214,7 +214,7 @@
         "properties": {
           "bucket_name": {
             "title": "Bucket name",
-            "description": "The globally unique S3 bucket name, unique in `BUCKETS`: S3's naming rules, without dots, since it also names the bucket's stack. `config/synapse/{env}.yaml` refers to the bucket by it.",
+            "description": "The globally unique S3 bucket name, unique in `BUCKETS`. It follows S3's naming rules without dots, since it also names the bucket's stack. `config/synapse/{env}.yaml` refers to the bucket by this name.",
             "type": "string",
             "pattern": "^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$",
             "examples": [
@@ -223,7 +223,7 @@
           },
           "service_account_id": {
             "title": "Service account",
-            "description": "The Synapse user ID the pipeline logs in as for this bucket, with the PAT in the GitHub secret `SYNAPSE_AUTH_TOKEN_<id>`; one account can serve many buckets. It is added to `owner.txt`, must be certified, and sets up the bucket's project, since only a storage location's creator can index into it.",
+            "description": "The Synapse user ID the pipeline logs in as for this bucket, with the personal access token (PAT) in the GitHub secret `SYNAPSE_AUTH_TOKEN_<id>`; one account can serve many buckets. It is added to `owner.txt`, must be certified, and sets up the bucket's project, since only a storage location's creator can index into it.",
             "type": "string",
             "pattern": "^[0-9]+$",
             "examples": [
@@ -232,7 +232,7 @@
           },
           "source_id": {
             "title": "Source",
-            "description": "The source the bucket is registered for. Every sidecar's `sourceId` must equal it, so it must also match the pinned RDDC sidecar schema's `sourceId` pattern (synth checks). It labels every file, and names each batch's report and tasks. A batch's `batchId` is unique within its source.",
+            "description": "The source the bucket is registered for. Every sidecar's `sourceId` must equal it, so it must also match the pinned RDDC sidecar schema's `sourceId` pattern (synth checks it). It labels every file, and names each batch's report and tasks. A batch's `batchId` is unique within its source.",
             "type": "string",
             "pattern": "^[A-Za-z0-9 _.+'()-]{1,256}$",
             "examples": [
@@ -241,7 +241,7 @@
           },
           "contributor_id": {
             "title": "Contributor",
-            "description": "The contributor the bucket is registered for. Every sidecar's `contributorId` must equal it, so it must also match the pinned RDDC sidecar schema's `contributorId` pattern (synth checks). It labels every file.",
+            "description": "The contributor the bucket is registered for. Every sidecar's `contributorId` must equal it, so it must also match the pinned RDDC sidecar schema's `contributorId` pattern (synth checks it). It labels every file.",
             "type": "string",
             "examples": [
               "example-contributor-dev"
@@ -254,7 +254,7 @@
           },
           "s3_user_arns": {
             "title": "S3 users",
-            "description": "IAM principals with read and write access to the bucket's objects. Not needed for Synapse STS uploads.",
+            "description": "IAM principals with read and write access to the bucket's objects. Synapse STS uploads need none.",
             "type": "array",
             "items": {
               "title": "IAM principal ARN",
@@ -290,9 +290,9 @@
           },
           "versioned": {
             "title": "Versioned",
-            "description": "Whether S3 versioning is on for the bucket.",
+            "description": "Whether S3 versioning is on for the bucket, which then keeps every version of every object. Once on, versioning can be suspended but never removed.",
             "type": "boolean",
-            "default": false
+            "default": true
           }
         },
         "required": [
@@ -305,7 +305,7 @@
       },
       "FileAnnotations": {
         "title": "File annotations",
-        "description": "The Synapse annotations the pipeline sets on each file it registers, the same as the file's row's `annotations` in the receipt. Besides these, each field of the file's class in the pinned sidecar schema that holds a string, number, boolean or list of strings is an annotation of the same name, but its file handle's fields, `description` and `subjectIds`. Each `additionalProperty` extension `ext:<namespace>:<key>` is the annotation `ext.<namespace>.<key>`, a list when the file gives it more than once. A key with no value is left out. Only the pipeline's keys are compared and replaced (the run context's `annotationKeys`, the run's own below, and every key that starts with `ext.`): an annotation a curator adds to a file is kept. A file's Synapse file handle also gets `contentType`, the file's `encodingFormat`.",
+        "description": "The Synapse annotations the pipeline sets on each file it registers, the same as the file's row's `annotations` in the receipt. Besides these, each field of the file's class in the pinned sidecar schema that holds a string, number, boolean or list of strings is an annotation of the same name, except `description`, `subjectIds` and the fields the file's Synapse file handle holds (such as `contentSize` and `md5`). Each `additionalProperty` extension `ext:<namespace>:<key>` is the annotation `ext.<namespace>.<key>`, a list when the file gives it more than once. A key with no value is left out. Only the pipeline's keys are compared and replaced (the run context's `annotationKeys`, the run's attribution annotations `sourceId` to `submittedBy` below, and every key that starts with `ext.`): any other annotation on a file, added in Synapse, is kept. A file's Synapse file handle also gets `contentType`, the file's `encodingFormat`.",
         "type": "object",
         "properties": {
           "modality": {
@@ -335,7 +335,7 @@
           },
           "fileSetId": {
             "title": "File set",
-            "description": "The `@id` of each file set whose `hasPart` lists the file (globs do not count); a list when several.",
+            "description": "The `@id` of each file set the file is a member of (its `hasPart` lists the file, or its `includes` globs match the file's `contentUrl` and no `excludes` glob does); a list when several.",
             "type": [
               "string",
               "array"
@@ -348,7 +348,7 @@
           },
           "conformsTo": {
             "title": "Conforms to",
-            "description": "Those file sets' `conformsTo`; a list when several.",
+            "description": "The `conformsTo` of each file set the file is a member of (see `fileSetId`); a list when several.",
             "type": [
               "string",
               "array"
@@ -361,32 +361,32 @@
           },
           "directIdentifiersRemoved": {
             "title": "Direct identifiers removed",
-            "description": "Sensitivity: what the class fixes, else the file's, else the batch's, else the class default, else `false`.",
+            "description": "Sensitivity flag: the value the file's class fixes, else the file's own, else the batch's, else the class's default, else `false`.",
             "type": "boolean"
           },
           "synthetic": {
             "title": "Synthetic",
-            "description": "Sensitivity: what the class fixes, else the file's, else the batch's, else the class default, else `false`.",
+            "description": "Sensitivity flag: the value the file's class fixes, else the file's own, else the batch's, else the class's default, else `false`.",
             "type": "boolean"
           },
           "containsDates": {
             "title": "Contains dates",
-            "description": "Sensitivity: what the class fixes, else the file's, else the batch's, else the class default, else `true`.",
+            "description": "Sensitivity flag: the value the file's class fixes, else the file's own, else the batch's, else the class's default, else `true`.",
             "type": "boolean"
           },
           "containsSubStateGeography": {
             "title": "Contains sub-state geography",
-            "description": "Sensitivity: what the class fixes, else the file's, else the batch's, else the class default, else `true`.",
+            "description": "Sensitivity flag: the value the file's class fixes, else the file's own, else the batch's, else the class's default, else `true`.",
             "type": "boolean"
           },
           "containsFreeText": {
             "title": "Contains free text",
-            "description": "Sensitivity: what the class fixes, else the file's, else the batch's, else the class default, else `true`.",
+            "description": "Sensitivity flag: the value the file's class fixes, else the file's own, else the batch's, else the class's default, else `true`.",
             "type": "boolean"
           },
           "containsBiometricIdentifiers": {
             "title": "Contains biometric identifiers",
-            "description": "Sensitivity: what the class fixes, else the file's, else the batch's, else the class default, else `true`.",
+            "description": "Sensitivity flag: the value the file's class fixes, else the file's own, else the batch's, else the class's default, else `true`.",
             "type": "boolean"
           },
           "sourceId": {
@@ -416,7 +416,7 @@
           },
           "submittedBy": {
             "title": "Submitted by",
-            "description": "The Synapse user who uploaded the sidecar with Synapse STS credentials, from the upload's CloudTrail record (the STS session name), when known.",
+            "description": "The Synapse user who uploaded the sidecar with Synapse STS credentials, from the upload's CloudTrail record (the STS session name), when known. Set once: a file keeps the first one it gets, so whoever sends the same sidecar again does not replace it.",
             "type": "string"
           }
         }
@@ -463,7 +463,7 @@
           {
             "const": "ERROR",
             "title": "Error",
-            "description": "The sidecar's row of a rejected batch, with every issue in `message`, a file not registered because of it, or a file that failed (`indexing failed`) or was not processed (`not processed`)."
+            "description": "The sidecar's row of a rejected batch, with every issue in `message`; a file not registered because its batch was rejected; or a file that failed (`indexing failed`) or got no result because its Map batch, or the whole Map, never ran (`not processed`)."
           },
           {
             "const": "ORPHANED",
@@ -474,7 +474,7 @@
       },
       "Notify": {
         "title": "Run notifications",
-        "description": "Who is messaged after each run (`POST /message`), by outcome: one Synapse message per run, which Synapse delivers by email, with a notice, the report's link and the run ID, never a path or a finding. Each principal gets it once, and each member of a team gets it. A message goes to at most 50 recipients, counted before a team is expanded, so the lists hold at most 50 distinct IDs together. The setup script checks the service account may message each team. No message when the lists are empty.",
+        "description": "Who is messaged after each run (`POST /message`), by outcome: one Synapse message per run, which Synapse delivers by email, with a notice, the report's link and the run ID, never a path or a finding. Each principal gets it once, and each member of a team gets it. A message goes to at most 50 recipients, counted before a team is expanded, so the lists hold at most 50 distinct IDs together. The setup script checks the service account may message each team. No message is sent when the lists are empty.",
         "type": "object",
         "properties": {
           "contributors": {
@@ -485,7 +485,7 @@
           "failure": {
             "$ref": "#/components/schemas/Principals",
             "title": "Failure",
-            "description": "Messaged about a batch with findings, and a failed run (`FAILED`): uploading the same sidecar again once the cause is fixed resumes it."
+            "description": "Messaged about a batch with findings, and a failed run (`FAILED`): uploading the same sidecar again once the cause is fixed starts a run that registers what the failed run did not."
           },
           "success": {
             "$ref": "#/components/schemas/Principals",
@@ -521,7 +521,7 @@
           {
             "const": "SUCCEEDED_WITH_FINDINGS",
             "title": "Succeeded with findings",
-            "description": "The batch was rejected, or a row has another status. The execution succeeds."
+            "description": "The batch was rejected, or a row's status is neither `REGISTERED` nor null (qualified). The execution succeeds."
           },
           {
             "const": "FAILED",
@@ -631,7 +631,7 @@
           },
           "sts_folder": {
             "title": "STS folder",
-            "description": "The empty folder at the project's root with an STS storage location on the whole bucket, from which those that `sts_acl` gives `edit_delete` get read-write STS credentials to upload. Files are indexed at the project root, mirroring S3.",
+            "description": "The name of the empty folder at the project's root with an STS storage location on the whole bucket, from which the principals that `sts_acl` gives `edit_delete` get read-write STS (temporary AWS) credentials to upload. Files are indexed at the project root, mirroring S3.",
             "type": "string",
             "pattern": "^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$",
             "default": "sts"
@@ -639,12 +639,12 @@
           "acl": {
             "$ref": "#/components/schemas/Acl",
             "title": "Project sharing settings",
-            "description": "The project's sharing settings, made to match exactly. `view` shows the files' metadata. None: only the service account has access."
+            "description": "The project's sharing settings, which the setup script makes Synapse match exactly. `view` lets a principal see the files' metadata. None: only the service account has access."
           },
           "sts_acl": {
             "$ref": "#/components/schemas/Acl",
             "title": "STS folder sharing settings",
-            "description": "The sts folder's own sharing settings, not the project's, made to match the same way before its STS location is set. Synapse issues read-write STS credentials only with `edit_delete`, so only those it gives `edit_delete` can upload: list them only once the project's access requirement is set. None: only the service account, so no one can upload."
+            "description": "The sts folder's own sharing settings, not the project's, which the setup script makes Synapse match exactly before it sets the folder's STS location. Only the principals in `sts_acl` get upload (read-write STS) credentials, which Synapse issues only with `edit_delete`. None: only the service account can upload."
           },
           "assignees": {
             "$ref": "#/components/schemas/Assignees",
@@ -653,7 +653,7 @@
           },
           "metadata_schema": {
             "title": "Metadata schema",
-            "description": "A registered Synapse JSON Schema `$id` with its version, `<organization>-<schema>-<x.y.z>`. Before it writes a file, the sync Lambda checks the file's annotations from its sidecar item (FileAnnotations, without the run's own) against it: a file that does not follow it is `METADATA_MISSING` and not registered. It is bound to no entity, so it may reject other properties. The setup script checks it is registered. None: nothing is checked.",
+            "description": "A registered Synapse JSON Schema `$id` with its version, `<organization>-<schema>-<x.y.z>`. Before it writes a file, the sync Lambda checks the file's annotations from its sidecar item (FileAnnotations, without the run's attribution annotations) against the schema: a file that does not follow it is `METADATA_MISSING` and not registered. The schema is bound to no entity, so it may reject properties it does not define. The setup script checks it is registered. None: nothing is checked.",
             "type": "string",
             "pattern": "^[A-Za-z][A-Za-z0-9]*(\\.[A-Za-z][A-Za-z0-9]*)*-[A-Za-z][A-Za-z0-9]*(\\.[A-Za-z][A-Za-z0-9]*)*-[0-9]+\\.[0-9]+\\.[0-9]+$",
             "examples": [
@@ -683,7 +683,7 @@
       },
       "ReportRow": {
         "title": "Report row",
-        "description": "One row of a run's report: in its receipt's `rows`, and as a record of the batch's RecordSet, `intake-report <sourceId> <batchId>` in the project's `intake-reports` folder, keyed by `batchId` and `relativePath`. One per file in the sidecar, in S3 or under the batch's Synapse folder, plus the sidecar's own row when it has an issue or a warning. Its columns are in this order, then one column per annotation key a row has (FileAnnotations), sorted. In the CSV, a list is JSON, a boolean `true` or `false`, and a missing value an empty cell.",
+        "description": "One row of a run's report: in its receipt's `rows`, and as a record of the batch's RecordSet, `intake-report <sourceId> <batchId>` in the project's `intake-reports` folder, keyed by `batchId` and `relativePath`. The report has one row per file in the sidecar, in S3 or under the batch's Synapse folder, plus the sidecar's own row when the batch is rejected or its uploader is unknown. The report's columns are the fields below, in order, then one column per annotation key a row has (FileAnnotations), sorted. In the RecordSet's CSV, a list is JSON, a boolean `true` or `false`, and a missing value an empty cell.",
         "type": "object",
         "properties": {
           "batchId": {
@@ -732,7 +732,7 @@
           },
           "missingMetadata": {
             "title": "Missing metadata",
-            "description": "The metadata keys the file lacks.",
+            "description": "The metadata keys the file lacks, or that fail the project's `metadata_schema`.",
             "type": "array",
             "items": {
               "title": "Key",
@@ -853,12 +853,7 @@
           },
           "batchId": {
             "title": "Batch",
-            "description": "The name of the batch's report and tasks: the sidecar's `batchId` if its `url` is its own folder, else a name made from the folder (`_root` for the bucket's root).",
-            "type": "string"
-          },
-          "folderBatchId": {
-            "title": "Folder batch",
-            "description": "The name made from the batch's folder, which names its report, tasks and message instead of `batchId` when another folder holds that `batchId` (Finalize).",
+            "description": "The name of the batch's report and tasks: the sidecar's `batchId`, or, for a rejected sidecar, a name made from its folder (`_root` for the bucket's root).",
             "type": "string"
           },
           "sidecarId": {
@@ -889,7 +884,7 @@
           },
           "patSecretArn": {
             "title": "PAT secret",
-            "description": "The ARN of the pipeline's secret holding the service account's Synapse PAT.",
+            "description": "The ARN of the pipeline's secret holding the service account's Synapse personal access token (PAT).",
             "type": "string"
           },
           "filesAssigneeId": {
@@ -990,7 +985,6 @@
           "sourceId",
           "contributorId",
           "batchId",
-          "folderBatchId",
           "sidecarId",
           "sidecarVersion",
           "projectName",
@@ -1033,12 +1027,12 @@
           },
           "sidecarKey": {
             "title": "Sidecar key",
-            "description": "The sidecar's S3 key: the row whose `relativePath` is this key in `prefix` is the sidecar's own, not a data file's.",
+            "description": "The sidecar's S3 key: the row whose `relativePath` is this key relative to `prefix` is the sidecar's own row, not a data file's.",
             "type": "string"
           },
           "batchId": {
             "title": "Batch",
-            "description": "The name of the batch's report and tasks: the run context's `batchId`, or its `folderBatchId` when another folder holds that `batchId`.",
+            "description": "The name of the batch's report and tasks: the run context's `batchId`.",
             "type": "string"
           },
           "outcome": {
@@ -1095,7 +1089,7 @@
           },
           "activityId": {
             "title": "Provenance activity",
-            "description": "The run's own provenance activity, which each file the run wrote is linked to (a file left `unchanged` keeps its own); Finalize deletes it when no file is. Null for a rejected batch or a run without storage.",
+            "description": "The run's own provenance activity, which each file the run wrote is linked to (a file left `unchanged` keeps its own); Finalize deletes the activity when no file is linked to it. Null for a rejected batch, or for a run whose ResolveStorage failed.",
             "type": [
               "string",
               "null"
@@ -1205,8 +1199,8 @@
         "type": "object",
         "properties": {
           "files_per_batch": {
-            "title": "Files per sync run",
-            "description": "Files each sync Lambda run indexes, a batch of the Distributed Map; 1: one file per run. Set with `max_concurrency` from a measurement of a large batch.",
+            "title": "Files per Map batch",
+            "description": "Files each sync Lambda invocation indexes, a batch of the Distributed Map; 1: one file per invocation. Tune `files_per_batch` and `max_concurrency` together by measuring a large batch.",
             "type": "integer",
             "minimum": 1,
             "default": 25
@@ -1220,7 +1214,7 @@
           },
           "tolerated_failure_percentage": {
             "title": "Tolerated failure percentage",
-            "description": "The percentage of a folder's files allowed to fail before the execution fails. 0: any failure fails it.",
+            "description": "The percentage of the Map's files whose batches may fail before the Map stops starting the rest: the Distributed Map's `ToleratedFailurePercentage`. Any failed file still makes the run `FAILED`. 0: the first failed batch stops the Map.",
             "type": "number",
             "minimum": 0,
             "maximum": 100,
@@ -1228,7 +1222,7 @@
           },
           "prepare_memory_mb": {
             "title": "Prepare memory",
-            "description": "Memory (MB) of the Prepare Lambda, which parses the whole sidecar: Lambda's range. A batch that outgrows it fails.",
+            "description": "Memory (MB) of the Prepare Lambda, which parses the whole sidecar, within Lambda's range. A run whose sidecar needs more fails.",
             "type": "integer",
             "minimum": 128,
             "maximum": 10240,
@@ -1236,7 +1230,7 @@
           },
           "sync_memory_mb": {
             "title": "Sync memory",
-            "description": "Memory (MB) of the sync Lambda, each run a batch of `files_per_batch` files: Lambda's range.",
+            "description": "Memory (MB) of the sync Lambda, within Lambda's range. Each invocation indexes a batch of `files_per_batch` files.",
             "type": "integer",
             "minimum": 128,
             "maximum": 10240,
@@ -1244,7 +1238,7 @@
           },
           "finalize_memory_mb": {
             "title": "Finalize memory",
-            "description": "Memory (MB) of the Finalize Lambda, which builds the whole report: Lambda's range.",
+            "description": "Memory (MB) of the Finalize Lambda, which builds the whole report, within Lambda's range.",
             "type": "integer",
             "minimum": 128,
             "maximum": 10240,
@@ -1260,14 +1254,14 @@
           },
           "runs_retention_days": {
             "title": "Run files retention",
-            "description": "Days each run's files (`runs/<runId>/`: its receipt, items and Map results) are kept in the results bucket. The run's report, in Synapse, is kept for good.",
+            "description": "Days each run's files (`runs/<runId>/`: its receipt, items, Map results and outcome) are kept in the results bucket. The run's report, in Synapse, is kept for good.",
             "type": "integer",
             "minimum": 1,
             "default": 365
           },
           "submitter_wait_seconds": {
             "title": "Submitter wait",
-            "description": "Seconds a run waits for CloudTrail's record of who uploaded its sidecar (`submittedBy`) before it goes on without it, with a warning. CloudTrail usually delivers within 5 minutes. At most 840: the waiting Lambda's timeout is a minute more, within Lambda's 15 minutes.",
+            "description": "Seconds a run waits for CloudTrail's record of who uploaded its sidecar (`submittedBy`) before it goes on without it, and the sidecar's report row is `METADATA_MISSING`. CloudTrail usually delivers within 5 minutes. At most 840: the waiting Lambda's timeout is a minute more, within Lambda's 15 minutes.",
             "type": "integer",
             "minimum": 0,
             "maximum": 840,
@@ -1275,7 +1269,7 @@
           },
           "trail_retention_days": {
             "title": "Trail retention",
-            "description": "Days the sidecar trail's CloudTrail logs are kept.",
+            "description": "Days the CloudTrail logs of sidecar writes are kept.",
             "type": "integer",
             "minimum": 1,
             "default": 365
@@ -1283,17 +1277,21 @@
         },
         "required": [
           "files_per_batch",
+          "max_concurrency",
+          "tolerated_failure_percentage",
           "prepare_memory_mb",
           "sync_memory_mb",
           "finalize_memory_mb",
           "run_timeout_hours",
-          "submitter_wait_seconds"
+          "runs_retention_days",
+          "submitter_wait_seconds",
+          "trail_retention_days"
         ],
         "additionalProperties": false
       },
       "Telemetry": {
         "title": "Telemetry",
-        "description": "`TELEMETRY`: OpenTelemetry traces of every pipeline Lambda, exported to CloudWatch (README \"Telemetry\"). Enabled, the pipeline stack also turns on X-Ray Transaction Search, a setting of the whole account and Region.",
+        "description": "`TELEMETRY`: OpenTelemetry traces of every pipeline Lambda, exported to CloudWatch (README \"Telemetry\"). Enabled, the pipeline stack also turns on X-Ray Transaction Search, a setting of the whole account and region.",
         "type": "object",
         "properties": {
           "enabled": {
@@ -1304,7 +1302,7 @@
           },
           "redact_attributes": {
             "title": "Redacted attributes",
-            "description": "Span and event attributes whose values are replaced with `[REDACTED]` before export, e.g. the ones that can identify someone: `rapid.file.path`, `rapid.file.name`, `rapid.sidecar.key`, `exception.message`. `span.name` cuts every span name at its first `: `.",
+            "description": "Span and event attributes whose values are replaced with `[REDACTED]` before export, e.g. the ones that can identify someone: `rapid.file.path`, `rapid.file.name`, `rapid.sidecar.key`, `exception.message`. Listing `span.name` cuts every span name at its first `: `.",
             "type": "array",
             "items": {
               "title": "Attribute",

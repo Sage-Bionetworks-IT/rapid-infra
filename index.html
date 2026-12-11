@@ -1,737 +1,2042 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RAPID intake</title>
-<!-- Written by tools/make_schema_docs.py from schema/src/: edit those, then run it. -->
-<style>
-/* Written by tools/copy_synapse_theme.py from synapse-web-monorepo c3fa87e0db40873eb6f5cd7f1fa968164eece30c
-   (Apache-2.0, see NOTICE). Do not edit. */
-:root {
-  --synapse-primary-main: #395979;
-  --synapse-primary-100: #d7dee4;
-  --synapse-primary-200: #b0bdc9;
-  --synapse-primary-300: #889baf;
-  --synapse-primary-400: #617a94;
-  --synapse-primary-500: #395979;
-  --synapse-primary-600: #2e4761;
-  --synapse-primary-700: #223549;
-  --synapse-primary-800: #172430;
-  --synapse-primary-900: #0b1218;
-  --synapse-secondary-main: #469285;
-  --synapse-secondary-100: #dae9e7;
-  --synapse-secondary-200: #b5d3ce;
-  --synapse-secondary-300: #90beb6;
-  --synapse-secondary-400: #6ba89d;
-  --synapse-secondary-500: #469285;
-  --synapse-secondary-600: #38756a;
-  --synapse-secondary-700: #2a6960;
-  --synapse-secondary-800: #1c3a35;
-  --synapse-secondary-900: #0e1d1b;
-  --synapse-tertiary-main: #EDC766;
-  --synapse-tertiary-100: #fbf4e0;
-  --synapse-tertiary-200: #f8e9c2;
-  --synapse-tertiary-300: #f4dda3;
-  --synapse-tertiary-400: #f1d285;
-  --synapse-tertiary-500: #edc766;
-  --synapse-tertiary-600: #be9f52;
-  --synapse-tertiary-700: #8e773d;
-  --synapse-tertiary-800: #5f5029;
-  --synapse-tertiary-900: #2f2814;
-  --synapse-grey-1000: #22252a;
-  --synapse-grey-900: #353a3f;
-  --synapse-grey-800: #4a5056;
-  --synapse-grey-700: #71767F;
-  --synapse-grey-600: #aeb5bc;
-  --synapse-grey-500: #d0d4d9;
-  --synapse-grey-400: #dfe2e6;
-  --synapse-grey-300: #eaecee;
-  --synapse-grey-200: #f1f3f5;
-  --synapse-grey-100: #fbfbfc;
-  --synapse-grey-v2-50: #f9f9fa;
-  --synapse-grey-v2-100: #eceef1;
-  --synapse-grey-v2-200: #dee0e5;
-  --synapse-grey-v2-300: #b7bfc9;
-  --synapse-grey-v2-400: #9eaab7;
-  --synapse-grey-v2-500: #87929e;
-  --synapse-grey-v2-600: #747d88;
-  --synapse-grey-v2-700: #616972;
-  --synapse-grey-v2-800: #4d535a;
-  --synapse-grey-v2-900: #3b4046;
-  --synapse-grey-v2-950: #33373d;
-  --synapse-neutral-main: #71767F;
-  --synapse-dark-primary-main: #164B6E;
-  --synapse-light-primary-main: #f8f9fa;
-  --synapse-light-primary-contrast-text: #164B6E;
-  --synapse-light-main: #f8f9fa;
-  --synapse-light-contrast-text: #22252a;
-  --synapse-success-main: #32a330;
-  --synapse-success-contrast-text: #ffffff;
-  --synapse-info-main: #017fa5;
-  --synapse-warning-main: #cc9f00;
-  --synapse-error-main: #c13415;
-  --synapse-text-primary: #353a3f;
-  --synapse-text-secondary: #4a5056;
-  --synapse-font-family: 'DM Sans', sans-serif;
-  --synapse-font-monospace: Menlo, 'Courier New', Courier, monospace;
-  --synapse-headline1-font-size: 24px;
-  --synapse-headline1-font-weight: 700;
-  --synapse-headline1-line-height: 28px;
-  --synapse-headline2-font-size: 20px;
-  --synapse-headline2-font-weight: 400;
-  --synapse-headline2-line-height: 24px;
-  --synapse-headline3-font-size: 18px;
-  --synapse-headline3-font-weight: 700;
-  --synapse-headline3-line-height: 20px;
-  --synapse-body1-font-size: 16px;
-  --synapse-body1-font-weight: 400;
-  --synapse-body1-line-height: 24px;
-  --synapse-body1Italic-font-size: 16px;
-  --synapse-body1Italic-font-weight: 400;
-  --synapse-body1Italic-line-height: 24px;
-  --synapse-body2-font-size: 12px;
-  --synapse-body2-font-weight: 400;
-  --synapse-body2-line-height: 24px;
-  --synapse-breadcrumb1-font-size: 14px;
-  --synapse-breadcrumb1-font-weight: 400;
-  --synapse-breadcrumb1-line-height: 16px;
-  --synapse-breadcrumb2-font-size: 14px;
-  --synapse-breadcrumb2-font-weight: 700;
-  --synapse-breadcrumb2-line-height: 16px;
-  --synapse-small-text1-font-size: 14px;
-  --synapse-small-text1-font-weight: 400;
-  --synapse-small-text1-line-height: 16px;
-  --synapse-small-text2-font-size: 14px;
-  --synapse-small-text2-font-weight: 700;
-  --synapse-small-text2-line-height: 16px;
-  --synapse-small-link-font-size: 14px;
-  --synapse-small-link-font-weight: 900;
-  --synapse-small-link-line-height: 16px;
-  --synapse-label-font-size: 14px;
-  --synapse-label-font-weight: 700;
-  --synapse-label-line-height: 16px;
-  --synapse-button-link-font-size: 16px;
-  --synapse-button-link-font-weight: 900;
-  --synapse-button-link-line-height: 20px;
-  --synapse-hint-text-font-size: 16px;
-  --synapse-hint-text-font-weight: 400;
-  --synapse-hint-text-line-height: 24px;
-  --synapse-section-title-font-size: 21px;
-  --synapse-section-title-font-weight: 700;
-  --synapse-section-title-line-height: 25px;
-  --synapse-subsection-header-font-size: 18px;
-  --synapse-subsection-header-font-weight: 700;
-  --synapse-subsection-header-line-height: 21px;
-  --synapse-data-field-key-font-size: 14px;
-  --synapse-data-field-key-font-weight: 400;
-  --synapse-data-field-key-line-height: 16px;
-  --synapse-spacing: 8px;
-  --synapse-border-radius: 3px;
-  --synapse-primary-action-color: var(--synapse-primary-main);
-}
 
-body {
-  margin: 0;
-  font-family: var(--synapse-font-family);
-  font-size: var(--synapse-body1-font-size);
-  line-height: var(--synapse-body1-line-height);
-  color: var(--synapse-text-primary);
-  background: var(--synapse-grey-100);
-}
-header {
-  display: flex;
-  align-items: center;
-  gap: calc(2 * var(--synapse-spacing));
-  padding: calc(2 * var(--synapse-spacing)) calc(4 * var(--synapse-spacing));
-  background: #fff;
-  border-bottom: 1px solid var(--synapse-grey-400);
-}
-header svg {
-  height: calc(4 * var(--synapse-spacing));
-  width: auto;
-}
-main {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: calc(3 * var(--synapse-spacing)) calc(4 * var(--synapse-spacing));
-}
-h1 {
-  font-size: var(--synapse-headline1-font-size);
-  line-height: var(--synapse-headline1-line-height);
-  font-weight: var(--synapse-headline1-font-weight);
-  margin: 0;
-}
-h2 {
-  font-size: var(--synapse-headline2-font-size);
-  line-height: var(--synapse-headline2-line-height);
-  font-weight: 700;
-  color: var(--synapse-primary-action-color);
-  margin: 0;
-}
-section {
-  margin: calc(3 * var(--synapse-spacing)) 0;
-  padding: calc(3 * var(--synapse-spacing));
-  background: #fff;
-  border: 1px solid var(--synapse-grey-400);
-  border-radius: var(--synapse-border-radius);
-}
-section > div {
-  display: flex;
-  align-items: center;
-  gap: var(--synapse-spacing);
-}
-section > div svg {
-  height: calc(5 * var(--synapse-spacing));
-  width: auto;
-  background: var(--synapse-primary-main);
-  border-radius: 50%;
-}
-pre {
-  background: var(--synapse-grey-200);
-  padding: var(--synapse-spacing);
-  border-radius: var(--synapse-border-radius);
-  overflow-x: auto;
-}
-pre code {
-  background: none;
-  padding: 0;
-}
-.title {
-  color: var(--synapse-text-secondary);
-  font-size: var(--synapse-small-text1-font-size);
-}
-nav ul {
-  columns: 3;
-  padding-left: calc(2 * var(--synapse-spacing));
-}
-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--synapse-small-text1-font-size);
-  line-height: 20px;
-}
-th {
-  text-align: left;
-  background: var(--synapse-grey-200);
-  color: var(--synapse-text-secondary);
-}
-th, td {
-  padding: var(--synapse-spacing);
-  border-bottom: 1px solid var(--synapse-grey-400);
-  vertical-align: top;
-}
-tr:target {
-  background: var(--synapse-tertiary-100);
-}
-code {
-  font-family: var(--synapse-font-monospace);
-  font-size: 13px;
-  background: var(--synapse-grey-200);
-  padding: 0 4px;
-  border-radius: var(--synapse-border-radius);
-  overflow-wrap: anywhere;
-}
-a {
-  font-weight: 700;
-  color: var(--synapse-primary-action-color);
-  text-decoration: underline;
-  text-underline-offset: 4px;
-  text-decoration-thickness: 1px;
-  text-decoration-color: var(--synapse-grey-600);
-}
-a:hover {
-  text-decoration-color: var(--synapse-primary-action-color);
-  text-decoration-thickness: 2px;
-}
-header nav {
-  display: flex;
-  align-self: stretch;
-  gap: calc(3 * var(--synapse-spacing));
-  margin: calc(-2 * var(--synapse-spacing)) 0 calc(-2 * var(--synapse-spacing))
-    calc(2 * var(--synapse-spacing));
-}
-header nav a {
-  display: flex;
-  align-items: center;
-  color: var(--synapse-text-secondary);
-  text-decoration: none;
-  border-bottom: 3px solid transparent;
-}
-header nav a:hover, header nav a[aria-current] {
-  color: var(--synapse-primary-action-color);
-}
-header nav a[aria-current] {
-  border-bottom-color: var(--synapse-primary-action-color);
-}
-</style>
-</head>
-<body>
-<header><svg
-    width="209"
-    height="47"
-    viewBox="0 0 209 47"
-    fill="none"
-    xmlns="http://www.w3.org/2000/svg"
-  >
-    <path
-      d="M67.2719 16.9475C67.1879 17.0873 67.0946 17.1945 66.9919 17.2691C66.8986 17.3343 66.7819 17.367 66.6419 17.367C66.4833 17.367 66.2966 17.2877 66.082 17.1293C65.8673 16.9708 65.5967 16.7984 65.27 16.6119C64.9527 16.4162 64.5653 16.2391 64.108 16.0806C63.66 15.9221 63.114 15.8429 62.47 15.8429C61.8633 15.8429 61.3267 15.9268 60.86 16.0946C60.4027 16.2531 60.0154 16.4721 59.698 16.7518C59.39 17.0314 59.1567 17.3623 58.998 17.7445C58.8394 18.1173 58.76 18.5228 58.76 18.9609C58.76 19.5202 58.8954 19.9863 59.166 20.3591C59.446 20.7227 59.81 21.035 60.258 21.2959C60.7153 21.5569 61.2287 21.7853 61.798 21.9811C62.3767 22.1675 62.9647 22.3633 63.562 22.5683C64.1687 22.7734 64.7567 23.0064 65.326 23.2674C65.9046 23.5191 66.418 23.8407 66.866 24.2322C67.3233 24.6237 67.6873 25.1038 67.9579 25.6723C68.2379 26.2409 68.3779 26.94 68.3779 27.7697C68.3779 28.6458 68.2286 29.4708 67.9299 30.2445C67.6313 31.0088 67.1926 31.6754 66.614 32.2439C66.0447 32.8125 65.34 33.2599 64.5 33.5862C63.6693 33.9125 62.722 34.0756 61.658 34.0756C60.3514 34.0756 59.166 33.8426 58.102 33.3765C57.0381 32.9011 56.1281 32.2626 55.3721 31.4609L56.1561 30.1746C56.2307 30.072 56.3194 29.9881 56.4221 29.9229C56.5341 29.8483 56.6554 29.811 56.7861 29.811C56.9074 29.811 57.0427 29.8623 57.192 29.9649C57.3507 30.058 57.528 30.1793 57.724 30.3284C57.92 30.4775 58.144 30.6407 58.396 30.8178C58.648 30.9948 58.9327 31.158 59.25 31.3071C59.5767 31.4563 59.9454 31.5821 60.356 31.6847C60.7667 31.7778 61.2287 31.8245 61.742 31.8245C62.386 31.8245 62.96 31.7359 63.464 31.5588C63.968 31.3817 64.3927 31.1347 64.738 30.8178C65.0927 30.4915 65.3633 30.1047 65.55 29.6572C65.7367 29.2098 65.83 28.7111 65.83 28.1612C65.83 27.5552 65.69 27.0613 65.41 26.6791C65.1393 26.2876 64.78 25.9613 64.332 25.7003C63.884 25.4393 63.3707 25.2202 62.792 25.0431C62.2133 24.8567 61.6253 24.6703 61.028 24.4839C60.4307 24.2881 59.8427 24.0644 59.264 23.8127C58.6854 23.561 58.172 23.2348 57.724 22.834C57.2761 22.4332 56.9121 21.9344 56.6321 21.3379C56.3614 20.732 56.2261 19.9863 56.2261 19.1007C56.2261 18.3923 56.3614 17.7072 56.6321 17.0454C56.9121 16.3836 57.3134 15.7963 57.836 15.2836C58.368 14.771 59.0167 14.3608 59.782 14.0532C60.5567 13.7456 61.4433 13.5918 62.442 13.5918C63.562 13.5918 64.5793 13.7689 65.494 14.1231C66.418 14.4773 67.2299 14.99 67.9299 15.6611L67.2719 16.9475Z"
-      fill="currentColor"
-    />
-    <path
-      d="M85.2842 25.8695V33.8533H82.5682V25.8695L75.2183 13.8169H77.5982C77.8409 13.8169 78.0322 13.8775 78.1722 13.9987C78.3122 14.1105 78.4335 14.2597 78.5362 14.4461L83.1282 22.2341C83.2962 22.5604 83.4502 22.868 83.5902 23.1569C83.7302 23.4366 83.8515 23.7209 83.9542 24.0099C84.0569 23.7209 84.1735 23.4366 84.3042 23.1569C84.4349 22.868 84.5795 22.5604 84.7382 22.2341L89.3161 14.4461C89.4001 14.2876 89.5168 14.1431 89.6661 14.0126C89.8154 13.8821 90.0068 13.8169 90.2401 13.8169H92.6341L85.2842 25.8695Z"
-      fill="currentColor"
-    />
-    <path
-      d="M116.029 13.8169V33.8533H114.671C114.456 33.8533 114.274 33.816 114.125 33.7414C113.985 33.6668 113.845 33.541 113.705 33.3639L102.099 18.2632C102.118 18.4962 102.132 18.7246 102.141 18.9483C102.15 19.172 102.155 19.3818 102.155 19.5775V33.8533H99.7749V13.8169H101.175C101.296 13.8169 101.399 13.8262 101.483 13.8449C101.567 13.8542 101.642 13.8775 101.707 13.9148C101.772 13.9427 101.838 13.9893 101.903 14.0546C101.968 14.1105 102.038 14.1851 102.113 14.2783L113.719 29.365C113.7 29.1226 113.681 28.8896 113.663 28.6659C113.653 28.4329 113.649 28.2138 113.649 28.0087V13.8169H116.029Z"
-      fill="currentColor"
-    />
-    <path
-      d="M137.064 26.4148L133.914 18.2632C133.82 18.0208 133.722 17.7412 133.62 17.4243C133.517 17.098 133.419 16.7531 133.326 16.3896C133.13 17.1446 132.929 17.7738 132.724 18.2772L129.574 26.4148H137.064ZM142.72 33.8533H140.62C140.377 33.8533 140.181 33.7927 140.032 33.6715C139.882 33.5503 139.77 33.3965 139.696 33.2101L137.82 28.3723H128.818L126.942 33.2101C126.886 33.3779 126.778 33.527 126.62 33.6575C126.461 33.788 126.265 33.8533 126.032 33.8533H123.932L131.954 13.8169H134.698L142.72 33.8533Z"
-      fill="currentColor"
-    />
-    <path
-      d="M157.232 24.2056C158.007 24.2056 158.688 24.103 159.276 23.898C159.873 23.693 160.373 23.4086 160.774 23.0451C161.185 22.6723 161.493 22.2294 161.698 21.7168C161.903 21.2041 162.006 20.6402 162.006 20.025C162.006 18.7479 161.609 17.7505 160.816 17.0328C160.032 16.315 158.837 15.9562 157.232 15.9562H154.012V24.2056H157.232ZM157.232 13.8169C158.501 13.8169 159.603 13.966 160.536 14.2643C161.479 14.5533 162.258 14.9681 162.874 15.5087C163.49 16.0494 163.947 16.7019 164.246 17.4662C164.554 18.2306 164.708 19.0835 164.708 20.025C164.708 20.9571 164.545 21.81 164.218 22.5837C163.891 23.3574 163.411 24.0238 162.776 24.5831C162.151 25.1424 161.371 25.5805 160.438 25.8974C159.514 26.205 158.445 26.3588 157.232 26.3588H154.012V33.8533H151.31V13.8169H157.232Z"
-      fill="currentColor"
-    />
-    <path
-      d="M185.036 16.947C184.952 17.0868 184.859 17.194 184.756 17.2686C184.663 17.3339 184.546 17.3665 184.406 17.3665C184.248 17.3665 184.061 17.2872 183.846 17.1288C183.632 16.9703 183.361 16.7979 183.034 16.6114C182.717 16.4157 182.33 16.2386 181.872 16.0801C181.424 15.9217 180.878 15.8424 180.234 15.8424C179.628 15.8424 179.091 15.9263 178.624 16.0941C178.167 16.2526 177.78 16.4716 177.462 16.7513C177.154 17.0309 176.921 17.3618 176.762 17.744C176.604 18.1168 176.524 18.5223 176.524 18.9604C176.524 19.5197 176.66 19.9858 176.93 20.3587C177.21 20.7222 177.574 21.0345 178.022 21.2955C178.48 21.5564 178.993 21.7848 179.562 21.9806C180.141 22.167 180.729 22.3628 181.326 22.5678C181.933 22.7729 182.521 23.006 183.09 23.2669C183.669 23.5186 184.182 23.8402 184.63 24.2317C185.088 24.6232 185.452 25.1033 185.722 25.6719C186.002 26.2404 186.142 26.9395 186.142 27.7692C186.142 28.6454 185.993 29.4703 185.694 30.244C185.396 31.0083 184.957 31.6749 184.378 32.2434C183.809 32.812 183.104 33.2595 182.264 33.5857C181.434 33.912 180.486 34.0751 179.422 34.0751C178.116 34.0751 176.93 33.8421 175.866 33.376C174.802 32.9006 173.892 32.2621 173.136 31.4605L173.92 30.1741C173.995 30.0715 174.084 29.9876 174.186 29.9224C174.298 29.8478 174.42 29.8106 174.55 29.8106C174.672 29.8106 174.807 29.8618 174.956 29.9644C175.115 30.0576 175.292 30.1788 175.488 30.3279C175.684 30.477 175.908 30.6402 176.16 30.8173C176.412 30.9944 176.697 31.1575 177.014 31.3066C177.341 31.4558 177.71 31.5816 178.12 31.6842C178.531 31.7774 178.993 31.824 179.506 31.824C180.15 31.824 180.724 31.7354 181.228 31.5583C181.732 31.3812 182.157 31.1342 182.502 30.8173C182.857 30.491 183.128 30.1042 183.314 29.6568C183.501 29.2093 183.594 28.7107 183.594 28.1607C183.594 27.5548 183.454 27.0608 183.174 26.6786C182.904 26.2871 182.544 25.9608 182.096 25.6998C181.648 25.4388 181.135 25.2197 180.556 25.0427C179.978 24.8562 179.39 24.6698 178.792 24.4834C178.195 24.2876 177.607 24.0639 177.028 23.8122C176.45 23.5606 175.936 23.2343 175.488 22.8335C175.04 22.4327 174.676 21.9339 174.396 21.3374C174.126 20.7315 173.99 19.9858 173.99 19.1003C173.99 18.3918 174.126 17.7067 174.396 17.0449C174.676 16.3831 175.078 15.7958 175.6 15.2831C176.132 14.7705 176.781 14.3603 177.546 14.0527C178.321 13.7451 179.208 13.5913 180.206 13.5913C181.326 13.5913 182.344 13.7684 183.258 14.1226C184.182 14.4768 184.994 14.9895 185.694 15.6607L185.036 16.947Z"
-      fill="currentColor"
-    />
-    <path
-      d="M209.001 31.6441L208.987 33.8533H196.625V13.8169H208.987V16.0261H199.341V22.6816H207.153V24.8068H199.341V31.6441H209.001Z"
-      fill="currentColor"
-    />
-    <path
-      d="M11.0961 19.9908L29.6957 9.44297"
-      stroke="#5C94B9"
-      stroke-width="1.25"
-    />
-    <path
-      d="M35.8813 12.5177L35.8813 34.0034"
-      stroke="#E8762B"
-      stroke-width="1.25"
-    />
-    <path
-      d="M10.8477 27.5366L29.2055 38.3845"
-      stroke="#62AC62"
-      stroke-width="1.25"
-    />
-    <circle
-      cx="35.0481"
-      cy="6.67559"
-      r="6.05059"
-      stroke="#5C94B9"
-      stroke-width="1.25"
-    />
-    <circle
-      cx="35.0481"
-      cy="40.054"
-      r="6.05059"
-      stroke="#E8762B"
-      stroke-width="1.25"
-    />
-    <circle
-      cx="6.67559"
-      cy="23.3646"
-      r="6.05059"
-      stroke="#62AC62"
-      stroke-width="1.25"
-    />
-  </svg><h1>RAPID intake</h1><nav><a href="index.html" aria-current="page">Reference</a><a href="using.html">Using intake</a></nav></header>
-<main>
-<p>The config files of rapid-infra (AwsConfig, SynapseTemplate) and the objects its pipeline writes. Each object is in definitions, by name.</p>
-<p>The same, as one draft-07 document: <a href="rapid-config.schema.json">rapid-config.schema.json</a>; as OpenAPI 3.1 components: <a href="openapi.json">openapi.json</a>.</p>
-<nav>
-<h2>Configuration</h2><ul>
-<li><a href="#AwsConfig">AwsConfig</a> AWS config</li>
-<li><a href="#Sync">Sync</a> Sync</li>
-<li><a href="#Telemetry">Telemetry</a> Telemetry</li>
-<li><a href="#Bucket">Bucket</a> Bucket</li>
-<li><a href="#Principals">Principals</a> Principals</li>
-<li><a href="#SynapseTemplate">SynapseTemplate</a> Synapse template</li>
-<li><a href="#Project">Project</a> Project</li>
-<li><a href="#Acl">Acl</a> Sharing settings</li>
-<li><a href="#Assignees">Assignees</a> Curation task assignees</li>
-<li><a href="#Notify">Notify</a> Run notifications</li>
-</ul>
-<h2>Pipeline objects</h2><ul>
-<li><a href="#FileAnnotations">FileAnnotations</a> File annotations</li>
-<li><a href="#FileStatus">FileStatus</a> File status</li>
-<li><a href="#Outcome">Outcome</a> Outcome</li>
-<li><a href="#OutcomeRow">OutcomeRow</a> Outcome row</li>
-<li><a href="#ReportRow">ReportRow</a> Report row</li>
-<li><a href="#RunContext">RunContext</a> Run context</li>
-<li><a href="#RunOutcome">RunOutcome</a> Run outcome</li>
-</ul>
+
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+      
+      
+        <link rel="canonical" href="https://sage-bionetworks-it.github.io/rapid-infra/index.html">
+      
+      
+      
+      
+      
+        <link rel="next" href="./using.html">
+      
+      
+        
+      
+      
+      <link rel="icon" href="./assets/images/favicon.png">
+      <meta name="generator" content="zensical-0.1.6">
+    
+    
+      
+        <title>Reference - RAPID intake</title>
+      
+    
+    
+      
+        
+      
+      <link rel="stylesheet" href="./assets/stylesheets/modern/main.66234c7e.min.css">
+      
+        
+          
+        
+        <link rel="stylesheet" href="./assets/stylesheets/modern/palette.b60ce83d.min.css">
+      
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter:300,300i,400,400i,500,500i,700,700i%7CJetBrains+Mono:400,400i,700,700i&amp;display=fallback">
+        <style>:root{--md-text-font:"Inter";--md-code-font:"JetBrains Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="./stylesheets/synapse.css">
+    
+    <script>__md_scope=new URL(".",location),__md_scope.pathname.endsWith("/")||(__md_scope=new URL(__md_scope.pathname+"/",location)),__md_hash=e=>[...e].reduce((e,t)=>(e<<5)-e+t.charCodeAt(0),0),__md_get=(e,t=localStorage,_=__md_scope)=>JSON.parse(t.getItem(_.pathname+"."+e)),__md_set=(e,t,_=localStorage,a=__md_scope)=>{try{_.setItem(a.pathname+"."+e,JSON.stringify(t))}catch(e){}},document.documentElement.setAttribute("data-platform",navigator.platform)</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer" aria-hidden="true"></label>
+    <div data-md-component="skip">
+      <a href="#__skip" class="md-skip">
+        Skip to content
+      </a>
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="index.html" title="RAPID intake" class="md-header__button md-logo" aria-label="RAPID intake" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-book-open" viewBox="0 0 24 24"><path d="M12 5v16M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-menu" viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16"/></svg>
+      <span class="md-visually-hidden">Navigation</span>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            RAPID intake
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Reference
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="None" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-hidden="true"  type="radio" name="__palette" id="__palette_0">
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>
+          <span class="md-visually-hidden">Search</span>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog" aria-label="Search">
+  <button type="button" class="md-search__button">
+    Search
+  </button>
+</div>
+      
+    
+    <div class="md-header__source">
+      
+        <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+      
+    </div>
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+    
+  
+  
+    <li class="md-tabs__item md-tabs__item--active">
+      <a href="index.html" class="md-tabs__link">
+        
+  
+  Reference
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="./using.html" class="md-tabs__link">
+        
+  
+  Using intake
+
+      </a>
+    </li>
+  
+
+      
+    </ul>
+  </div>
 </nav>
-<section id="adding-a-provider">
-<h2>Adding a provider</h2>
-<p>A provider takes one entry in each config file, added in one pull request into the environment's branch (<code>dev</code> or <code>prod</code>), which deploys it. Each comment says what its key does; the AwsConfig and SynapseTemplate tables below describe every key.</p>
-<pre><code># config/aws/dev.yaml
-BUCKETS:
-  - bucket_name: rapid-dev-provider-example  # globally unique; also the stack name suffix
-    service_account_id: &quot;3631461&quot;    # the Synapse user the pipeline runs as for this bucket
-    source_id: example-source-dev    # a sidecar&#x27;s sourceId must equal it
-    contributor_id: example-contributor-dev  # and its contributorId this
-    synapse_owners:                  # owner.txt; the service account is always added
-      team_ids: [3627882]
-    s3_user_arns: []                 # optional: IAM principals with read/write (not needed with STS)
-    s3_admin_arns: []
-    deny_delete_arns: []
-    versioned: false                 # optional, default false</code></pre>
-<pre><code># config/synapse/dev.yaml
-projects:
-  - name: RAPID dev provider example # Synapse project names are global
-    bucket: $ref.BucketName.rapid-dev-provider-example  # the BucketName output of its stack
-    sts_folder: sts                  # optional: the STS shim folder&#x27;s name in the project
-    acl:                             # optional: the project&#x27;s sharing settings, exactly
-      view:                          # view, download, edit, edit_delete or admin
-        team_ids: [3629180]          # Synapse team IDs
-        user_ids: [7000001]          # Synapse user IDs
-    sts_acl:                         # optional: the sts folder&#x27;s, exactly: who can upload
-      edit_delete:                   # (none: only the service account)
-        team_ids: [3629180]
-    assignees:                       # optional: one team or user each
-      upload:                        # assigned the project&#x27;s upload task
-        team_ids: [3629181]
-      files:                         # assigned each batch&#x27;s files task
-        team_ids: [3629182]
-    metadata_schema: org.example-intake.files-0.1.0  # optional: a Synapse JSON Schema $id
-                                     # each file&#x27;s annotations follow
-    report_schema: org.example-intake.report-0.1.0   # optional: one each report row follows
-    notify:                          # optional: messaged after each run, at most 50
-      contributors:                  # distinct IDs in all
-        user_ids: [7000001]
-      failure:
-        team_ids: [3412395]
-      success:
-        user_ids: [3412396]</code></pre>
-</section>
-<section id="AwsConfig">
-<div><svg width="72" height="72" viewBox="0 0 72 72" fill="none" xmlns="http://www.w3.org/2000/svg">
-<circle cx="36" cy="36" r="36" fill="black" fill-opacity="0.08"/>
-<path fill-rule="evenodd" clip-rule="evenodd" d="M46.7025 49.2131C46.7025 51.3625 48.445 53.105 50.5944 53.105C52.7439 53.105 54.4863 51.3625 54.4863 49.2131C54.4863 47.1453 52.8738 45.4542 50.8377 45.3287V39.2401C50.8377 37.628 49.5308 36.3212 47.9188 36.3212H36.2439V26.8272C38.2801 26.7016 39.8926 25.0105 39.8926 22.9428C39.8926 20.7934 38.1501 19.0509 36.0007 19.0509C33.8513 19.0509 32.1088 20.7934 32.1088 22.9428C32.1088 24.8428 33.4703 26.4248 35.271 26.7664V36.3212H23.5944C21.9824 36.3212 20.6755 37.628 20.6755 39.2401V45.3894C18.8748 45.7309 17.5131 47.313 17.5131 49.2131C17.5131 51.3625 19.2556 53.1049 21.405 53.1049C23.5544 53.1049 25.2969 51.3625 25.2969 49.2131C25.2969 47.1454 23.6845 45.4544 21.6485 45.3287V39.2401C21.6485 38.1654 22.5197 37.2942 23.5944 37.2942H35.271V45.3895C33.4703 45.731 32.1088 47.313 32.1088 49.2131C32.1088 51.3625 33.8513 53.1049 36.0007 53.1049C38.1501 53.1049 39.8926 51.3625 39.8926 49.2131C39.8926 47.1453 38.2801 45.4542 36.2439 45.3286V37.2942H47.9188C48.9935 37.2942 49.8647 38.1654 49.8647 39.2401V45.3895C48.0641 45.731 46.7025 47.3131 46.7025 49.2131Z" fill="white"/>
-</svg><h2>AwsConfig</h2><span class="title">AWS config</span></div>
-<p>The CDK app's config: <code>config/aws/base.yaml</code> deep-merged with <code>config/aws/{env}.yaml</code>. The env file wins, nested mappings merge key by key, and lists are replaced. Synth validates the merged config. Each default is the value in <code>base.yaml</code>.</p>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="index.html" title="RAPID intake" class="md-nav__button md-logo" aria-label="RAPID intake" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-book-open" viewBox="0 0 24 24"><path d="M12 5v16M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z"/></svg>
+
+    </a>
+    RAPID intake
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Reference
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="index.html" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Reference
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#adding-a-provider" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Adding a provider
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#awsconfig" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        AwsConfig
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#sync" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Sync
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#telemetry" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Telemetry
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#bucket" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Bucket
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#principals" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Principals
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#synapsetemplate" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        SynapseTemplate
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#project" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Project
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#acl" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Acl
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#assignees" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Assignees
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#notify" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Notify
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#fileannotations" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        FileAnnotations
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#filestatus" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        FileStatus
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#outcome" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Outcome
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#outcomerow" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        OutcomeRow
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#reportrow" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        ReportRow
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#runcontext" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        RunContext
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#runoutcome" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        RunOutcome
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./using.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Using intake
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  
+                    
+                    
+                    
+                      
+                    
+                    
+                      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+                      <div class="md-sidebar-button__wrapper">
+                        <label class="md-sidebar-button" for="__toc"></label>
+                      </div>
+                    
+                  
+                  <div class="md-sidebar__inner">
+                    
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#adding-a-provider" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Adding a provider
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#awsconfig" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        AwsConfig
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#sync" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Sync
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#telemetry" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Telemetry
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#bucket" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Bucket
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#principals" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Principals
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#synapsetemplate" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        SynapseTemplate
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#project" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Project
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#acl" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Acl
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#assignees" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Assignees
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#notify" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Notify
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#fileannotations" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        FileAnnotations
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#filestatus" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        FileStatus
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#outcome" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Outcome
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#outcomerow" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        OutcomeRow
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#reportrow" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        ReportRow
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#runcontext" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        RunContext
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#runoutcome" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        RunOutcome
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                <a id="__skip" tabindex="-1"></a>
+                
+                  
+
+  
+  
+
+
+<h1 id="rapid-intake">RAPID intake<a class="headerlink" href="#rapid-intake" title="Permanent link">&para;</a></h1>
+<!-- Written by tools/make_schema_docs.py from schema/src/: edit the files there, then run it. -->
+
+<p>The config files of rapid-infra (AwsConfig, SynapseTemplate) and the objects its pipeline writes. Each object is in definitions, by name.</p>
+<p>Every schema, as one draft-07 document: <a href="rapid-config.schema.json">rapid-config.schema.json</a>; as OpenAPI 3.1 components: <a href="openapi.json">openapi.json</a>. How intake is used, step by step: <a href="using.html">using.md</a>.</p>
+<ul>
+<li>Configuration: <a href="#awsconfig">AwsConfig</a>, <a href="#sync">Sync</a>, <a href="#telemetry">Telemetry</a>, <a href="#bucket">Bucket</a>, <a href="#principals">Principals</a>, <a href="#synapsetemplate">SynapseTemplate</a>, <a href="#project">Project</a>, <a href="#acl">Acl</a>, <a href="#assignees">Assignees</a>, <a href="#notify">Notify</a></li>
+<li>Pipeline objects: <a href="#fileannotations">FileAnnotations</a>, <a href="#filestatus">FileStatus</a>, <a href="#outcome">Outcome</a>, <a href="#outcomerow">OutcomeRow</a>, <a href="#reportrow">ReportRow</a>, <a href="#runcontext">RunContext</a>, <a href="#runoutcome">RunOutcome</a></li>
+</ul>
+<h2 id="adding-a-provider">Adding a provider<a class="headerlink" href="#adding-a-provider" title="Permanent link">&para;</a></h2>
+<p>A provider needs one entry in each config file, added in one pull request into the environment's branch (<code>dev</code> or <code>prod</code>); merging the pull request deploys the provider. Each comment says what its key does; the AwsConfig and SynapseTemplate tables below describe every key.</p>
+<div class="highlight"><pre><span></span><code><span class="c1"># config/aws/dev.yaml</span>
+<span class="nt">BUCKETS</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">bucket_name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">rapid-dev-provider-example</span><span class="w">  </span><span class="c1"># the S3 bucket's name, globally unique; it also ends the stack's name</span>
+<span class="w">    </span><span class="nt">service_account_id</span><span class="p">:</span><span class="w"> </span><span class="s">"3631461"</span><span class="w">    </span><span class="c1"># the Synapse user the pipeline runs as for this bucket</span>
+<span class="w">    </span><span class="nt">source_id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">example-source-dev</span><span class="w">    </span><span class="c1"># a sidecar's sourceId must equal it</span>
+<span class="w">    </span><span class="nt">contributor_id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">example-contributor-dev</span><span class="w">  </span><span class="c1"># a sidecar's contributorId must equal it</span>
+<span class="w">    </span><span class="nt">synapse_owners</span><span class="p">:</span><span class="w">                  </span><span class="c1"># the principals in owner.txt, plus the service account</span>
+<span class="w">      </span><span class="nt">team_ids</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">3627882</span><span class="p p-Indicator">]</span><span class="w">            </span><span class="c1"># Synapse team IDs</span>
+<span class="w">    </span><span class="nt">s3_user_arns</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[]</span><span class="w">                 </span><span class="c1"># optional: IAM principals with read/write (not needed with STS)</span>
+<span class="w">    </span><span class="nt">s3_admin_arns</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[]</span><span class="w">                </span><span class="c1"># optional: IAM principals with full access to the bucket</span>
+<span class="w">    </span><span class="nt">deny_delete_arns</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[]</span><span class="w">             </span><span class="c1"># optional: IAM principals denied s3:*Delete* on objects</span>
+<span class="w">    </span><span class="nt">versioned</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span><span class="w">                  </span><span class="c1"># optional: whether S3 versioning is on; default true</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="c1"># config/synapse/dev.yaml</span>
+<span class="nt">projects</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">RAPID dev provider example</span><span class="w"> </span><span class="c1"># the Synapse project's name, unique across Synapse</span>
+<span class="w">    </span><span class="nt">bucket</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">$ref.BucketName.rapid-dev-provider-example</span><span class="w">  </span><span class="c1"># the BucketName output of the bucket's stack</span>
+<span class="w">    </span><span class="nt">sts_folder</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">sts</span><span class="w">                  </span><span class="c1"># optional: the name of the folder that issues upload credentials</span>
+<span class="w">    </span><span class="nt">acl</span><span class="p">:</span><span class="w">                             </span><span class="c1"># optional: the project's exact sharing settings</span>
+<span class="w">      </span><span class="nt">view</span><span class="p">:</span><span class="w">                          </span><span class="c1"># a permission level: view, download, edit, edit_delete or admin</span>
+<span class="w">        </span><span class="nt">team_ids</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">3629180</span><span class="p p-Indicator">]</span><span class="w">          </span><span class="c1"># Synapse team IDs</span>
+<span class="w">        </span><span class="nt">user_ids</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">7000001</span><span class="p p-Indicator">]</span><span class="w">          </span><span class="c1"># Synapse user IDs</span>
+<span class="w">    </span><span class="nt">sts_acl</span><span class="p">:</span><span class="w">                         </span><span class="c1"># optional: the sts folder's exact sharing settings</span>
+<span class="w">      </span><span class="nt">edit_delete</span><span class="p">:</span><span class="w">                   </span><span class="c1"># the level Synapse requires for upload credentials</span>
+<span class="w">        </span><span class="nt">team_ids</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">3629180</span><span class="p p-Indicator">]</span><span class="w">          </span><span class="c1"># Synapse team IDs</span>
+<span class="w">    </span><span class="nt">assignees</span><span class="p">:</span><span class="w">                       </span><span class="c1"># optional: the one team or user each task is assigned to</span>
+<span class="w">      </span><span class="nt">upload</span><span class="p">:</span><span class="w">                        </span><span class="c1"># the principal assigned the project's upload task</span>
+<span class="w">        </span><span class="nt">team_ids</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">3629181</span><span class="p p-Indicator">]</span><span class="w">          </span><span class="c1"># one Synapse team ID</span>
+<span class="w">      </span><span class="nt">files</span><span class="p">:</span><span class="w">                         </span><span class="c1"># the principal assigned each batch's files task</span>
+<span class="w">        </span><span class="nt">team_ids</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">3629182</span><span class="p p-Indicator">]</span><span class="w">          </span><span class="c1"># one Synapse team ID</span>
+<span class="w">    </span><span class="nt">metadata_schema</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">org.example-intake.files-0.1.0</span><span class="w">  </span><span class="c1"># optional: the JSON Schema of file annotations</span>
+<span class="w">    </span><span class="nt">report_schema</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">org.example-intake.report-0.1.0</span><span class="w">   </span><span class="c1"># optional: the JSON Schema of report rows</span>
+<span class="w">    </span><span class="nt">notify</span><span class="p">:</span><span class="w">                          </span><span class="c1"># optional: who is messaged after each run, 50 distinct IDs at most</span>
+<span class="w">      </span><span class="nt">contributors</span><span class="p">:</span><span class="w">                  </span><span class="c1"># messaged when a batch has findings</span>
+<span class="w">        </span><span class="nt">user_ids</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">7000001</span><span class="p p-Indicator">]</span><span class="w">          </span><span class="c1"># Synapse user IDs</span>
+<span class="w">      </span><span class="nt">failure</span><span class="p">:</span><span class="w">                       </span><span class="c1"># messaged when a batch has findings or a run fails</span>
+<span class="w">        </span><span class="nt">team_ids</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">3412395</span><span class="p p-Indicator">]</span><span class="w">          </span><span class="c1"># Synapse team IDs</span>
+<span class="w">      </span><span class="nt">success</span><span class="p">:</span><span class="w">                       </span><span class="c1"># messaged when a batch has findings or a run registers every file</span>
+<span class="w">        </span><span class="nt">user_ids</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">3412396</span><span class="p p-Indicator">]</span><span class="w">          </span><span class="c1"># Synapse user IDs</span>
+</code></pre></div>
+<h2 id="awsconfig">AwsConfig<a class="headerlink" href="#awsconfig" title="Permanent link">&para;</a></h2>
+<p><strong>AWS config.</strong> The CDK app's config: <code>config/aws/base.yaml</code> deep-merged with <code>config/aws/{env}.yaml</code>. The env file wins, nested mappings merge key by key, and lists are replaced. Synth validates the merged config. Each default is the value in <code>base.yaml</code>.</p>
 <table>
-<tr><th>Field</th><th>Type</th><th>Default</th><th>Description</th></tr>
-<tr id="AwsConfig.PROJECT_NAME"><td><code>PROJECT_NAME</code><br>required</td><td>string<br>matches <code>^[A-Za-z][A-Za-z0-9-]*$</code></td><td><code>&quot;rapid&quot;</code></td><td><b>Project name.</b> The first part of every stack's name: <code>{PROJECT_NAME}-{env}-pipeline</code> and <code>{PROJECT_NAME}-{env}-bucket-{bucket_name}</code>.</td></tr>
-<tr id="AwsConfig.AWS_ACCOUNT"><td><code>AWS_ACCOUNT</code></td><td>string<br>matches <code>^[0-9]{12}$</code></td><td></td><td><b>AWS account.</b> The AWS account ID the environment deploys to: a deploy with credentials for any other account fails. Unset, the deploy's credentials choose the account. Example: <code>&quot;631692904429&quot;</code>.</td></tr>
-<tr id="AwsConfig.TAGS"><td><code>TAGS</code></td><td>map of string<br>each value at most 256 characters</td><td><code>{&quot;CostCenter&quot;: &quot;RAPID - ARPA-H - BP01 / 126500&quot;}</code></td><td><b>Tags.</b> Tags added to every resource of every stack.</td></tr>
-<tr id="AwsConfig.DATA_STORE_TAGS"><td><code>DATA_STORE_TAGS</code></td><td>map of string<br>each value matches <code>^[A-Za-z0-9 +=._:/@-]*$</code><br>each value at most 256 characters</td><td><code>{&quot;VantaContainsUserData&quot;: &quot;true&quot;, &quot;VantaUserDataStored&quot;: &quot;Data provider contributions that can contain controlled access data&quot;}</code></td><td><b>Data store tags.</b> Tags added to the provider buckets only, where contributed data is stored. Vanta reads them to classify the data.</td></tr>
-<tr id="AwsConfig.SYNAPSE"><td><code>SYNAPSE</code><br>required</td><td>object</td><td></td><td><b>Synapse.</b> Synapse's own AWS resources.</td></tr>
-<tr id="AwsConfig.SYNAPSE.aws_account_id"><td><code>SYNAPSE.aws_account_id</code><br>required</td><td>string<br>matches <code>^[0-9]{12}$</code></td><td><code>&quot;325565585839&quot;</code></td><td><b>Synapse's AWS account.</b> Synapse's AWS account ID, which reads and writes the buckets for Synapse uploads and downloads: <a href="https://help.synapse.org/docs/Custom-Storage-Locations.2048327803.html">https://help.synapse.org/docs/Custom-Storage-Locations.2048327803.html</a></td></tr>
-<tr id="AwsConfig.SYNC"><td><code>SYNC</code><br>required</td><td><a href="#Sync">Sync</a></td><td></td><td><b>Sync.</b> How the pipeline syncs a folder.</td></tr>
-<tr id="AwsConfig.ALARM_EMAIL"><td><code>ALARM_EMAIL</code></td><td>string<br>matches <code>^([^@\s]+@[^@\s]+)?$</code></td><td><code>&quot;&quot;</code></td><td><b>Alarm email.</b> The address every alarm emails (failed syncs, the sidecar DLQ, Lambda errors). Confirm the SNS subscription email once. Empty: no email. Example: <code>&quot;aws-rapid-dev@sagebase.org&quot;</code>.</td></tr>
-<tr id="AwsConfig.LAMBDA_ERROR_ALARMS"><td><code>LAMBDA_ERROR_ALARMS</code></td><td>object</td><td></td><td><b>Lambda error alarms.</b> The <code>Errors</code> alarm every Lambda function gets, which emails <code>ALARM_EMAIL</code>.</td></tr>
-<tr id="AwsConfig.LAMBDA_ERROR_ALARMS.errors_per_5_minutes"><td><code>LAMBDA_ERROR_ALARMS.errors_per_5_minutes</code></td><td>integer<br>at least 1</td><td><code>1</code></td><td><b>Errors per 5 minutes.</b> The errors in 5 minutes at which a function's alarm fires.</td></tr>
-<tr id="AwsConfig.TELEMETRY"><td><code>TELEMETRY</code></td><td><a href="#Telemetry">Telemetry</a></td><td></td><td><b>Telemetry.</b> The pipeline's traces. None: off.</td></tr>
-<tr id="AwsConfig.BUCKETS"><td><code>BUCKETS</code></td><td>array of <a href="#Bucket">Bucket</a></td><td><code>[]</code></td><td><b>Buckets.</b> The Synapse-connected provider buckets, one stack each. No buckets: no pipeline stack either.</td></tr>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>PROJECT_NAME</code> (required)</td>
+<td>string<br>matches <code>^[A-Za-z][A-Za-z0-9-]*$</code></td>
+<td><code>"rapid"</code></td>
+<td><strong>Project name.</strong> The first part of every stack's name: <code>{PROJECT_NAME}-{env}-pipeline</code> and <code>{PROJECT_NAME}-{env}-bucket-{bucket_name}</code>.</td>
+</tr>
+<tr>
+<td><code>AWS_ACCOUNT</code></td>
+<td>string<br>matches <code>^[0-9]{12}$</code></td>
+<td></td>
+<td><strong>AWS account.</strong> The AWS account ID the environment deploys to: a deploy with credentials for any other account fails. Unset, the deploy's credentials choose the account. Example: <code>"631692904429"</code>.</td>
+</tr>
+<tr>
+<td><code>TAGS</code></td>
+<td>map of string<br>each value at most 256 characters</td>
+<td><code>{"CostCenter": "RAPID - ARPA-H - BP01 / 126500"}</code></td>
+<td><strong>Tags.</strong> Tags added to every resource of every stack.</td>
+</tr>
+<tr>
+<td><code>DATA_STORE_TAGS</code></td>
+<td>map of string<br>each value matches <code>^[A-Za-z0-9 +=._:/@-]*$</code><br>each value at most 256 characters</td>
+<td><code>{"VantaContainsUserData": "true", "VantaUserDataStored": "Data provider contributions that can contain controlled access data"}</code></td>
+<td><strong>Data store tags.</strong> Tags added to the provider buckets only, where contributed data is stored. The compliance tool Vanta reads them to classify the data.</td>
+</tr>
+<tr>
+<td><code>SYNAPSE</code> (required)</td>
+<td>object</td>
+<td></td>
+<td><strong>Synapse.</strong> Synapse's own AWS resources.</td>
+</tr>
+<tr>
+<td><code>SYNAPSE.aws_account_id</code> (required)</td>
+<td>string<br>matches <code>^[0-9]{12}$</code></td>
+<td><code>"325565585839"</code></td>
+<td><strong>Synapse's AWS account.</strong> Synapse's AWS account ID, which reads and writes the buckets for Synapse uploads and downloads: https://help.synapse.org/docs/Custom-Storage-Locations.2048327803.html</td>
+</tr>
+<tr>
+<td><code>SYNC</code> (required)</td>
+<td><a href="#sync">Sync</a></td>
+<td></td>
+<td><strong>Sync.</strong> How the pipeline syncs a folder.</td>
+</tr>
+<tr>
+<td><code>ALARM_EMAIL</code></td>
+<td>string<br>matches <code>^([^@\s]+@[^@\s]+)?$</code></td>
+<td><code>""</code></td>
+<td><strong>Alarm email.</strong> The address every alarm emails (README "Alarms"). SNS first sends the address a subscription confirmation, and emails no alarm until it is confirmed. Empty: no email. Example: <code>"aws-rapid-dev@sagebase.org"</code>.</td>
+</tr>
+<tr>
+<td><code>LAMBDA_ERROR_ALARMS</code></td>
+<td>object</td>
+<td></td>
+<td><strong>Lambda error alarms.</strong> The <code>Errors</code> alarm every Lambda function gets, which emails <code>ALARM_EMAIL</code>.</td>
+</tr>
+<tr>
+<td><code>LAMBDA_ERROR_ALARMS.errors_per_5_minutes</code></td>
+<td>integer<br>at least 1</td>
+<td><code>1</code></td>
+<td><strong>Errors per 5 minutes.</strong> The number of errors in 5 minutes at which a function's alarm fires.</td>
+</tr>
+<tr>
+<td><code>TELEMETRY</code></td>
+<td><a href="#telemetry">Telemetry</a></td>
+<td></td>
+<td><strong>Telemetry.</strong> The pipeline's traces. None: off.</td>
+</tr>
+<tr>
+<td><code>BUCKETS</code></td>
+<td>array of <a href="#bucket">Bucket</a></td>
+<td><code>[]</code></td>
+<td><strong>Buckets.</strong> The Synapse-connected provider buckets, one stack each. With no buckets, no pipeline stack is deployed.</td>
+</tr>
+</tbody>
 </table>
-</section>
-<section id="Sync">
-<div><svg width="72" height="72" viewBox="0 0 72 72" fill="none" xmlns="http://www.w3.org/2000/svg">
-<circle cx="36" cy="36" r="36" fill="black" fill-opacity="0.08"/>
-<path fill-rule="evenodd" clip-rule="evenodd" d="M46.7025 49.2131C46.7025 51.3625 48.445 53.105 50.5944 53.105C52.7439 53.105 54.4863 51.3625 54.4863 49.2131C54.4863 47.1453 52.8738 45.4542 50.8377 45.3287V39.2401C50.8377 37.628 49.5308 36.3212 47.9188 36.3212H36.2439V26.8272C38.2801 26.7016 39.8926 25.0105 39.8926 22.9428C39.8926 20.7934 38.1501 19.0509 36.0007 19.0509C33.8513 19.0509 32.1088 20.7934 32.1088 22.9428C32.1088 24.8428 33.4703 26.4248 35.271 26.7664V36.3212H23.5944C21.9824 36.3212 20.6755 37.628 20.6755 39.2401V45.3894C18.8748 45.7309 17.5131 47.313 17.5131 49.2131C17.5131 51.3625 19.2556 53.1049 21.405 53.1049C23.5544 53.1049 25.2969 51.3625 25.2969 49.2131C25.2969 47.1454 23.6845 45.4544 21.6485 45.3287V39.2401C21.6485 38.1654 22.5197 37.2942 23.5944 37.2942H35.271V45.3895C33.4703 45.731 32.1088 47.313 32.1088 49.2131C32.1088 51.3625 33.8513 53.1049 36.0007 53.1049C38.1501 53.1049 39.8926 51.3625 39.8926 49.2131C39.8926 47.1453 38.2801 45.4542 36.2439 45.3286V37.2942H47.9188C48.9935 37.2942 49.8647 38.1654 49.8647 39.2401V45.3895C48.0641 45.731 46.7025 47.3131 46.7025 49.2131Z" fill="white"/>
-</svg><h2>Sync</h2><span class="title">Sync</span></div>
-<p><code>SYNC</code>: how the pipeline syncs a folder once its sidecar lands.</p>
+<h2 id="sync">Sync<a class="headerlink" href="#sync" title="Permanent link">&para;</a></h2>
+<p><strong>Sync.</strong> <code>SYNC</code>: how the pipeline syncs a folder once its sidecar lands.</p>
 <table>
-<tr><th>Field</th><th>Type</th><th>Default</th><th>Description</th></tr>
-<tr id="Sync.files_per_batch"><td><code>files_per_batch</code><br>required</td><td>integer<br>at least 1</td><td><code>25</code></td><td><b>Files per sync run.</b> Files each sync Lambda run indexes, a batch of the Distributed Map; 1: one file per run. Set with <code>max_concurrency</code> from a measurement of a large batch.</td></tr>
-<tr id="Sync.max_concurrency"><td><code>max_concurrency</code></td><td>integer<br>at least 1</td><td><code>20</code></td><td><b>Concurrent sync Lambdas.</b> Sync Lambdas running at once for one sidecar: the Distributed Map's <code>MaxConcurrency</code>. The Synapse API's rate is the limit.</td></tr>
-<tr id="Sync.tolerated_failure_percentage"><td><code>tolerated_failure_percentage</code></td><td>number<br>0 to 100</td><td><code>0</code></td><td><b>Tolerated failure percentage.</b> The percentage of a folder's files allowed to fail before the execution fails. 0: any failure fails it.</td></tr>
-<tr id="Sync.prepare_memory_mb"><td><code>prepare_memory_mb</code><br>required</td><td>integer<br>128 to 10240</td><td><code>2048</code></td><td><b>Prepare memory.</b> Memory (MB) of the Prepare Lambda, which parses the whole sidecar: Lambda's range. A batch that outgrows it fails.</td></tr>
-<tr id="Sync.sync_memory_mb"><td><code>sync_memory_mb</code><br>required</td><td>integer<br>128 to 10240</td><td><code>1024</code></td><td><b>Sync memory.</b> Memory (MB) of the sync Lambda, each run a batch of <code>files_per_batch</code> files: Lambda's range.</td></tr>
-<tr id="Sync.finalize_memory_mb"><td><code>finalize_memory_mb</code><br>required</td><td>integer<br>128 to 10240</td><td><code>2048</code></td><td><b>Finalize memory.</b> Memory (MB) of the Finalize Lambda, which builds the whole report: Lambda's range.</td></tr>
-<tr id="Sync.run_timeout_hours"><td><code>run_timeout_hours</code><br>required</td><td>integer<br>1 to 8760</td><td><code>24</code></td><td><b>Run timeout.</b> Hours a run may take before the state machine times it out: up to a year.</td></tr>
-<tr id="Sync.runs_retention_days"><td><code>runs_retention_days</code></td><td>integer<br>at least 1</td><td><code>365</code></td><td><b>Run files retention.</b> Days each run's files (<code>runs/&lt;runId&gt;/</code>: its receipt, items and Map results) are kept in the results bucket. The run's report, in Synapse, is kept for good.</td></tr>
-<tr id="Sync.submitter_wait_seconds"><td><code>submitter_wait_seconds</code><br>required</td><td>integer<br>0 to 840</td><td><code>300</code></td><td><b>Submitter wait.</b> Seconds a run waits for CloudTrail's record of who uploaded its sidecar (<code>submittedBy</code>) before it goes on without it, with a warning. CloudTrail usually delivers within 5 minutes. At most 840: the waiting Lambda's timeout is a minute more, within Lambda's 15 minutes.</td></tr>
-<tr id="Sync.trail_retention_days"><td><code>trail_retention_days</code></td><td>integer<br>at least 1</td><td><code>365</code></td><td><b>Trail retention.</b> Days the sidecar trail's CloudTrail logs are kept.</td></tr>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>files_per_batch</code> (required)</td>
+<td>integer<br>at least 1</td>
+<td><code>25</code></td>
+<td><strong>Files per Map batch.</strong> Files each sync Lambda invocation indexes, a batch of the Distributed Map; 1: one file per invocation. Tune <code>files_per_batch</code> and <code>max_concurrency</code> together by measuring a large batch.</td>
+</tr>
+<tr>
+<td><code>max_concurrency</code> (required)</td>
+<td>integer<br>at least 1</td>
+<td><code>20</code></td>
+<td><strong>Concurrent sync Lambdas.</strong> Sync Lambdas running at once for one sidecar: the Distributed Map's <code>MaxConcurrency</code>. The Synapse API's rate is the limit.</td>
+</tr>
+<tr>
+<td><code>tolerated_failure_percentage</code> (required)</td>
+<td>number<br>0 to 100</td>
+<td><code>0</code></td>
+<td><strong>Tolerated failure percentage.</strong> The percentage of the Map's files whose batches may fail before the Map stops starting the rest: the Distributed Map's <code>ToleratedFailurePercentage</code>. Any failed file still makes the run <code>FAILED</code>. 0: the first failed batch stops the Map.</td>
+</tr>
+<tr>
+<td><code>prepare_memory_mb</code> (required)</td>
+<td>integer<br>128 to 10240</td>
+<td><code>2048</code></td>
+<td><strong>Prepare memory.</strong> Memory (MB) of the Prepare Lambda, which parses the whole sidecar, within Lambda's range. A run whose sidecar needs more fails.</td>
+</tr>
+<tr>
+<td><code>sync_memory_mb</code> (required)</td>
+<td>integer<br>128 to 10240</td>
+<td><code>1024</code></td>
+<td><strong>Sync memory.</strong> Memory (MB) of the sync Lambda, within Lambda's range. Each invocation indexes a batch of <code>files_per_batch</code> files.</td>
+</tr>
+<tr>
+<td><code>finalize_memory_mb</code> (required)</td>
+<td>integer<br>128 to 10240</td>
+<td><code>2048</code></td>
+<td><strong>Finalize memory.</strong> Memory (MB) of the Finalize Lambda, which builds the whole report, within Lambda's range.</td>
+</tr>
+<tr>
+<td><code>run_timeout_hours</code> (required)</td>
+<td>integer<br>1 to 8760</td>
+<td><code>24</code></td>
+<td><strong>Run timeout.</strong> Hours a run may take before the state machine times it out: up to a year.</td>
+</tr>
+<tr>
+<td><code>runs_retention_days</code> (required)</td>
+<td>integer<br>at least 1</td>
+<td><code>365</code></td>
+<td><strong>Run files retention.</strong> Days each run's files (<code>runs/&lt;runId&gt;/</code>: its receipt, items, Map results and outcome) are kept in the results bucket. The run's report, in Synapse, is kept for good.</td>
+</tr>
+<tr>
+<td><code>submitter_wait_seconds</code> (required)</td>
+<td>integer<br>0 to 840</td>
+<td><code>300</code></td>
+<td><strong>Submitter wait.</strong> Seconds a run waits for CloudTrail's record of who uploaded its sidecar (<code>submittedBy</code>) before it goes on without it, and the sidecar's report row is <code>METADATA_MISSING</code>. CloudTrail usually delivers within 5 minutes. At most 840: the waiting Lambda's timeout is a minute more, within Lambda's 15 minutes.</td>
+</tr>
+<tr>
+<td><code>trail_retention_days</code> (required)</td>
+<td>integer<br>at least 1</td>
+<td><code>365</code></td>
+<td><strong>Trail retention.</strong> Days the CloudTrail logs of sidecar writes are kept.</td>
+</tr>
+</tbody>
 </table>
-</section>
-<section id="Telemetry">
-<div><svg width="72" height="72" viewBox="0 0 72 72" fill="none" xmlns="http://www.w3.org/2000/svg">
-<circle cx="36" cy="36" r="36" fill="black" fill-opacity="0.08"/>
-<path fill-rule="evenodd" clip-rule="evenodd" d="M46.7025 49.2131C46.7025 51.3625 48.445 53.105 50.5944 53.105C52.7439 53.105 54.4863 51.3625 54.4863 49.2131C54.4863 47.1453 52.8738 45.4542 50.8377 45.3287V39.2401C50.8377 37.628 49.5308 36.3212 47.9188 36.3212H36.2439V26.8272C38.2801 26.7016 39.8926 25.0105 39.8926 22.9428C39.8926 20.7934 38.1501 19.0509 36.0007 19.0509C33.8513 19.0509 32.1088 20.7934 32.1088 22.9428C32.1088 24.8428 33.4703 26.4248 35.271 26.7664V36.3212H23.5944C21.9824 36.3212 20.6755 37.628 20.6755 39.2401V45.3894C18.8748 45.7309 17.5131 47.313 17.5131 49.2131C17.5131 51.3625 19.2556 53.1049 21.405 53.1049C23.5544 53.1049 25.2969 51.3625 25.2969 49.2131C25.2969 47.1454 23.6845 45.4544 21.6485 45.3287V39.2401C21.6485 38.1654 22.5197 37.2942 23.5944 37.2942H35.271V45.3895C33.4703 45.731 32.1088 47.313 32.1088 49.2131C32.1088 51.3625 33.8513 53.1049 36.0007 53.1049C38.1501 53.1049 39.8926 51.3625 39.8926 49.2131C39.8926 47.1453 38.2801 45.4542 36.2439 45.3286V37.2942H47.9188C48.9935 37.2942 49.8647 38.1654 49.8647 39.2401V45.3895C48.0641 45.731 46.7025 47.3131 46.7025 49.2131Z" fill="white"/>
-</svg><h2>Telemetry</h2><span class="title">Telemetry</span></div>
-<p><code>TELEMETRY</code>: OpenTelemetry traces of every pipeline Lambda, exported to CloudWatch (README "Telemetry"). Enabled, the pipeline stack also turns on X-Ray Transaction Search, a setting of the whole account and Region.</p>
+<h2 id="telemetry">Telemetry<a class="headerlink" href="#telemetry" title="Permanent link">&para;</a></h2>
+<p><strong>Telemetry.</strong> <code>TELEMETRY</code>: OpenTelemetry traces of every pipeline Lambda, exported to CloudWatch (README "Telemetry"). Enabled, the pipeline stack also turns on X-Ray Transaction Search, a setting of the whole account and region.</p>
 <table>
-<tr><th>Field</th><th>Type</th><th>Default</th><th>Description</th></tr>
-<tr id="Telemetry.enabled"><td><code>enabled</code></td><td>boolean</td><td><code>false</code></td><td><b>Enabled.</b> Whether the pipeline's Lambdas export traces.</td></tr>
-<tr id="Telemetry.redact_attributes"><td><code>redact_attributes</code></td><td>array of string<br>each matches <code>^[^,]+$</code></td><td><code>[]</code></td><td><b>Redacted attributes.</b> Span and event attributes whose values are replaced with <code>[REDACTED]</code> before export, e.g. the ones that can identify someone: <code>rapid.file.path</code>, <code>rapid.file.name</code>, <code>rapid.sidecar.key</code>, <code>exception.message</code>. <code>span.name</code> cuts every span name at its first <code>: </code>. Example: <code>[&quot;rapid.file.path&quot;, &quot;rapid.file.name&quot;, &quot;rapid.sidecar.key&quot;]</code>.</td></tr>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>enabled</code></td>
+<td>boolean</td>
+<td><code>false</code></td>
+<td><strong>Enabled.</strong> Whether the pipeline's Lambdas export traces.</td>
+</tr>
+<tr>
+<td><code>redact_attributes</code></td>
+<td>array of string<br>each matches <code>^[^,]+$</code></td>
+<td><code>[]</code></td>
+<td><strong>Redacted attributes.</strong> Span and event attributes whose values are replaced with <code>[REDACTED]</code> before export, e.g. the ones that can identify someone: <code>rapid.file.path</code>, <code>rapid.file.name</code>, <code>rapid.sidecar.key</code>, <code>exception.message</code>. Listing <code>span.name</code> cuts every span name at its first <code>:</code>. Example: <code>["rapid.file.path", "rapid.file.name", "rapid.sidecar.key"]</code>.</td>
+</tr>
+</tbody>
 </table>
-</section>
-<section id="Bucket">
-<div><svg width="72" height="72" viewBox="0 0 72 72" fill="none" xmlns="http://www.w3.org/2000/svg">
-<circle cx="36" cy="36" r="36" fill="black" fill-opacity="0.08"/>
-<path fill-rule="evenodd" clip-rule="evenodd" d="M46.7025 49.2131C46.7025 51.3625 48.445 53.105 50.5944 53.105C52.7439 53.105 54.4863 51.3625 54.4863 49.2131C54.4863 47.1453 52.8738 45.4542 50.8377 45.3287V39.2401C50.8377 37.628 49.5308 36.3212 47.9188 36.3212H36.2439V26.8272C38.2801 26.7016 39.8926 25.0105 39.8926 22.9428C39.8926 20.7934 38.1501 19.0509 36.0007 19.0509C33.8513 19.0509 32.1088 20.7934 32.1088 22.9428C32.1088 24.8428 33.4703 26.4248 35.271 26.7664V36.3212H23.5944C21.9824 36.3212 20.6755 37.628 20.6755 39.2401V45.3894C18.8748 45.7309 17.5131 47.313 17.5131 49.2131C17.5131 51.3625 19.2556 53.1049 21.405 53.1049C23.5544 53.1049 25.2969 51.3625 25.2969 49.2131C25.2969 47.1454 23.6845 45.4544 21.6485 45.3287V39.2401C21.6485 38.1654 22.5197 37.2942 23.5944 37.2942H35.271V45.3895C33.4703 45.731 32.1088 47.313 32.1088 49.2131C32.1088 51.3625 33.8513 53.1049 36.0007 53.1049C38.1501 53.1049 39.8926 51.3625 39.8926 49.2131C39.8926 47.1453 38.2801 45.4542 36.2439 45.3286V37.2942H47.9188C48.9935 37.2942 49.8647 38.1654 49.8647 39.2401V45.3895C48.0641 45.731 46.7025 47.3131 46.7025 49.2131Z" fill="white"/>
-</svg><h2>Bucket</h2><span class="title">Bucket</span></div>
-<p>A <code>BUCKETS</code> entry: a provider's S3 bucket, deployed by its own stack, <code>{PROJECT_NAME}-{env}-bucket-{bucket_name}</code>. Its Synapse project is in <code>config/synapse/{env}.yaml</code>.</p>
+<h2 id="bucket">Bucket<a class="headerlink" href="#bucket" title="Permanent link">&para;</a></h2>
+<p><strong>Bucket.</strong> A <code>BUCKETS</code> entry: a provider's S3 bucket, deployed by its own stack, <code>{PROJECT_NAME}-{env}-bucket-{bucket_name}</code>. Its Synapse project is in <code>config/synapse/{env}.yaml</code>.</p>
 <table>
-<tr><th>Field</th><th>Type</th><th>Default</th><th>Description</th></tr>
-<tr id="Bucket.bucket_name"><td><code>bucket_name</code><br>required</td><td>string<br>matches <code>^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$</code></td><td></td><td><b>Bucket name.</b> The globally unique S3 bucket name, unique in <code>BUCKETS</code>: S3's naming rules, without dots, since it also names the bucket's stack. <code>config/synapse/{env}.yaml</code> refers to the bucket by it. Example: <code>&quot;rapid-dev-provider-example&quot;</code>.</td></tr>
-<tr id="Bucket.service_account_id"><td><code>service_account_id</code><br>required</td><td>string<br>matches <code>^[0-9]+$</code></td><td></td><td><b>Service account.</b> The Synapse user ID the pipeline logs in as for this bucket, with the PAT in the GitHub secret <code>SYNAPSE_AUTH_TOKEN_&lt;id&gt;</code>; one account can serve many buckets. It is added to <code>owner.txt</code>, must be certified, and sets up the bucket's project, since only a storage location's creator can index into it. Example: <code>&quot;3631461&quot;</code>.</td></tr>
-<tr id="Bucket.source_id"><td><code>source_id</code><br>required</td><td>string<br>matches <code>^[A-Za-z0-9 _.+'()-]{1,256}$</code></td><td></td><td><b>Source.</b> The source the bucket is registered for. Every sidecar's <code>sourceId</code> must equal it, so it must also match the pinned RDDC sidecar schema's <code>sourceId</code> pattern (synth checks). It labels every file, and names each batch's report and tasks. A batch's <code>batchId</code> is unique within its source. Example: <code>&quot;example-source-dev&quot;</code>.</td></tr>
-<tr id="Bucket.contributor_id"><td><code>contributor_id</code><br>required</td><td>string</td><td></td><td><b>Contributor.</b> The contributor the bucket is registered for. Every sidecar's <code>contributorId</code> must equal it, so it must also match the pinned RDDC sidecar schema's <code>contributorId</code> pattern (synth checks). It labels every file. Example: <code>&quot;example-contributor-dev&quot;</code>.</td></tr>
-<tr id="Bucket.synapse_owners"><td><code>synapse_owners</code></td><td><a href="#Principals">Principals</a></td><td></td><td><b>owner.txt.</b> The principals written to the bucket's <code>owner.txt</code>, which lists who may create a Synapse storage location on the bucket; the service account is always added. Synapse matches a user, or any team the user is in.</td></tr>
-<tr id="Bucket.s3_user_arns"><td><code>s3_user_arns</code></td><td>array of string<br>each matches <code>^arn:aws[a-z-]*:(iam|sts)::[0-9]{12}:.+$</code></td><td><code>[]</code></td><td><b>S3 users.</b> IAM principals with read and write access to the bucket's objects. Not needed for Synapse STS uploads.</td></tr>
-<tr id="Bucket.s3_admin_arns"><td><code>s3_admin_arns</code></td><td>array of string<br>each matches <code>^arn:aws[a-z-]*:(iam|sts)::[0-9]{12}:.+$</code></td><td><code>[]</code></td><td><b>S3 administrators.</b> IAM principals with every S3 action on the bucket and its objects.</td></tr>
-<tr id="Bucket.deny_delete_arns"><td><code>deny_delete_arns</code></td><td>array of string<br>each matches <code>^arn:aws[a-z-]*:(iam|sts)::[0-9]{12}:.+$</code></td><td><code>[]</code></td><td><b>Denied deletes.</b> IAM principals denied every <code>s3:*Delete*</code> action on the bucket's objects.</td></tr>
-<tr id="Bucket.versioned"><td><code>versioned</code></td><td>boolean</td><td><code>false</code></td><td><b>Versioned.</b> Whether S3 versioning is on for the bucket.</td></tr>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>bucket_name</code> (required)</td>
+<td>string<br>matches <code>^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$</code></td>
+<td></td>
+<td><strong>Bucket name.</strong> The globally unique S3 bucket name, unique in <code>BUCKETS</code>. It follows S3's naming rules without dots, since it also names the bucket's stack. <code>config/synapse/{env}.yaml</code> refers to the bucket by this name. Example: <code>"rapid-dev-provider-example"</code>.</td>
+</tr>
+<tr>
+<td><code>service_account_id</code> (required)</td>
+<td>string<br>matches <code>^[0-9]+$</code></td>
+<td></td>
+<td><strong>Service account.</strong> The Synapse user ID the pipeline logs in as for this bucket, with the personal access token (PAT) in the GitHub secret <code>SYNAPSE_AUTH_TOKEN_&lt;id&gt;</code>; one account can serve many buckets. It is added to <code>owner.txt</code>, must be certified, and sets up the bucket's project, since only a storage location's creator can index into it. Example: <code>"3631461"</code>.</td>
+</tr>
+<tr>
+<td><code>source_id</code> (required)</td>
+<td>string<br>matches <code>^[A-Za-z0-9 _.+'()-]{1,256}$</code></td>
+<td></td>
+<td><strong>Source.</strong> The source the bucket is registered for. Every sidecar's <code>sourceId</code> must equal it, so it must also match the pinned RDDC sidecar schema's <code>sourceId</code> pattern (synth checks it). It labels every file, and names each batch's report and tasks. A batch's <code>batchId</code> is unique within its source. Example: <code>"example-source-dev"</code>.</td>
+</tr>
+<tr>
+<td><code>contributor_id</code> (required)</td>
+<td>string</td>
+<td></td>
+<td><strong>Contributor.</strong> The contributor the bucket is registered for. Every sidecar's <code>contributorId</code> must equal it, so it must also match the pinned RDDC sidecar schema's <code>contributorId</code> pattern (synth checks it). It labels every file. Example: <code>"example-contributor-dev"</code>.</td>
+</tr>
+<tr>
+<td><code>synapse_owners</code></td>
+<td><a href="#principals">Principals</a></td>
+<td></td>
+<td><strong>owner.txt.</strong> The principals written to the bucket's <code>owner.txt</code>, which lists who may create a Synapse storage location on the bucket; the service account is always added. Synapse matches a user, or any team the user is in.</td>
+</tr>
+<tr>
+<td><code>s3_user_arns</code></td>
+<td>array of string<br>each matches <code>^arn:aws[a-z-]*:(iam\|sts)::[0-9]{12}:.+$</code></td>
+<td><code>[]</code></td>
+<td><strong>S3 users.</strong> IAM principals with read and write access to the bucket's objects. Synapse STS uploads need none.</td>
+</tr>
+<tr>
+<td><code>s3_admin_arns</code></td>
+<td>array of string<br>each matches <code>^arn:aws[a-z-]*:(iam\|sts)::[0-9]{12}:.+$</code></td>
+<td><code>[]</code></td>
+<td><strong>S3 administrators.</strong> IAM principals with every S3 action on the bucket and its objects.</td>
+</tr>
+<tr>
+<td><code>deny_delete_arns</code></td>
+<td>array of string<br>each matches <code>^arn:aws[a-z-]*:(iam\|sts)::[0-9]{12}:.+$</code></td>
+<td><code>[]</code></td>
+<td><strong>Denied deletes.</strong> IAM principals denied every <code>s3:*Delete*</code> action on the bucket's objects.</td>
+</tr>
+<tr>
+<td><code>versioned</code></td>
+<td>boolean</td>
+<td><code>true</code></td>
+<td><strong>Versioned.</strong> Whether S3 versioning is on for the bucket, which then keeps every version of every object. Once on, versioning can be suspended but never removed.</td>
+</tr>
+</tbody>
 </table>
-</section>
-<section id="Principals">
-<div><svg width="72" height="72" viewBox="0 0 72 72" fill="none" xmlns="http://www.w3.org/2000/svg">
-<circle cx="36" cy="36" r="36" fill="black" fill-opacity="0.08"/>
-<path fill-rule="evenodd" clip-rule="evenodd" d="M46.7025 49.2131C46.7025 51.3625 48.445 53.105 50.5944 53.105C52.7439 53.105 54.4863 51.3625 54.4863 49.2131C54.4863 47.1453 52.8738 45.4542 50.8377 45.3287V39.2401C50.8377 37.628 49.5308 36.3212 47.9188 36.3212H36.2439V26.8272C38.2801 26.7016 39.8926 25.0105 39.8926 22.9428C39.8926 20.7934 38.1501 19.0509 36.0007 19.0509C33.8513 19.0509 32.1088 20.7934 32.1088 22.9428C32.1088 24.8428 33.4703 26.4248 35.271 26.7664V36.3212H23.5944C21.9824 36.3212 20.6755 37.628 20.6755 39.2401V45.3894C18.8748 45.7309 17.5131 47.313 17.5131 49.2131C17.5131 51.3625 19.2556 53.1049 21.405 53.1049C23.5544 53.1049 25.2969 51.3625 25.2969 49.2131C25.2969 47.1454 23.6845 45.4544 21.6485 45.3287V39.2401C21.6485 38.1654 22.5197 37.2942 23.5944 37.2942H35.271V45.3895C33.4703 45.731 32.1088 47.313 32.1088 49.2131C32.1088 51.3625 33.8513 53.1049 36.0007 53.1049C38.1501 53.1049 39.8926 51.3625 39.8926 49.2131C39.8926 47.1453 38.2801 45.4542 36.2439 45.3286V37.2942H47.9188C48.9935 37.2942 49.8647 38.1654 49.8647 39.2401V45.3895C48.0641 45.731 46.7025 47.3131 46.7025 49.2131Z" fill="white"/>
-</svg><h2>Principals</h2><span class="title">Principals</span></div>
-<p>Synapse principals, by kind. Team IDs and user IDs share one ID space, so the kind is stated here: <code>tools/setup_synapse_projects.py</code> checks each ID against Synapse before it changes anything, and synth rejects an ID that a project lists as a team in one place and as a user in another. Either list may be left out.</p>
+<h2 id="principals">Principals<a class="headerlink" href="#principals" title="Permanent link">&para;</a></h2>
+<p><strong>Principals.</strong> Synapse principals, by kind. Team IDs and user IDs share one ID space, so the kind is stated here: <code>tools/setup_synapse_projects.py</code> checks each ID against Synapse before it changes anything, and synth rejects an ID that a project lists as a team in one place and as a user in another. Either list may be left out.</p>
 <table>
-<tr><th>Field</th><th>Type</th><th>Default</th><th>Description</th></tr>
-<tr id="Principals.team_ids"><td><code>team_ids</code></td><td>array of integer<br>no duplicates<br>each at least 1</td><td><code>[]</code></td><td><b>Team IDs.</b> Synapse team IDs: every member of a team gets what the team is given. The setup script checks each is a team with <code>POST /teamList</code>. Example: <code>[3629180]</code>.</td></tr>
-<tr id="Principals.user_ids"><td><code>user_ids</code></td><td>array of integer<br>no duplicates<br>each at least 1</td><td><code>[]</code></td><td><b>User IDs.</b> Synapse user IDs. The setup script checks each is a user with <code>GET /userGroupHeaders/batch</code>. Example: <code>[7000001]</code>.</td></tr>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>team_ids</code></td>
+<td>array of integer<br>no duplicates<br>each at least 1</td>
+<td><code>[]</code></td>
+<td><strong>Team IDs.</strong> Synapse team IDs: every member of a team gets what the team is given. The setup script checks each is a team with <code>POST /teamList</code>. Example: <code>[3629180]</code>.</td>
+</tr>
+<tr>
+<td><code>user_ids</code></td>
+<td>array of integer<br>no duplicates<br>each at least 1</td>
+<td><code>[]</code></td>
+<td><strong>User IDs.</strong> Synapse user IDs. The setup script checks each is a user with <code>GET /userGroupHeaders/batch</code>. Example: <code>[7000001]</code>.</td>
+</tr>
+</tbody>
 </table>
-<p>Example:</p><pre><code>team_ids: [3629180]
-user_ids: [7000001]</code></pre>
-</section>
-<section id="SynapseTemplate">
-<div><svg width="72" height="72" viewBox="0 0 72 72" fill="none" xmlns="http://www.w3.org/2000/svg">
-<circle cx="36" cy="36" r="36" fill="black" fill-opacity="0.08"/>
-<path fill-rule="evenodd" clip-rule="evenodd" d="M46.7025 49.2131C46.7025 51.3625 48.445 53.105 50.5944 53.105C52.7439 53.105 54.4863 51.3625 54.4863 49.2131C54.4863 47.1453 52.8738 45.4542 50.8377 45.3287V39.2401C50.8377 37.628 49.5308 36.3212 47.9188 36.3212H36.2439V26.8272C38.2801 26.7016 39.8926 25.0105 39.8926 22.9428C39.8926 20.7934 38.1501 19.0509 36.0007 19.0509C33.8513 19.0509 32.1088 20.7934 32.1088 22.9428C32.1088 24.8428 33.4703 26.4248 35.271 26.7664V36.3212H23.5944C21.9824 36.3212 20.6755 37.628 20.6755 39.2401V45.3894C18.8748 45.7309 17.5131 47.313 17.5131 49.2131C17.5131 51.3625 19.2556 53.1049 21.405 53.1049C23.5544 53.1049 25.2969 51.3625 25.2969 49.2131C25.2969 47.1454 23.6845 45.4544 21.6485 45.3287V39.2401C21.6485 38.1654 22.5197 37.2942 23.5944 37.2942H35.271V45.3895C33.4703 45.731 32.1088 47.313 32.1088 49.2131C32.1088 51.3625 33.8513 53.1049 36.0007 53.1049C38.1501 53.1049 39.8926 51.3625 39.8926 49.2131C39.8926 47.1453 38.2801 45.4542 36.2439 45.3286V37.2942H47.9188C48.9935 37.2942 49.8647 38.1654 49.8647 39.2401V45.3895C48.0641 45.731 46.7025 47.3131 46.7025 49.2131Z" fill="white"/>
-</svg><h2>SynapseTemplate</h2><span class="title">Synapse template</span></div>
-<p><code>config/synapse/{env}.yaml</code>: the Synapse resources of an environment, as <code>config/aws/{env}.yaml</code> declares its AWS resources. <code>tools/setup_synapse_projects.py</code> sets them up after every deploy, from the deploy's CDK outputs. An empty file has no projects.</p>
+<p>Example:</p>
+<div class="highlight"><pre><span></span><code><span class="nt">team_ids</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">3629180</span><span class="p p-Indicator">]</span>
+<span class="nt">user_ids</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">7000001</span><span class="p p-Indicator">]</span>
+</code></pre></div>
+<h2 id="synapsetemplate">SynapseTemplate<a class="headerlink" href="#synapsetemplate" title="Permanent link">&para;</a></h2>
+<p><strong>Synapse template.</strong> <code>config/synapse/{env}.yaml</code>: the Synapse resources of an environment, as <code>config/aws/{env}.yaml</code> declares its AWS resources. <code>tools/setup_synapse_projects.py</code> sets them up after every deploy, from the deploy's CDK outputs. An empty file has no projects.</p>
 <table>
-<tr><th>Field</th><th>Type</th><th>Default</th><th>Description</th></tr>
-<tr id="SynapseTemplate.projects"><td><code>projects</code><br>required</td><td>array of <a href="#Project">Project</a></td><td><code>[]</code></td><td><b>Projects.</b> One project per <code>BUCKETS</code> entry of the AWS config: synth fails for a bucket with none.</td></tr>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>projects</code> (required)</td>
+<td>array of <a href="#project">Project</a></td>
+<td><code>[]</code></td>
+<td><strong>Projects.</strong> One project per <code>BUCKETS</code> entry of the AWS config: synth fails for a bucket with none.</td>
+</tr>
+</tbody>
 </table>
-</section>
-<section id="Project">
-<div><svg width="72" height="72" viewBox="0 0 72 72" fill="none" xmlns="http://www.w3.org/2000/svg">
-<circle cx="36" cy="36" r="36" fill="black" fill-opacity="0.08"/>
-<path fill-rule="evenodd" clip-rule="evenodd" d="M46.7025 49.2131C46.7025 51.3625 48.445 53.105 50.5944 53.105C52.7439 53.105 54.4863 51.3625 54.4863 49.2131C54.4863 47.1453 52.8738 45.4542 50.8377 45.3287V39.2401C50.8377 37.628 49.5308 36.3212 47.9188 36.3212H36.2439V26.8272C38.2801 26.7016 39.8926 25.0105 39.8926 22.9428C39.8926 20.7934 38.1501 19.0509 36.0007 19.0509C33.8513 19.0509 32.1088 20.7934 32.1088 22.9428C32.1088 24.8428 33.4703 26.4248 35.271 26.7664V36.3212H23.5944C21.9824 36.3212 20.6755 37.628 20.6755 39.2401V45.3894C18.8748 45.7309 17.5131 47.313 17.5131 49.2131C17.5131 51.3625 19.2556 53.1049 21.405 53.1049C23.5544 53.1049 25.2969 51.3625 25.2969 49.2131C25.2969 47.1454 23.6845 45.4544 21.6485 45.3287V39.2401C21.6485 38.1654 22.5197 37.2942 23.5944 37.2942H35.271V45.3895C33.4703 45.731 32.1088 47.313 32.1088 49.2131C32.1088 51.3625 33.8513 53.1049 36.0007 53.1049C38.1501 53.1049 39.8926 51.3625 39.8926 49.2131C39.8926 47.1453 38.2801 45.4542 36.2439 45.3286V37.2942H47.9188C48.9935 37.2942 49.8647 38.1654 49.8647 39.2401V45.3895C48.0641 45.731 46.7025 47.3131 46.7025 49.2131Z" fill="white"/>
-</svg><h2>Project</h2><span class="title">Project</span></div>
-<p>A provider's Synapse project, whose only upload destination is its bucket. <code>tools/setup_synapse_projects.py</code> sets it up after every deploy, logged in as the bucket's service account; a project made by hand would store uploads in Synapse's default storage until then.</p>
+<h2 id="project">Project<a class="headerlink" href="#project" title="Permanent link">&para;</a></h2>
+<p><strong>Project.</strong> A provider's Synapse project, whose only upload destination is its bucket. <code>tools/setup_synapse_projects.py</code> sets it up after every deploy, logged in as the bucket's service account; a project made by hand would store uploads in Synapse's default storage until then.</p>
 <table>
-<tr><th>Field</th><th>Type</th><th>Default</th><th>Description</th></tr>
-<tr id="Project.name"><td><code>name</code><br>required</td><td>string<br>matches <code>^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$</code></td><td></td><td><b>Name.</b> The Synapse project's name, unique in the template. Project names are global in Synapse: renaming one here makes a new project, so rename it in Synapse first. Example: <code>&quot;RAPID dev provider example&quot;</code>.</td></tr>
-<tr id="Project.bucket"><td><code>bucket</code><br>required</td><td>string<br>matches <code>^\$ref\.BucketName\.[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$</code></td><td></td><td><b>Bucket.</b> The project's bucket, as the <code>BucketName</code> output of its stack: <code>$ref.BucketName.&lt;bucket_name&gt;</code>, with a <code>BUCKETS</code> <code>bucket_name</code> of the environment's AWS config. The setup script resolves it from the deploy's CDK outputs. A bucket has one project. Example: <code>&quot;$ref.BucketName.rapid-dev-provider-example&quot;</code>.</td></tr>
-<tr id="Project.sts_folder"><td><code>sts_folder</code></td><td>string<br>matches <code>^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$</code></td><td><code>&quot;sts&quot;</code></td><td><b>STS folder.</b> The empty folder at the project's root with an STS storage location on the whole bucket, from which those that <code>sts_acl</code> gives <code>edit_delete</code> get read-write STS credentials to upload. Files are indexed at the project root, mirroring S3.</td></tr>
-<tr id="Project.acl"><td><code>acl</code></td><td><a href="#Acl">Acl</a></td><td></td><td><b>Project sharing settings.</b> The project's sharing settings, made to match exactly. <code>view</code> shows the files' metadata. None: only the service account has access.</td></tr>
-<tr id="Project.sts_acl"><td><code>sts_acl</code></td><td><a href="#Acl">Acl</a></td><td></td><td><b>STS folder sharing settings.</b> The sts folder's own sharing settings, not the project's, made to match the same way before its STS location is set. Synapse issues read-write STS credentials only with <code>edit_delete</code>, so only those it gives <code>edit_delete</code> can upload: list them only once the project's access requirement is set. None: only the service account, so no one can upload.</td></tr>
-<tr id="Project.assignees"><td><code>assignees</code></td><td><a href="#Assignees">Assignees</a></td><td></td><td><b>Curation task assignees.</b> The principal each of the project's curation tasks is assigned to. None: the tasks are unassigned.</td></tr>
-<tr id="Project.metadata_schema"><td><code>metadata_schema</code></td><td>string<br>matches <code>^[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)*-[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)*-[0-9]+\.[0-9]+\.[0-9]+$</code></td><td></td><td><b>Metadata schema.</b> A registered Synapse JSON Schema <code>$id</code> with its version, <code>&lt;organization&gt;-&lt;schema&gt;-&lt;x.y.z&gt;</code>. Before it writes a file, the sync Lambda checks the file's annotations from its sidecar item (FileAnnotations, without the run's own) against it: a file that does not follow it is <code>METADATA_MISSING</code> and not registered. It is bound to no entity, so it may reject other properties. The setup script checks it is registered. None: nothing is checked. Example: <code>&quot;org.example-intake.files-0.1.0&quot;</code>.</td></tr>
-<tr id="Project.report_schema"><td><code>report_schema</code></td><td>string<br>matches <code>^[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)*-[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)*-[0-9]+\.[0-9]+\.[0-9]+$</code></td><td></td><td><b>Report schema.</b> A registered Synapse JSON Schema <code>$id</code> with its version, which Finalize binds to each batch's RecordSet when it publishes the report, so that a grid opened on the RecordSet validates every row (ReportRow: the report's columns, then one per annotation key). The setup script checks it is registered. None: nothing is bound. Example: <code>&quot;org.example-intake.report-0.1.0&quot;</code>.</td></tr>
-<tr id="Project.notify"><td><code>notify</code></td><td><a href="#Notify">Notify</a></td><td></td><td><b>Run notifications.</b> Who is messaged after each run. None: no one.</td></tr>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>name</code> (required)</td>
+<td>string<br>matches <code>^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$</code></td>
+<td></td>
+<td><strong>Name.</strong> The Synapse project's name, unique in the template. Project names are global in Synapse: renaming one here makes a new project, so rename it in Synapse first. Example: <code>"RAPID dev provider example"</code>.</td>
+</tr>
+<tr>
+<td><code>bucket</code> (required)</td>
+<td>string<br>matches <code>^\$ref\.BucketName\.[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$</code></td>
+<td></td>
+<td><strong>Bucket.</strong> The project's bucket, as the <code>BucketName</code> output of its stack: <code>$ref.BucketName.&lt;bucket_name&gt;</code>, with a <code>BUCKETS</code> <code>bucket_name</code> of the environment's AWS config. The setup script resolves it from the deploy's CDK outputs. A bucket has one project. Example: <code>"$ref.BucketName.rapid-dev-provider-example"</code>.</td>
+</tr>
+<tr>
+<td><code>sts_folder</code></td>
+<td>string<br>matches <code>^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$</code></td>
+<td><code>"sts"</code></td>
+<td><strong>STS folder.</strong> The name of the empty folder at the project's root with an STS storage location on the whole bucket, from which the principals that <code>sts_acl</code> gives <code>edit_delete</code> get read-write STS (temporary AWS) credentials to upload. Files are indexed at the project root, mirroring S3.</td>
+</tr>
+<tr>
+<td><code>acl</code></td>
+<td><a href="#acl">Acl</a></td>
+<td></td>
+<td><strong>Project sharing settings.</strong> The project's sharing settings, which the setup script makes Synapse match exactly. <code>view</code> lets a principal see the files' metadata. None: only the service account has access.</td>
+</tr>
+<tr>
+<td><code>sts_acl</code></td>
+<td><a href="#acl">Acl</a></td>
+<td></td>
+<td><strong>STS folder sharing settings.</strong> The sts folder's own sharing settings, not the project's, which the setup script makes Synapse match exactly before it sets the folder's STS location. Only the principals in <code>sts_acl</code> get upload (read-write STS) credentials, which Synapse issues only with <code>edit_delete</code>. None: only the service account can upload.</td>
+</tr>
+<tr>
+<td><code>assignees</code></td>
+<td><a href="#assignees">Assignees</a></td>
+<td></td>
+<td><strong>Curation task assignees.</strong> The principal each of the project's curation tasks is assigned to. None: the tasks are unassigned.</td>
+</tr>
+<tr>
+<td><code>metadata_schema</code></td>
+<td>string<br>matches <code>^[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)*-[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)*-[0-9]+\.[0-9]+\.[0-9]+$</code></td>
+<td></td>
+<td><strong>Metadata schema.</strong> A registered Synapse JSON Schema <code>$id</code> with its version, <code>&lt;organization&gt;-&lt;schema&gt;-&lt;x.y.z&gt;</code>. Before it writes a file, the sync Lambda checks the file's annotations from its sidecar item (FileAnnotations, without the run's attribution annotations) against the schema: a file that does not follow it is <code>METADATA_MISSING</code> and not registered. The schema is bound to no entity, so it may reject properties it does not define. The setup script checks it is registered. None: nothing is checked. Example: <code>"org.example-intake.files-0.1.0"</code>.</td>
+</tr>
+<tr>
+<td><code>report_schema</code></td>
+<td>string<br>matches <code>^[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)*-[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)*-[0-9]+\.[0-9]+\.[0-9]+$</code></td>
+<td></td>
+<td><strong>Report schema.</strong> A registered Synapse JSON Schema <code>$id</code> with its version, which Finalize binds to each batch's RecordSet when it publishes the report, so that a grid opened on the RecordSet validates every row (ReportRow: the report's columns, then one per annotation key). The setup script checks it is registered. None: nothing is bound. Example: <code>"org.example-intake.report-0.1.0"</code>.</td>
+</tr>
+<tr>
+<td><code>notify</code></td>
+<td><a href="#notify">Notify</a></td>
+<td></td>
+<td><strong>Run notifications.</strong> Who is messaged after each run. None: no one.</td>
+</tr>
+</tbody>
 </table>
-</section>
-<section id="Acl">
-<div><svg width="72" height="72" viewBox="0 0 72 72" fill="none" xmlns="http://www.w3.org/2000/svg">
-<circle cx="36" cy="36" r="36" fill="black" fill-opacity="0.08"/>
-<path fill-rule="evenodd" clip-rule="evenodd" d="M46.7025 49.2131C46.7025 51.3625 48.445 53.105 50.5944 53.105C52.7439 53.105 54.4863 51.3625 54.4863 49.2131C54.4863 47.1453 52.8738 45.4542 50.8377 45.3287V39.2401C50.8377 37.628 49.5308 36.3212 47.9188 36.3212H36.2439V26.8272C38.2801 26.7016 39.8926 25.0105 39.8926 22.9428C39.8926 20.7934 38.1501 19.0509 36.0007 19.0509C33.8513 19.0509 32.1088 20.7934 32.1088 22.9428C32.1088 24.8428 33.4703 26.4248 35.271 26.7664V36.3212H23.5944C21.9824 36.3212 20.6755 37.628 20.6755 39.2401V45.3894C18.8748 45.7309 17.5131 47.313 17.5131 49.2131C17.5131 51.3625 19.2556 53.1049 21.405 53.1049C23.5544 53.1049 25.2969 51.3625 25.2969 49.2131C25.2969 47.1454 23.6845 45.4544 21.6485 45.3287V39.2401C21.6485 38.1654 22.5197 37.2942 23.5944 37.2942H35.271V45.3895C33.4703 45.731 32.1088 47.313 32.1088 49.2131C32.1088 51.3625 33.8513 53.1049 36.0007 53.1049C38.1501 53.1049 39.8926 51.3625 39.8926 49.2131C39.8926 47.1453 38.2801 45.4542 36.2439 45.3286V37.2942H47.9188C48.9935 37.2942 49.8647 38.1654 49.8647 39.2401V45.3895C48.0641 45.731 46.7025 47.3131 46.7025 49.2131Z" fill="white"/>
-</svg><h2>Acl</h2><span class="title">Sharing settings</span></div>
-<p>Synapse sharing settings, by permission level: the levels of Synapse's sharing dialog, each with the principals that get it. The setup script makes the entity's own sharing settings exactly these, as CloudFormation makes a stack match its template: each principal gets exactly its level's access types, and every other principal (anyone shared by hand, public access) is removed, except the service account, whose access is never changed. A principal is under one level only, and the service account under none.</p>
+<h2 id="acl">Acl<a class="headerlink" href="#acl" title="Permanent link">&para;</a></h2>
+<p><strong>Sharing settings.</strong> Synapse sharing settings, by permission level: the levels of Synapse's sharing dialog, each with the principals that get it. The setup script makes the project's or sts folder's own sharing settings exactly these, as CloudFormation makes a stack match its template: each principal gets exactly its level's access types, and every other principal (anyone shared by hand, public access) is removed, except the service account, whose access is never changed. A principal is under one level only, and the service account under none.</p>
 <table>
-<tr><th>Field</th><th>Type</th><th>Default</th><th>Description</th></tr>
-<tr id="Acl.view"><td><code>view</code></td><td><a href="#Principals">Principals</a></td><td></td><td><b>Can view.</b> Access types: READ.</td></tr>
-<tr id="Acl.download"><td><code>download</code></td><td><a href="#Principals">Principals</a></td><td></td><td><b>Can download.</b> Access types: READ, DOWNLOAD.</td></tr>
-<tr id="Acl.edit"><td><code>edit</code></td><td><a href="#Principals">Principals</a></td><td></td><td><b>Can edit.</b> Access types: READ, DOWNLOAD, CREATE, UPDATE.</td></tr>
-<tr id="Acl.edit_delete"><td><code>edit_delete</code></td><td><a href="#Principals">Principals</a></td><td></td><td><b>Can edit and delete.</b> Access types: READ, DOWNLOAD, CREATE, UPDATE, DELETE.</td></tr>
-<tr id="Acl.admin"><td><code>admin</code></td><td><a href="#Principals">Principals</a></td><td></td><td><b>Administrator.</b> Access types: READ, DOWNLOAD, CREATE, UPDATE, DELETE, CHANGE_PERMISSIONS, CHANGE_SETTINGS, MODERATE.</td></tr>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>view</code></td>
+<td><a href="#principals">Principals</a></td>
+<td></td>
+<td><strong>Can view.</strong> Access types: READ.</td>
+</tr>
+<tr>
+<td><code>download</code></td>
+<td><a href="#principals">Principals</a></td>
+<td></td>
+<td><strong>Can download.</strong> Access types: READ, DOWNLOAD.</td>
+</tr>
+<tr>
+<td><code>edit</code></td>
+<td><a href="#principals">Principals</a></td>
+<td></td>
+<td><strong>Can edit.</strong> Access types: READ, DOWNLOAD, CREATE, UPDATE.</td>
+</tr>
+<tr>
+<td><code>edit_delete</code></td>
+<td><a href="#principals">Principals</a></td>
+<td></td>
+<td><strong>Can edit and delete.</strong> Access types: READ, DOWNLOAD, CREATE, UPDATE, DELETE.</td>
+</tr>
+<tr>
+<td><code>admin</code></td>
+<td><a href="#principals">Principals</a></td>
+<td></td>
+<td><strong>Administrator.</strong> Access types: READ, DOWNLOAD, CREATE, UPDATE, DELETE, CHANGE_PERMISSIONS, CHANGE_SETTINGS, MODERATE.</td>
+</tr>
+</tbody>
 </table>
-<p>Example:</p><pre><code>edit:
-  team_ids: [3629180]
-edit_delete:
-  team_ids: [3453016]</code></pre>
-</section>
-<section id="Assignees">
-<div><svg width="72" height="72" viewBox="0 0 72 72" fill="none" xmlns="http://www.w3.org/2000/svg">
-<circle cx="36" cy="36" r="36" fill="black" fill-opacity="0.08"/>
-<path fill-rule="evenodd" clip-rule="evenodd" d="M46.7025 49.2131C46.7025 51.3625 48.445 53.105 50.5944 53.105C52.7439 53.105 54.4863 51.3625 54.4863 49.2131C54.4863 47.1453 52.8738 45.4542 50.8377 45.3287V39.2401C50.8377 37.628 49.5308 36.3212 47.9188 36.3212H36.2439V26.8272C38.2801 26.7016 39.8926 25.0105 39.8926 22.9428C39.8926 20.7934 38.1501 19.0509 36.0007 19.0509C33.8513 19.0509 32.1088 20.7934 32.1088 22.9428C32.1088 24.8428 33.4703 26.4248 35.271 26.7664V36.3212H23.5944C21.9824 36.3212 20.6755 37.628 20.6755 39.2401V45.3894C18.8748 45.7309 17.5131 47.313 17.5131 49.2131C17.5131 51.3625 19.2556 53.1049 21.405 53.1049C23.5544 53.1049 25.2969 51.3625 25.2969 49.2131C25.2969 47.1454 23.6845 45.4544 21.6485 45.3287V39.2401C21.6485 38.1654 22.5197 37.2942 23.5944 37.2942H35.271V45.3895C33.4703 45.731 32.1088 47.313 32.1088 49.2131C32.1088 51.3625 33.8513 53.1049 36.0007 53.1049C38.1501 53.1049 39.8926 51.3625 39.8926 49.2131C39.8926 47.1453 38.2801 45.4542 36.2439 45.3286V37.2942H47.9188C48.9935 37.2942 49.8647 38.1654 49.8647 39.2401V45.3895C48.0641 45.731 46.7025 47.3131 46.7025 49.2131Z" fill="white"/>
-</svg><h2>Assignees</h2><span class="title">Curation task assignees</span></div>
-<p>The principal each curation task is assigned to (<code>POST /curation/task</code> <code>assigneePrincipalId</code>): exactly one team or user each, since Synapse assigns a task to one principal; every member of a team can work it. A task left out is unassigned.</p>
+<p>Example:</p>
+<div class="highlight"><pre><span></span><code><span class="nt">edit</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">team_ids</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">3629180</span><span class="p p-Indicator">]</span>
+<span class="nt">edit_delete</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">team_ids</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">3453016</span><span class="p p-Indicator">]</span>
+</code></pre></div>
+<h2 id="assignees">Assignees<a class="headerlink" href="#assignees" title="Permanent link">&para;</a></h2>
+<p><strong>Curation task assignees.</strong> The principal each curation task is assigned to (<code>POST /curation/task</code> <code>assigneePrincipalId</code>): exactly one team or user each, since Synapse assigns a task to one principal; every member of a team can work it. A task left out is unassigned.</p>
 <table>
-<tr><th>Field</th><th>Type</th><th>Default</th><th>Description</th></tr>
-<tr id="Assignees.upload"><td><code>upload</code></td><td><a href="#Principals">Principals</a></td><td></td><td><b>Upload task.</b> Assigned the project's file-based <code>upload</code> task, on the sts folder and the project's <code>files</code> file view, which the setup script creates.</td></tr>
-<tr id="Assignees.files"><td><code>files</code></td><td><a href="#Principals">Principals</a></td><td></td><td><b>Files task.</b> Assigned each batch's file-based <code>files:&lt;sourceId&gt;:&lt;batchId&gt;</code> task, on the batch's file view, which the sample-sheet generator takes.</td></tr>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>upload</code></td>
+<td><a href="#principals">Principals</a></td>
+<td></td>
+<td><strong>Upload task.</strong> The team or user assigned the project's file-based <code>upload</code> task, which the setup script creates on the sts folder and the project's <code>files</code> file view.</td>
+</tr>
+<tr>
+<td><code>files</code></td>
+<td><a href="#principals">Principals</a></td>
+<td></td>
+<td><strong>Files task.</strong> The team or user assigned each batch's file-based <code>files:&lt;sourceId&gt;:&lt;batchId&gt;</code> task, on the batch's file view, from which the sample-sheet generator is started.</td>
+</tr>
+</tbody>
 </table>
-<p>Example:</p><pre><code>upload:
-  team_ids: [3629181]
-files:
-  team_ids: [3629182]</code></pre>
-</section>
-<section id="Notify">
-<div><svg width="72" height="72" viewBox="0 0 72 72" fill="none" xmlns="http://www.w3.org/2000/svg">
-<circle cx="36" cy="36" r="36" fill="black" fill-opacity="0.08"/>
-<path fill-rule="evenodd" clip-rule="evenodd" d="M46.7025 49.2131C46.7025 51.3625 48.445 53.105 50.5944 53.105C52.7439 53.105 54.4863 51.3625 54.4863 49.2131C54.4863 47.1453 52.8738 45.4542 50.8377 45.3287V39.2401C50.8377 37.628 49.5308 36.3212 47.9188 36.3212H36.2439V26.8272C38.2801 26.7016 39.8926 25.0105 39.8926 22.9428C39.8926 20.7934 38.1501 19.0509 36.0007 19.0509C33.8513 19.0509 32.1088 20.7934 32.1088 22.9428C32.1088 24.8428 33.4703 26.4248 35.271 26.7664V36.3212H23.5944C21.9824 36.3212 20.6755 37.628 20.6755 39.2401V45.3894C18.8748 45.7309 17.5131 47.313 17.5131 49.2131C17.5131 51.3625 19.2556 53.1049 21.405 53.1049C23.5544 53.1049 25.2969 51.3625 25.2969 49.2131C25.2969 47.1454 23.6845 45.4544 21.6485 45.3287V39.2401C21.6485 38.1654 22.5197 37.2942 23.5944 37.2942H35.271V45.3895C33.4703 45.731 32.1088 47.313 32.1088 49.2131C32.1088 51.3625 33.8513 53.1049 36.0007 53.1049C38.1501 53.1049 39.8926 51.3625 39.8926 49.2131C39.8926 47.1453 38.2801 45.4542 36.2439 45.3286V37.2942H47.9188C48.9935 37.2942 49.8647 38.1654 49.8647 39.2401V45.3895C48.0641 45.731 46.7025 47.3131 46.7025 49.2131Z" fill="white"/>
-</svg><h2>Notify</h2><span class="title">Run notifications</span></div>
-<p>Who is messaged after each run (<code>POST /message</code>), by outcome: one Synapse message per run, which Synapse delivers by email, with a notice, the report's link and the run ID, never a path or a finding. Each principal gets it once, and each member of a team gets it. A message goes to at most 50 recipients, counted before a team is expanded, so the lists hold at most 50 distinct IDs together. The setup script checks the service account may message each team. No message when the lists are empty.</p>
+<p>Example:</p>
+<div class="highlight"><pre><span></span><code><span class="nt">upload</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">team_ids</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">3629181</span><span class="p p-Indicator">]</span>
+<span class="nt">files</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">team_ids</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">3629182</span><span class="p p-Indicator">]</span>
+</code></pre></div>
+<h2 id="notify">Notify<a class="headerlink" href="#notify" title="Permanent link">&para;</a></h2>
+<p><strong>Run notifications.</strong> Who is messaged after each run (<code>POST /message</code>), by outcome: one Synapse message per run, which Synapse delivers by email, with a notice, the report's link and the run ID, never a path or a finding. Each principal gets it once, and each member of a team gets it. A message goes to at most 50 recipients, counted before a team is expanded, so the lists hold at most 50 distinct IDs together. The setup script checks the service account may message each team. No message is sent when the lists are empty.</p>
 <table>
-<tr><th>Field</th><th>Type</th><th>Default</th><th>Description</th></tr>
-<tr id="Notify.contributors"><td><code>contributors</code></td><td><a href="#Principals">Principals</a></td><td></td><td><b>Contributors.</b> Messaged about a batch with findings (<code>SUCCEEDED_WITH_FINDINGS</code>, a rejected batch too): fixing the batch and uploading a new sidecar runs intake again.</td></tr>
-<tr id="Notify.failure"><td><code>failure</code></td><td><a href="#Principals">Principals</a></td><td></td><td><b>Failure.</b> Messaged about a batch with findings, and a failed run (<code>FAILED</code>): uploading the same sidecar again once the cause is fixed resumes it.</td></tr>
-<tr id="Notify.success"><td><code>success</code></td><td><a href="#Principals">Principals</a></td><td></td><td><b>Success.</b> Messaged about a batch with findings, and a run that registered every file (<code>SUCCEEDED</code>).</td></tr>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>contributors</code></td>
+<td><a href="#principals">Principals</a></td>
+<td></td>
+<td><strong>Contributors.</strong> Messaged about a batch with findings (<code>SUCCEEDED_WITH_FINDINGS</code>, a rejected batch too): fixing the batch and uploading a new sidecar runs intake again.</td>
+</tr>
+<tr>
+<td><code>failure</code></td>
+<td><a href="#principals">Principals</a></td>
+<td></td>
+<td><strong>Failure.</strong> Messaged about a batch with findings, and a failed run (<code>FAILED</code>): uploading the same sidecar again once the cause is fixed starts a run that registers what the failed run did not.</td>
+</tr>
+<tr>
+<td><code>success</code></td>
+<td><a href="#principals">Principals</a></td>
+<td></td>
+<td><strong>Success.</strong> Messaged about a batch with findings, and a run that registered every file (<code>SUCCEEDED</code>).</td>
+</tr>
+</tbody>
 </table>
-<p>Example:</p><pre><code>contributors:
-  user_ids: [7000001]
-failure:
-  team_ids: [3412395]</code></pre>
-</section>
-<section id="FileAnnotations">
-<div><svg width="30" height="30" viewBox="0 0 30 30" fill="none" xmlns="http://www.w3.org/2000/svg">
-<path d="M4.49999 0.900281C4.16834 0.901452 3.89999 1.16981 3.89999 1.50028V28.5003C3.89999 28.6597 3.96328 28.8132 4.07578 28.9257C4.18828 29.0382 4.34062 29.1015 4.50001 29.1015H25.5C25.6594 29.1015 25.8129 29.0382 25.9254 28.9257C26.0379 28.8132 26.1012 28.6597 26.1012 28.5003V8.10028H19.4988C19.3406 8.10028 19.1871 8.037 19.0746 7.9245C18.9621 7.812 18.8988 7.65966 18.8988 7.50027V0.900269L4.49999 0.900281ZM20.0988 1.25068V6.90028H25.7484L20.0988 1.25068ZM12.0012 5.40028H16.5C16.8316 5.40028 17.1012 5.66981 17.1012 6.00145C17.1012 6.3331 16.8316 6.60145 16.5 6.60145H12.0012C11.6695 6.60145 11.4 6.33309 11.4 6.00145C11.4 5.6698 11.6696 5.40028 12.0012 5.40028ZM8.99999 9.90028H21C21.3316 9.90028 21.6012 10.1698 21.6012 10.5014C21.6012 10.8331 21.3316 11.1014 21 11.1014H8.99999C8.66834 11.1014 8.39999 10.8331 8.39999 10.5014C8.39999 10.1698 8.66835 9.90028 8.99999 9.90028ZM8.99999 14.4003H21C21.3316 14.4003 21.6012 14.6698 21.6012 15.0014C21.6012 15.3331 21.3316 15.6014 21 15.6014H8.99999C8.66834 15.6014 8.39999 15.3331 8.39999 15.0014C8.39999 14.6698 8.66835 14.4003 8.99999 14.4003ZM8.99999 18.9003H21C21.3316 18.9003 21.6012 19.1698 21.6012 19.5014C21.6012 19.8331 21.3316 20.1014 21 20.1014H8.99999C8.66834 20.1014 8.39999 19.8331 8.39999 19.5014C8.39999 19.1698 8.66835 18.9003 8.99999 18.9003ZM8.99999 23.4003H21C21.3316 23.4003 21.6012 23.6698 21.6012 24.0014C21.6012 24.3331 21.3316 24.6014 21 24.6014H8.99999C8.66834 24.6014 8.39999 24.3331 8.39999 24.0014C8.39999 23.6698 8.66835 23.4003 8.99999 23.4003Z" fill="#ABABAC"/>
-</svg><h2>FileAnnotations</h2><span class="title">File annotations</span></div>
-<p>The Synapse annotations the pipeline sets on each file it registers, the same as the file's row's <code>annotations</code> in the receipt. Besides these, each field of the file's class in the pinned sidecar schema that holds a string, number, boolean or list of strings is an annotation of the same name, but its file handle's fields, <code>description</code> and <code>subjectIds</code>. Each <code>additionalProperty</code> extension <code>ext:&lt;namespace&gt;:&lt;key&gt;</code> is the annotation <code>ext.&lt;namespace&gt;.&lt;key&gt;</code>, a list when the file gives it more than once. A key with no value is left out. Only the pipeline's keys are compared and replaced (the run context's <code>annotationKeys</code>, the run's own below, and every key that starts with <code>ext.</code>): an annotation a curator adds to a file is kept. A file's Synapse file handle also gets <code>contentType</code>, the file's <code>encodingFormat</code>.</p>
+<p>Example:</p>
+<div class="highlight"><pre><span></span><code><span class="nt">contributors</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">user_ids</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">7000001</span><span class="p p-Indicator">]</span>
+<span class="nt">failure</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">team_ids</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">3412395</span><span class="p p-Indicator">]</span>
+</code></pre></div>
+<h2 id="fileannotations">FileAnnotations<a class="headerlink" href="#fileannotations" title="Permanent link">&para;</a></h2>
+<p><strong>File annotations.</strong> The Synapse annotations the pipeline sets on each file it registers, the same as the file's row's <code>annotations</code> in the receipt. Besides these, each field of the file's class in the pinned sidecar schema that holds a string, number, boolean or list of strings is an annotation of the same name, except <code>description</code>, <code>subjectIds</code> and the fields the file's Synapse file handle holds (such as <code>contentSize</code> and <code>md5</code>). Each <code>additionalProperty</code> extension <code>ext:&lt;namespace&gt;:&lt;key&gt;</code> is the annotation <code>ext.&lt;namespace&gt;.&lt;key&gt;</code>, a list when the file gives it more than once. A key with no value is left out. Only the pipeline's keys are compared and replaced (the run context's <code>annotationKeys</code>, the run's attribution annotations <code>sourceId</code> to <code>submittedBy</code> below, and every key that starts with <code>ext.</code>): any other annotation on a file, added in Synapse, is kept. A file's Synapse file handle also gets <code>contentType</code>, the file's <code>encodingFormat</code>.</p>
 <table>
-<tr><th>Field</th><th>Type</th><th>Default</th><th>Description</th></tr>
-<tr id="FileAnnotations.modality"><td><code>modality</code></td><td>string</td><td></td><td><b>Modality.</b> The file's class's modality, from <code>rddc_classes.json</code> (not a sidecar field).</td></tr>
-<tr id="FileAnnotations.resourceType"><td><code>resourceType</code></td><td>string</td><td></td><td><b>Resource type.</b> The sidecar's <code>resourceType</code>, for a <code>FhirNdjsonFile</code> or <code>FhirResourceFile</code>.</td></tr>
-<tr id="FileAnnotations.recordCount"><td><code>recordCount</code></td><td>integer</td><td></td><td><b>Record count.</b> The sidecar's <code>recordCount</code>, when given.</td></tr>
-<tr id="FileAnnotations.rddcFileId"><td><code>rddcFileId</code></td><td>string</td><td></td><td><b>RDDC file.</b> The file's <code>@id</code> in the sidecar.</td></tr>
-<tr id="FileAnnotations.rddcClass"><td><code>rddcClass</code></td><td>string</td><td></td><td><b>RDDC class.</b> The file's <code>additionalType</code>, without <code>rddc:</code>.</td></tr>
-<tr id="FileAnnotations.fileSetId"><td><code>fileSetId</code></td><td>string or array</td><td></td><td><b>File set.</b> The <code>@id</code> of each file set whose <code>hasPart</code> lists the file (globs do not count); a list when several.</td></tr>
-<tr id="FileAnnotations.conformsTo"><td><code>conformsTo</code></td><td>string or array</td><td></td><td><b>Conforms to.</b> Those file sets' <code>conformsTo</code>; a list when several.</td></tr>
-<tr id="FileAnnotations.directIdentifiersRemoved"><td><code>directIdentifiersRemoved</code></td><td>boolean</td><td></td><td><b>Direct identifiers removed.</b> Sensitivity: what the class fixes, else the file's, else the batch's, else the class default, else <code>false</code>.</td></tr>
-<tr id="FileAnnotations.synthetic"><td><code>synthetic</code></td><td>boolean</td><td></td><td><b>Synthetic.</b> Sensitivity: what the class fixes, else the file's, else the batch's, else the class default, else <code>false</code>.</td></tr>
-<tr id="FileAnnotations.containsDates"><td><code>containsDates</code></td><td>boolean</td><td></td><td><b>Contains dates.</b> Sensitivity: what the class fixes, else the file's, else the batch's, else the class default, else <code>true</code>.</td></tr>
-<tr id="FileAnnotations.containsSubStateGeography"><td><code>containsSubStateGeography</code></td><td>boolean</td><td></td><td><b>Contains sub-state geography.</b> Sensitivity: what the class fixes, else the file's, else the batch's, else the class default, else <code>true</code>.</td></tr>
-<tr id="FileAnnotations.containsFreeText"><td><code>containsFreeText</code></td><td>boolean</td><td></td><td><b>Contains free text.</b> Sensitivity: what the class fixes, else the file's, else the batch's, else the class default, else <code>true</code>.</td></tr>
-<tr id="FileAnnotations.containsBiometricIdentifiers"><td><code>containsBiometricIdentifiers</code></td><td>boolean</td><td></td><td><b>Contains biometric identifiers.</b> Sensitivity: what the class fixes, else the file's, else the batch's, else the class default, else <code>true</code>.</td></tr>
-<tr id="FileAnnotations.sourceId"><td><code>sourceId</code></td><td>string</td><td></td><td><b>Source.</b> The batch's <code>sourceId</code>.</td></tr>
-<tr id="FileAnnotations.batchId"><td><code>batchId</code></td><td>string</td><td></td><td><b>Batch.</b> The batch's <code>batchId</code>.</td></tr>
-<tr id="FileAnnotations.contributorId"><td><code>contributorId</code></td><td>string</td><td></td><td><b>Contributor.</b> The batch's <code>contributorId</code>.</td></tr>
-<tr id="FileAnnotations.sidecarId"><td><code>sidecarId</code></td><td>string</td><td></td><td><b>Sidecar.</b> The sidecar's <code>@id</code>.</td></tr>
-<tr id="FileAnnotations.sidecarVersion"><td><code>sidecarVersion</code></td><td>string</td><td></td><td><b>Sidecar version.</b> The sidecar's RDDC version, <code>0.1.0</code>.</td></tr>
-<tr id="FileAnnotations.submittedBy"><td><code>submittedBy</code></td><td>string</td><td></td><td><b>Submitted by.</b> The Synapse user who uploaded the sidecar with Synapse STS credentials, from the upload's CloudTrail record (the STS session name), when known.</td></tr>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>modality</code></td>
+<td>string</td>
+<td></td>
+<td><strong>Modality.</strong> The file's class's modality, from <code>rddc_classes.json</code> (not a sidecar field).</td>
+</tr>
+<tr>
+<td><code>resourceType</code></td>
+<td>string</td>
+<td></td>
+<td><strong>Resource type.</strong> The sidecar's <code>resourceType</code>, for a <code>FhirNdjsonFile</code> or <code>FhirResourceFile</code>.</td>
+</tr>
+<tr>
+<td><code>recordCount</code></td>
+<td>integer</td>
+<td></td>
+<td><strong>Record count.</strong> The sidecar's <code>recordCount</code>, when given.</td>
+</tr>
+<tr>
+<td><code>rddcFileId</code></td>
+<td>string</td>
+<td></td>
+<td><strong>RDDC file.</strong> The file's <code>@id</code> in the sidecar.</td>
+</tr>
+<tr>
+<td><code>rddcClass</code></td>
+<td>string</td>
+<td></td>
+<td><strong>RDDC class.</strong> The file's <code>additionalType</code>, without <code>rddc:</code>.</td>
+</tr>
+<tr>
+<td><code>fileSetId</code></td>
+<td>string or array</td>
+<td></td>
+<td><strong>File set.</strong> The <code>@id</code> of each file set the file is a member of (its <code>hasPart</code> lists the file, or its <code>includes</code> globs match the file's <code>contentUrl</code> and no <code>excludes</code> glob does); a list when several.</td>
+</tr>
+<tr>
+<td><code>conformsTo</code></td>
+<td>string or array</td>
+<td></td>
+<td><strong>Conforms to.</strong> The <code>conformsTo</code> of each file set the file is a member of (see <code>fileSetId</code>); a list when several.</td>
+</tr>
+<tr>
+<td><code>directIdentifiersRemoved</code></td>
+<td>boolean</td>
+<td></td>
+<td><strong>Direct identifiers removed.</strong> Sensitivity flag: the value the file's class fixes, else the file's own, else the batch's, else the class's default, else <code>false</code>.</td>
+</tr>
+<tr>
+<td><code>synthetic</code></td>
+<td>boolean</td>
+<td></td>
+<td><strong>Synthetic.</strong> Sensitivity flag: the value the file's class fixes, else the file's own, else the batch's, else the class's default, else <code>false</code>.</td>
+</tr>
+<tr>
+<td><code>containsDates</code></td>
+<td>boolean</td>
+<td></td>
+<td><strong>Contains dates.</strong> Sensitivity flag: the value the file's class fixes, else the file's own, else the batch's, else the class's default, else <code>true</code>.</td>
+</tr>
+<tr>
+<td><code>containsSubStateGeography</code></td>
+<td>boolean</td>
+<td></td>
+<td><strong>Contains sub-state geography.</strong> Sensitivity flag: the value the file's class fixes, else the file's own, else the batch's, else the class's default, else <code>true</code>.</td>
+</tr>
+<tr>
+<td><code>containsFreeText</code></td>
+<td>boolean</td>
+<td></td>
+<td><strong>Contains free text.</strong> Sensitivity flag: the value the file's class fixes, else the file's own, else the batch's, else the class's default, else <code>true</code>.</td>
+</tr>
+<tr>
+<td><code>containsBiometricIdentifiers</code></td>
+<td>boolean</td>
+<td></td>
+<td><strong>Contains biometric identifiers.</strong> Sensitivity flag: the value the file's class fixes, else the file's own, else the batch's, else the class's default, else <code>true</code>.</td>
+</tr>
+<tr>
+<td><code>sourceId</code></td>
+<td>string</td>
+<td></td>
+<td><strong>Source.</strong> The batch's <code>sourceId</code>.</td>
+</tr>
+<tr>
+<td><code>batchId</code></td>
+<td>string</td>
+<td></td>
+<td><strong>Batch.</strong> The batch's <code>batchId</code>.</td>
+</tr>
+<tr>
+<td><code>contributorId</code></td>
+<td>string</td>
+<td></td>
+<td><strong>Contributor.</strong> The batch's <code>contributorId</code>.</td>
+</tr>
+<tr>
+<td><code>sidecarId</code></td>
+<td>string</td>
+<td></td>
+<td><strong>Sidecar.</strong> The sidecar's <code>@id</code>.</td>
+</tr>
+<tr>
+<td><code>sidecarVersion</code></td>
+<td>string</td>
+<td></td>
+<td><strong>Sidecar version.</strong> The sidecar's RDDC version, <code>0.1.0</code>.</td>
+</tr>
+<tr>
+<td><code>submittedBy</code></td>
+<td>string</td>
+<td></td>
+<td><strong>Submitted by.</strong> The Synapse user who uploaded the sidecar with Synapse STS credentials, from the upload's CloudTrail record (the STS session name), when known. Set once: a file keeps the first one it gets, so whoever sends the same sidecar again does not replace it.</td>
+</tr>
+</tbody>
 </table>
-</section>
-<section id="FileStatus">
-<div><svg width="30" height="30" viewBox="0 0 30 30" fill="none" xmlns="http://www.w3.org/2000/svg">
-<path d="M4.49999 0.900281C4.16834 0.901452 3.89999 1.16981 3.89999 1.50028V28.5003C3.89999 28.6597 3.96328 28.8132 4.07578 28.9257C4.18828 29.0382 4.34062 29.1015 4.50001 29.1015H25.5C25.6594 29.1015 25.8129 29.0382 25.9254 28.9257C26.0379 28.8132 26.1012 28.6597 26.1012 28.5003V8.10028H19.4988C19.3406 8.10028 19.1871 8.037 19.0746 7.9245C18.9621 7.812 18.8988 7.65966 18.8988 7.50027V0.900269L4.49999 0.900281ZM20.0988 1.25068V6.90028H25.7484L20.0988 1.25068ZM12.0012 5.40028H16.5C16.8316 5.40028 17.1012 5.66981 17.1012 6.00145C17.1012 6.3331 16.8316 6.60145 16.5 6.60145H12.0012C11.6695 6.60145 11.4 6.33309 11.4 6.00145C11.4 5.6698 11.6696 5.40028 12.0012 5.40028ZM8.99999 9.90028H21C21.3316 9.90028 21.6012 10.1698 21.6012 10.5014C21.6012 10.8331 21.3316 11.1014 21 11.1014H8.99999C8.66834 11.1014 8.39999 10.8331 8.39999 10.5014C8.39999 10.1698 8.66835 9.90028 8.99999 9.90028ZM8.99999 14.4003H21C21.3316 14.4003 21.6012 14.6698 21.6012 15.0014C21.6012 15.3331 21.3316 15.6014 21 15.6014H8.99999C8.66834 15.6014 8.39999 15.3331 8.39999 15.0014C8.39999 14.6698 8.66835 14.4003 8.99999 14.4003ZM8.99999 18.9003H21C21.3316 18.9003 21.6012 19.1698 21.6012 19.5014C21.6012 19.8331 21.3316 20.1014 21 20.1014H8.99999C8.66834 20.1014 8.39999 19.8331 8.39999 19.5014C8.39999 19.1698 8.66835 18.9003 8.99999 18.9003ZM8.99999 23.4003H21C21.3316 23.4003 21.6012 23.6698 21.6012 24.0014C21.6012 24.3331 21.3316 24.6014 21 24.6014H8.99999C8.66834 24.6014 8.39999 24.3331 8.39999 24.0014C8.39999 23.6698 8.66835 23.4003 8.99999 23.4003Z" fill="#ABABAC"/>
-</svg><h2>FileStatus</h2><span class="title">File status</span></div>
-<p>A report row's <code>status</code>: what its file is after the run.</p>
+<h2 id="filestatus">FileStatus<a class="headerlink" href="#filestatus" title="Permanent link">&para;</a></h2>
+<p><strong>File status.</strong> A report row's <code>status</code>: what its file is after the run.</p>
 <table>
-<tr><th>Value</th><th>Description</th></tr>
-<tr id="FileStatus.null"><td><code>null</code></td><td><b>Qualifies.</b> In the receipt only: the file has no finding, so it is listed for registering.</td></tr>
-<tr id="FileStatus.REGISTERED"><td><code>REGISTERED</code></td><td><b>Registered.</b> The file is in Synapse: <code>message</code> is <code>created</code>, <code>new version</code>, <code>metadata updated</code>, <code>annotations updated</code>, <code>provenance linked</code> or <code>unchanged</code>.</td></tr>
-<tr id="FileStatus.MISSING"><td><code>MISSING</code></td><td><b>Missing.</b> The file is in the sidecar, not in S3. Not registered.</td></tr>
-<tr id="FileStatus.SIZE_MISMATCH"><td><code>SIZE_MISMATCH</code></td><td><b>Size mismatch.</b> The file has an S3 size other than its <code>contentSize</code>, or a <code>contentSize</code> that is not <code>&lt;n&gt; B</code>. Not registered.</td></tr>
-<tr id="FileStatus.CHECKSUM_MISSING"><td><code>CHECKSUM_MISSING</code></td><td><b>Checksum missing.</b> The file has no <code>md5</code>, or one that is not 32 lowercase hex digits. Not registered.</td></tr>
-<tr id="FileStatus.UNEXPECTED"><td><code>UNEXPECTED</code></td><td><b>Unexpected.</b> The file is in S3, not in the sidecar, or is another sidecar. Not registered.</td></tr>
-<tr id="FileStatus.METADATA_MISSING"><td><code>METADATA_MISSING</code></td><td><b>Metadata missing.</b> The sidecar's row when no <code>submittedBy</code> is known (<code>missingMetadata</code> is <code>["submittedBy"]</code>), or a file whose annotations do not follow the project's <code>metadata_schema</code>: <code>missingMetadata</code> lists the keys that fail, and <code>message</code> the errors. Not registered.</td></tr>
-<tr id="FileStatus.ERROR"><td><code>ERROR</code></td><td><b>Error.</b> The sidecar's row of a rejected batch, with every issue in <code>message</code>, a file not registered because of it, or a file that failed (<code>indexing failed</code>) or was not processed (<code>not processed</code>).</td></tr>
-<tr id="FileStatus.ORPHANED"><td><code>ORPHANED</code></td><td><b>Orphaned.</b> A file under the batch's Synapse folder that is in neither the sidecar nor S3. It is not deleted.</td></tr>
+<thead>
+<tr>
+<th>Value</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>null</code></td>
+<td><strong>Qualifies.</strong> In the receipt only: the file has no finding, so it is listed for registering.</td>
+</tr>
+<tr>
+<td><code>REGISTERED</code></td>
+<td><strong>Registered.</strong> The file is in Synapse: <code>message</code> is <code>created</code>, <code>new version</code>, <code>metadata updated</code>, <code>annotations updated</code>, <code>provenance linked</code> or <code>unchanged</code>.</td>
+</tr>
+<tr>
+<td><code>MISSING</code></td>
+<td><strong>Missing.</strong> The file is in the sidecar, not in S3. Not registered.</td>
+</tr>
+<tr>
+<td><code>SIZE_MISMATCH</code></td>
+<td><strong>Size mismatch.</strong> The file has an S3 size other than its <code>contentSize</code>, or a <code>contentSize</code> that is not <code>&lt;n&gt; B</code>. Not registered.</td>
+</tr>
+<tr>
+<td><code>CHECKSUM_MISSING</code></td>
+<td><strong>Checksum missing.</strong> The file has no <code>md5</code>, or one that is not 32 lowercase hex digits. Not registered.</td>
+</tr>
+<tr>
+<td><code>UNEXPECTED</code></td>
+<td><strong>Unexpected.</strong> The file is in S3, not in the sidecar, or is another sidecar. Not registered.</td>
+</tr>
+<tr>
+<td><code>METADATA_MISSING</code></td>
+<td><strong>Metadata missing.</strong> The sidecar's row when no <code>submittedBy</code> is known (<code>missingMetadata</code> is <code>["submittedBy"]</code>), or a file whose annotations do not follow the project's <code>metadata_schema</code>: <code>missingMetadata</code> lists the keys that fail, and <code>message</code> the errors. Not registered.</td>
+</tr>
+<tr>
+<td><code>ERROR</code></td>
+<td><strong>Error.</strong> The sidecar's row of a rejected batch, with every issue in <code>message</code>; a file not registered because its batch was rejected; or a file that failed (<code>indexing failed</code>) or got no result because its Map batch, or the whole Map, never ran (<code>not processed</code>).</td>
+</tr>
+<tr>
+<td><code>ORPHANED</code></td>
+<td><strong>Orphaned.</strong> A file under the batch's Synapse folder that is in neither the sidecar nor S3. It is not deleted.</td>
+</tr>
+</tbody>
 </table>
-</section>
-<section id="Outcome">
-<div><svg width="30" height="30" viewBox="0 0 30 30" fill="none" xmlns="http://www.w3.org/2000/svg">
-<path d="M4.49999 0.900281C4.16834 0.901452 3.89999 1.16981 3.89999 1.50028V28.5003C3.89999 28.6597 3.96328 28.8132 4.07578 28.9257C4.18828 29.0382 4.34062 29.1015 4.50001 29.1015H25.5C25.6594 29.1015 25.8129 29.0382 25.9254 28.9257C26.0379 28.8132 26.1012 28.6597 26.1012 28.5003V8.10028H19.4988C19.3406 8.10028 19.1871 8.037 19.0746 7.9245C18.9621 7.812 18.8988 7.65966 18.8988 7.50027V0.900269L4.49999 0.900281ZM20.0988 1.25068V6.90028H25.7484L20.0988 1.25068ZM12.0012 5.40028H16.5C16.8316 5.40028 17.1012 5.66981 17.1012 6.00145C17.1012 6.3331 16.8316 6.60145 16.5 6.60145H12.0012C11.6695 6.60145 11.4 6.33309 11.4 6.00145C11.4 5.6698 11.6696 5.40028 12.0012 5.40028ZM8.99999 9.90028H21C21.3316 9.90028 21.6012 10.1698 21.6012 10.5014C21.6012 10.8331 21.3316 11.1014 21 11.1014H8.99999C8.66834 11.1014 8.39999 10.8331 8.39999 10.5014C8.39999 10.1698 8.66835 9.90028 8.99999 9.90028ZM8.99999 14.4003H21C21.3316 14.4003 21.6012 14.6698 21.6012 15.0014C21.6012 15.3331 21.3316 15.6014 21 15.6014H8.99999C8.66834 15.6014 8.39999 15.3331 8.39999 15.0014C8.39999 14.6698 8.66835 14.4003 8.99999 14.4003ZM8.99999 18.9003H21C21.3316 18.9003 21.6012 19.1698 21.6012 19.5014C21.6012 19.8331 21.3316 20.1014 21 20.1014H8.99999C8.66834 20.1014 8.39999 19.8331 8.39999 19.5014C8.39999 19.1698 8.66835 18.9003 8.99999 18.9003ZM8.99999 23.4003H21C21.3316 23.4003 21.6012 23.6698 21.6012 24.0014C21.6012 24.3331 21.3316 24.6014 21 24.6014H8.99999C8.66834 24.6014 8.39999 24.3331 8.39999 24.0014C8.39999 23.6698 8.66835 23.4003 8.99999 23.4003Z" fill="#ABABAC"/>
-</svg><h2>Outcome</h2><span class="title">Outcome</span></div>
-<p>A run's outcome, Finalize's <code>outcome</code>.</p>
+<h2 id="outcome">Outcome<a class="headerlink" href="#outcome" title="Permanent link">&para;</a></h2>
+<p><strong>Outcome.</strong> A run's outcome, Finalize's <code>outcome</code>.</p>
 <table>
-<tr><th>Value</th><th>Description</th></tr>
-<tr id="Outcome.SUCCEEDED"><td><code>SUCCEEDED</code></td><td><b>Succeeded.</b> Every row qualified or is <code>REGISTERED</code>.</td></tr>
-<tr id="Outcome.SUCCEEDED_WITH_FINDINGS"><td><code>SUCCEEDED_WITH_FINDINGS</code></td><td><b>Succeeded with findings.</b> The batch was rejected, or a row has another status. The execution succeeds.</td></tr>
-<tr id="Outcome.FAILED"><td><code>FAILED</code></td><td><b>Failed.</b> A step failed, a file is <code>ERROR</code> in a batch that was not rejected, or the report could not be published. The execution fails, which emails <code>ALARM_EMAIL</code>.</td></tr>
+<thead>
+<tr>
+<th>Value</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>SUCCEEDED</code></td>
+<td><strong>Succeeded.</strong> Every row qualified or is <code>REGISTERED</code>.</td>
+</tr>
+<tr>
+<td><code>SUCCEEDED_WITH_FINDINGS</code></td>
+<td><strong>Succeeded with findings.</strong> The batch was rejected, or a row's status is neither <code>REGISTERED</code> nor null (qualified). The execution succeeds.</td>
+</tr>
+<tr>
+<td><code>FAILED</code></td>
+<td><strong>Failed.</strong> A step failed, a file is <code>ERROR</code> in a batch that was not rejected, or the report could not be published. The execution fails, which emails <code>ALARM_EMAIL</code>.</td>
+</tr>
+</tbody>
 </table>
-</section>
-<section id="OutcomeRow">
-<div><svg width="30" height="30" viewBox="0 0 30 30" fill="none" xmlns="http://www.w3.org/2000/svg">
-<path d="M4.49999 0.900281C4.16834 0.901452 3.89999 1.16981 3.89999 1.50028V28.5003C3.89999 28.6597 3.96328 28.8132 4.07578 28.9257C4.18828 29.0382 4.34062 29.1015 4.50001 29.1015H25.5C25.6594 29.1015 25.8129 29.0382 25.9254 28.9257C26.0379 28.8132 26.1012 28.6597 26.1012 28.5003V8.10028H19.4988C19.3406 8.10028 19.1871 8.037 19.0746 7.9245C18.9621 7.812 18.8988 7.65966 18.8988 7.50027V0.900269L4.49999 0.900281ZM20.0988 1.25068V6.90028H25.7484L20.0988 1.25068ZM12.0012 5.40028H16.5C16.8316 5.40028 17.1012 5.66981 17.1012 6.00145C17.1012 6.3331 16.8316 6.60145 16.5 6.60145H12.0012C11.6695 6.60145 11.4 6.33309 11.4 6.00145C11.4 5.6698 11.6696 5.40028 12.0012 5.40028ZM8.99999 9.90028H21C21.3316 9.90028 21.6012 10.1698 21.6012 10.5014C21.6012 10.8331 21.3316 11.1014 21 11.1014H8.99999C8.66834 11.1014 8.39999 10.8331 8.39999 10.5014C8.39999 10.1698 8.66835 9.90028 8.99999 9.90028ZM8.99999 14.4003H21C21.3316 14.4003 21.6012 14.6698 21.6012 15.0014C21.6012 15.3331 21.3316 15.6014 21 15.6014H8.99999C8.66834 15.6014 8.39999 15.3331 8.39999 15.0014C8.39999 14.6698 8.66835 14.4003 8.99999 14.4003ZM8.99999 18.9003H21C21.3316 18.9003 21.6012 19.1698 21.6012 19.5014C21.6012 19.8331 21.3316 20.1014 21 20.1014H8.99999C8.66834 20.1014 8.39999 19.8331 8.39999 19.5014C8.39999 19.1698 8.66835 18.9003 8.99999 18.9003ZM8.99999 23.4003H21C21.3316 23.4003 21.6012 23.6698 21.6012 24.0014C21.6012 24.3331 21.3316 24.6014 21 24.6014H8.99999C8.66834 24.6014 8.39999 24.3331 8.39999 24.0014C8.39999 23.6698 8.66835 23.4003 8.99999 23.4003Z" fill="#ABABAC"/>
-</svg><h2>OutcomeRow</h2><span class="title">Outcome row</span></div>
-<p>One of a run outcome's <code>rows</code>: a report row (ReportRow), with its annotations in <code>annotations</code>, and <code>error</code>, which the report leaves out.</p>
+<h2 id="outcomerow">OutcomeRow<a class="headerlink" href="#outcomerow" title="Permanent link">&para;</a></h2>
+<p><strong>Outcome row.</strong> One of a run outcome's <code>rows</code>: a report row (ReportRow), with its annotations in <code>annotations</code>, and <code>error</code>, which the report leaves out.</p>
 <table>
-<tr><th>Field</th><th>Type</th><th>Default</th><th>Description</th></tr>
-<tr id="OutcomeRow.error"><td><code>error</code><br>required</td><td>string or null</td><td></td><td><b>Error.</b> A failed file's error (an <code>ERROR</code> row whose message is <code>indexing failed (&lt;type&gt;)</code>): its exception's type and message, at most 500 characters, as Sync's <code>file_sync</code> line logs it. The report, which anyone who can view the project can read, leaves it out. Null for any other row, and for each file of a failed Map batch (<code>cause</code> has the first failed batch's error).</td></tr>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>error</code> (required)</td>
+<td>string or null</td>
+<td></td>
+<td><strong>Error.</strong> A failed file's error (an <code>ERROR</code> row whose message is <code>indexing failed (&lt;type&gt;)</code>): its exception's type and message, at most 500 characters, as Sync's <code>file_sync</code> line logs it. The report, which anyone who can view the project can read, leaves it out. Null for any other row, and for each file of a failed Map batch (<code>cause</code> has the first failed batch's error).</td>
+</tr>
+</tbody>
 </table>
-</section>
-<section id="ReportRow">
-<div><svg width="30" height="30" viewBox="0 0 30 30" fill="none" xmlns="http://www.w3.org/2000/svg">
-<path d="M4.49999 0.900281C4.16834 0.901452 3.89999 1.16981 3.89999 1.50028V28.5003C3.89999 28.6597 3.96328 28.8132 4.07578 28.9257C4.18828 29.0382 4.34062 29.1015 4.50001 29.1015H25.5C25.6594 29.1015 25.8129 29.0382 25.9254 28.9257C26.0379 28.8132 26.1012 28.6597 26.1012 28.5003V8.10028H19.4988C19.3406 8.10028 19.1871 8.037 19.0746 7.9245C18.9621 7.812 18.8988 7.65966 18.8988 7.50027V0.900269L4.49999 0.900281ZM20.0988 1.25068V6.90028H25.7484L20.0988 1.25068ZM12.0012 5.40028H16.5C16.8316 5.40028 17.1012 5.66981 17.1012 6.00145C17.1012 6.3331 16.8316 6.60145 16.5 6.60145H12.0012C11.6695 6.60145 11.4 6.33309 11.4 6.00145C11.4 5.6698 11.6696 5.40028 12.0012 5.40028ZM8.99999 9.90028H21C21.3316 9.90028 21.6012 10.1698 21.6012 10.5014C21.6012 10.8331 21.3316 11.1014 21 11.1014H8.99999C8.66834 11.1014 8.39999 10.8331 8.39999 10.5014C8.39999 10.1698 8.66835 9.90028 8.99999 9.90028ZM8.99999 14.4003H21C21.3316 14.4003 21.6012 14.6698 21.6012 15.0014C21.6012 15.3331 21.3316 15.6014 21 15.6014H8.99999C8.66834 15.6014 8.39999 15.3331 8.39999 15.0014C8.39999 14.6698 8.66835 14.4003 8.99999 14.4003ZM8.99999 18.9003H21C21.3316 18.9003 21.6012 19.1698 21.6012 19.5014C21.6012 19.8331 21.3316 20.1014 21 20.1014H8.99999C8.66834 20.1014 8.39999 19.8331 8.39999 19.5014C8.39999 19.1698 8.66835 18.9003 8.99999 18.9003ZM8.99999 23.4003H21C21.3316 23.4003 21.6012 23.6698 21.6012 24.0014C21.6012 24.3331 21.3316 24.6014 21 24.6014H8.99999C8.66834 24.6014 8.39999 24.3331 8.39999 24.0014C8.39999 23.6698 8.66835 23.4003 8.99999 23.4003Z" fill="#ABABAC"/>
-</svg><h2>ReportRow</h2><span class="title">Report row</span></div>
-<p>One row of a run's report: in its receipt's <code>rows</code>, and as a record of the batch's RecordSet, <code>intake-report &lt;sourceId&gt; &lt;batchId&gt;</code> in the project's <code>intake-reports</code> folder, keyed by <code>batchId</code> and <code>relativePath</code>. One per file in the sidecar, in S3 or under the batch's Synapse folder, plus the sidecar's own row when it has an issue or a warning. Its columns are in this order, then one column per annotation key a row has (FileAnnotations), sorted. In the CSV, a list is JSON, a boolean <code>true</code> or <code>false</code>, and a missing value an empty cell.</p>
+<h2 id="reportrow">ReportRow<a class="headerlink" href="#reportrow" title="Permanent link">&para;</a></h2>
+<p><strong>Report row.</strong> One row of a run's report: in its receipt's <code>rows</code>, and as a record of the batch's RecordSet, <code>intake-report &lt;sourceId&gt; &lt;batchId&gt;</code> in the project's <code>intake-reports</code> folder, keyed by <code>batchId</code> and <code>relativePath</code>. The report has one row per file in the sidecar, in S3 or under the batch's Synapse folder, plus the sidecar's own row when the batch is rejected or its uploader is unknown. The report's columns are the fields below, in order, then one column per annotation key a row has (FileAnnotations), sorted. In the RecordSet's CSV, a list is JSON, a boolean <code>true</code> or <code>false</code>, and a missing value an empty cell.</p>
 <table>
-<tr><th>Field</th><th>Type</th><th>Default</th><th>Description</th></tr>
-<tr id="ReportRow.batchId"><td><code>batchId</code><br>required</td><td>string</td><td></td><td><b>Batch.</b> The run context's <code>batchId</code>.</td></tr>
-<tr id="ReportRow.relativePath"><td><code>relativePath</code><br>required</td><td>string</td><td></td><td><b>Relative path.</b> The file's path, relative to the batch folder.</td></tr>
-<tr id="ReportRow.status"><td><code>status</code><br>required</td><td><a href="#FileStatus">FileStatus</a></td><td></td><td><b>Status.</b> What the file is after the run.</td></tr>
-<tr id="ReportRow.expectedSize"><td><code>expectedSize</code><br>required</td><td>integer or null</td><td></td><td><b>Expected size.</b> The sidecar's <code>contentSize</code>, in bytes.</td></tr>
-<tr id="ReportRow.observedSize"><td><code>observedSize</code><br>required</td><td>integer or null</td><td></td><td><b>Observed size.</b> The size S3 lists, in bytes.</td></tr>
-<tr id="ReportRow.expectedMd5"><td><code>expectedMd5</code><br>required</td><td>string or null</td><td></td><td><b>Expected MD5.</b> The sidecar's <code>md5</code>.</td></tr>
-<tr id="ReportRow.checksumVerification"><td><code>checksumVerification</code><br>required</td><td>string<br>always "UNVERIFIED"</td><td></td><td><b>Checksum verification.</b> Always <code>UNVERIFIED</code>: no MD5 is ever verified.</td></tr>
-<tr id="ReportRow.missingMetadata"><td><code>missingMetadata</code><br>required</td><td>array of string</td><td></td><td><b>Missing metadata.</b> The metadata keys the file lacks.</td></tr>
-<tr id="ReportRow.s3VersionId"><td><code>s3VersionId</code><br>required</td><td>string or null</td><td></td><td><b>S3 version.</b> The S3 version ID of the file's latest version.</td></tr>
-<tr id="ReportRow.fileHandleId"><td><code>fileHandleId</code><br>required</td><td>string or null</td><td></td><td><b>File handle.</b> The file's Synapse file handle ID.</td></tr>
-<tr id="ReportRow.entityId"><td><code>entityId</code><br>required</td><td>string or null</td><td></td><td><b>Entity.</b> The file's Synapse entity and version, <code>syn&lt;id&gt;.&lt;version&gt;</code>.</td></tr>
-<tr id="ReportRow.message"><td><code>message</code><br>required</td><td>string or null</td><td></td><td><b>Message.</b> Why the file has its status: every finding, or every issue on a rejected sidecar's row.</td></tr>
-<tr id="ReportRow.*"><td><code>*</code></td><td>any</td><td></td><td><b>Annotation.</b> One column per annotation key a row has (FileAnnotations); in the receipt, the row's <code>annotations</code>.</td></tr>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>batchId</code> (required)</td>
+<td>string</td>
+<td></td>
+<td><strong>Batch.</strong> The run context's <code>batchId</code>.</td>
+</tr>
+<tr>
+<td><code>relativePath</code> (required)</td>
+<td>string</td>
+<td></td>
+<td><strong>Relative path.</strong> The file's path, relative to the batch folder.</td>
+</tr>
+<tr>
+<td><code>status</code> (required)</td>
+<td><a href="#filestatus">FileStatus</a></td>
+<td></td>
+<td><strong>Status.</strong> What the file is after the run.</td>
+</tr>
+<tr>
+<td><code>expectedSize</code> (required)</td>
+<td>integer or null</td>
+<td></td>
+<td><strong>Expected size.</strong> The sidecar's <code>contentSize</code>, in bytes.</td>
+</tr>
+<tr>
+<td><code>observedSize</code> (required)</td>
+<td>integer or null</td>
+<td></td>
+<td><strong>Observed size.</strong> The size S3 lists, in bytes.</td>
+</tr>
+<tr>
+<td><code>expectedMd5</code> (required)</td>
+<td>string or null</td>
+<td></td>
+<td><strong>Expected MD5.</strong> The sidecar's <code>md5</code>.</td>
+</tr>
+<tr>
+<td><code>checksumVerification</code> (required)</td>
+<td>string<br>always "UNVERIFIED"</td>
+<td></td>
+<td><strong>Checksum verification.</strong> Always <code>UNVERIFIED</code>: no MD5 is ever verified.</td>
+</tr>
+<tr>
+<td><code>missingMetadata</code> (required)</td>
+<td>array of string</td>
+<td></td>
+<td><strong>Missing metadata.</strong> The metadata keys the file lacks, or that fail the project's <code>metadata_schema</code>.</td>
+</tr>
+<tr>
+<td><code>s3VersionId</code> (required)</td>
+<td>string or null</td>
+<td></td>
+<td><strong>S3 version.</strong> The S3 version ID of the file's latest version.</td>
+</tr>
+<tr>
+<td><code>fileHandleId</code> (required)</td>
+<td>string or null</td>
+<td></td>
+<td><strong>File handle.</strong> The file's Synapse file handle ID.</td>
+</tr>
+<tr>
+<td><code>entityId</code> (required)</td>
+<td>string or null</td>
+<td></td>
+<td><strong>Entity.</strong> The file's Synapse entity and version, <code>syn&lt;id&gt;.&lt;version&gt;</code>.</td>
+</tr>
+<tr>
+<td><code>message</code> (required)</td>
+<td>string or null</td>
+<td></td>
+<td><strong>Message.</strong> Why the file has its status: every finding, or every issue on a rejected sidecar's row.</td>
+</tr>
+<tr>
+<td><code>*</code></td>
+<td>any</td>
+<td></td>
+<td><strong>Annotation.</strong> One column per annotation key a row has (FileAnnotations); in the receipt, the row's <code>annotations</code>.</td>
+</tr>
+</tbody>
 </table>
-</section>
-<section id="RunContext">
-<div><svg width="30" height="30" viewBox="0 0 30 30" fill="none" xmlns="http://www.w3.org/2000/svg">
-<path d="M4.49999 0.900281C4.16834 0.901452 3.89999 1.16981 3.89999 1.50028V28.5003C3.89999 28.6597 3.96328 28.8132 4.07578 28.9257C4.18828 29.0382 4.34062 29.1015 4.50001 29.1015H25.5C25.6594 29.1015 25.8129 29.0382 25.9254 28.9257C26.0379 28.8132 26.1012 28.6597 26.1012 28.5003V8.10028H19.4988C19.3406 8.10028 19.1871 8.037 19.0746 7.9245C18.9621 7.812 18.8988 7.65966 18.8988 7.50027V0.900269L4.49999 0.900281ZM20.0988 1.25068V6.90028H25.7484L20.0988 1.25068ZM12.0012 5.40028H16.5C16.8316 5.40028 17.1012 5.66981 17.1012 6.00145C17.1012 6.3331 16.8316 6.60145 16.5 6.60145H12.0012C11.6695 6.60145 11.4 6.33309 11.4 6.00145C11.4 5.6698 11.6696 5.40028 12.0012 5.40028ZM8.99999 9.90028H21C21.3316 9.90028 21.6012 10.1698 21.6012 10.5014C21.6012 10.8331 21.3316 11.1014 21 11.1014H8.99999C8.66834 11.1014 8.39999 10.8331 8.39999 10.5014C8.39999 10.1698 8.66835 9.90028 8.99999 9.90028ZM8.99999 14.4003H21C21.3316 14.4003 21.6012 14.6698 21.6012 15.0014C21.6012 15.3331 21.3316 15.6014 21 15.6014H8.99999C8.66834 15.6014 8.39999 15.3331 8.39999 15.0014C8.39999 14.6698 8.66835 14.4003 8.99999 14.4003ZM8.99999 18.9003H21C21.3316 18.9003 21.6012 19.1698 21.6012 19.5014C21.6012 19.8331 21.3316 20.1014 21 20.1014H8.99999C8.66834 20.1014 8.39999 19.8331 8.39999 19.5014C8.39999 19.1698 8.66835 18.9003 8.99999 18.9003ZM8.99999 23.4003H21C21.3316 23.4003 21.6012 23.6698 21.6012 24.0014C21.6012 24.3331 21.3316 24.6014 21 24.6014H8.99999C8.66834 24.6014 8.39999 24.3331 8.39999 24.0014C8.39999 23.6698 8.66835 23.4003 8.99999 23.4003Z" fill="#ABABAC"/>
-</svg><h2>RunContext</h2><span class="title">Run context</span></div>
-<p>Prepare's output, the only thing the run's later states read; also the <code>runContext</code> of the run's receipt, <code>runs/&lt;runId&gt;/receipt.json</code> in the results bucket. The project, account and IDs come from config, never from the sidecar.</p>
+<h2 id="runcontext">RunContext<a class="headerlink" href="#runcontext" title="Permanent link">&para;</a></h2>
+<p><strong>Run context.</strong> Prepare's output, the only thing the run's later states read; also the <code>runContext</code> of the run's receipt, <code>runs/&lt;runId&gt;/receipt.json</code> in the results bucket. The project, account and IDs come from config, never from the sidecar.</p>
 <table>
-<tr><th>Field</th><th>Type</th><th>Default</th><th>Description</th></tr>
-<tr id="RunContext.runId"><td><code>runId</code><br>required</td><td>string</td><td></td><td><b>Run ID.</b> The Step Functions execution's name.</td></tr>
-<tr id="RunContext.executionArn"><td><code>executionArn</code><br>required</td><td>string</td><td></td><td><b>Execution ARN.</b> The Step Functions execution's ARN.</td></tr>
-<tr id="RunContext.startTime"><td><code>startTime</code><br>required</td><td>string<br>format date-time</td><td></td><td><b>Start time.</b> When the execution started (ISO 8601), for Finalize's run duration.</td></tr>
-<tr id="RunContext.bucket"><td><code>bucket</code><br>required</td><td>string</td><td></td><td><b>Bucket.</b> The sidecar's bucket, a <code>BUCKETS</code> <code>bucket_name</code>.</td></tr>
-<tr id="RunContext.prefix"><td><code>prefix</code><br>required</td><td>string</td><td></td><td><b>Batch folder.</b> The sidecar's folder, which is the batch, ending in <code>/</code>; empty for a sidecar at the bucket's root, which is rejected.</td></tr>
-<tr id="RunContext.sidecarKey"><td><code>sidecarKey</code><br>required</td><td>string</td><td></td><td><b>Sidecar key.</b> The sidecar's S3 key.</td></tr>
-<tr id="RunContext.sidecarVersionId"><td><code>sidecarVersionId</code><br>required</td><td>string or null</td><td></td><td><b>Sidecar version.</b> The sidecar's S3 version ID; null when the bucket is not versioned.</td></tr>
-<tr id="RunContext.sidecarRequestId"><td><code>sidecarRequestId</code><br>required</td><td>string</td><td></td><td><b>Sidecar upload request.</b> The S3 request ID of the sidecar's upload, which its CloudTrail record has too: WaitForSubmitter finds the uploader by it.</td></tr>
-<tr id="RunContext.sourceId"><td><code>sourceId</code><br>required</td><td>string</td><td></td><td><b>Source.</b> The bucket's <code>source_id</code>.</td></tr>
-<tr id="RunContext.contributorId"><td><code>contributorId</code><br>required</td><td>string</td><td></td><td><b>Contributor.</b> The bucket's <code>contributor_id</code>.</td></tr>
-<tr id="RunContext.batchId"><td><code>batchId</code><br>required</td><td>string</td><td></td><td><b>Batch.</b> The name of the batch's report and tasks: the sidecar's <code>batchId</code> if its <code>url</code> is its own folder, else a name made from the folder (<code>_root</code> for the bucket's root).</td></tr>
-<tr id="RunContext.folderBatchId"><td><code>folderBatchId</code><br>required</td><td>string</td><td></td><td><b>Folder batch.</b> The name made from the batch's folder, which names its report, tasks and message instead of <code>batchId</code> when another folder holds that <code>batchId</code> (Finalize).</td></tr>
-<tr id="RunContext.sidecarId"><td><code>sidecarId</code><br>required</td><td>string or null</td><td></td><td><b>Sidecar.</b> The sidecar's <code>@id</code>, which every file the run indexes is annotated with; null for a rejected batch.</td></tr>
-<tr id="RunContext.sidecarVersion"><td><code>sidecarVersion</code><br>required</td><td>string or null</td><td></td><td><b>Sidecar version.</b> The sidecar's RDDC version, which every file the run indexes is annotated with; null for a rejected batch.</td></tr>
-<tr id="RunContext.projectName"><td><code>projectName</code><br>required</td><td>string</td><td></td><td><b>Project.</b> The name of the bucket's Synapse project.</td></tr>
-<tr id="RunContext.runAsPrincipalId"><td><code>runAsPrincipalId</code><br>required</td><td>string</td><td></td><td><b>Service account.</b> The bucket's <code>service_account_id</code>, which every Synapse call is made as.</td></tr>
-<tr id="RunContext.patSecretArn"><td><code>patSecretArn</code><br>required</td><td>string</td><td></td><td><b>PAT secret.</b> The ARN of the pipeline's secret holding the service account's Synapse PAT.</td></tr>
-<tr id="RunContext.filesAssigneeId"><td><code>filesAssigneeId</code><br>required</td><td>string or null</td><td></td><td><b>Files assignee.</b> The principal the batch's files task is assigned to: the project's <code>assignees.files</code>; null: unassigned.</td></tr>
-<tr id="RunContext.metadataSchema"><td><code>metadataSchema</code><br>required</td><td>string or null</td><td></td><td><b>Metadata schema.</b> The project's <code>metadata_schema</code>, which each file's annotations must follow; null: none.</td></tr>
-<tr id="RunContext.reportSchema"><td><code>reportSchema</code><br>required</td><td>string or null</td><td></td><td><b>Report schema.</b> The project's <code>report_schema</code>, which Finalize binds to the batch's RecordSet; null: none.</td></tr>
-<tr id="RunContext.notify"><td><code>notify</code><br>required</td><td>map of array of string</td><td></td><td><b>Notify.</b> The project's <code>notify</code>, every list with its principals' IDs, teams and users alike.</td></tr>
-<tr id="RunContext.annotationKeys"><td><code>annotationKeys</code><br>required</td><td>array of string</td><td></td><td><b>Annotation keys.</b> The file annotations (FileAnnotations) the run owns, sorted: every one that <code>receipt.file_metadata</code> can set from a file's sidecar entry and class. Sync compares and replaces only these, those under <code>ext.</code> and the run's own attribution annotations.</td></tr>
-<tr id="RunContext.receiptKey"><td><code>receiptKey</code><br>required</td><td>string</td><td></td><td><b>Receipt.</b> The run's receipt in the results bucket: <code>runs/&lt;runId&gt;/receipt.json</code>, with the run context, the issues and the report rows.</td></tr>
-<tr id="RunContext.itemsKey"><td><code>itemsKey</code><br>required</td><td>string</td><td></td><td><b>Items.</b> The files to register, in the results bucket: <code>runs/&lt;runId&gt;/items.json</code>; empty when the batch is rejected.</td></tr>
-<tr id="RunContext.mapResultsPrefix"><td><code>mapResultsPrefix</code><br>required</td><td>string</td><td></td><td><b>Map results.</b> Where the Distributed Map writes its results, for Finalize: <code>runs/&lt;runId&gt;/map</code> in the results bucket.</td></tr>
-<tr id="RunContext.itemCount"><td><code>itemCount</code><br>required</td><td>integer<br>at least 0</td><td></td><td><b>Item count.</b> How many files are listed for registering.</td></tr>
-<tr id="RunContext.rejected"><td><code>rejected</code><br>required</td><td>boolean</td><td></td><td><b>Rejected.</b> Whether the batch is rejected: then no file is registered.</td></tr>
-<tr id="RunContext.busy"><td><code>busy</code><br>required</td><td>boolean</td><td></td><td><b>Busy.</b> Whether another execution holds the batch folder's lock: then this one ends at once, as <code>BatchBusy</code>, and does nothing else.</td></tr>
-<tr id="RunContext.traceparent"><td><code>traceparent</code><br>required</td><td>string</td><td></td><td><b>Trace parent.</b> The W3C traceparent of Prepare's span, the root of the run's trace, so that each later state's span is its child; empty when tracing is off.</td></tr>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>runId</code> (required)</td>
+<td>string</td>
+<td></td>
+<td><strong>Run ID.</strong> The Step Functions execution's name.</td>
+</tr>
+<tr>
+<td><code>executionArn</code> (required)</td>
+<td>string</td>
+<td></td>
+<td><strong>Execution ARN.</strong> The Step Functions execution's ARN.</td>
+</tr>
+<tr>
+<td><code>startTime</code> (required)</td>
+<td>string<br>format date-time</td>
+<td></td>
+<td><strong>Start time.</strong> When the execution started (ISO 8601), for Finalize's run duration.</td>
+</tr>
+<tr>
+<td><code>bucket</code> (required)</td>
+<td>string</td>
+<td></td>
+<td><strong>Bucket.</strong> The sidecar's bucket, a <code>BUCKETS</code> <code>bucket_name</code>.</td>
+</tr>
+<tr>
+<td><code>prefix</code> (required)</td>
+<td>string</td>
+<td></td>
+<td><strong>Batch folder.</strong> The sidecar's folder, which is the batch, ending in <code>/</code>; empty for a sidecar at the bucket's root, which is rejected.</td>
+</tr>
+<tr>
+<td><code>sidecarKey</code> (required)</td>
+<td>string</td>
+<td></td>
+<td><strong>Sidecar key.</strong> The sidecar's S3 key.</td>
+</tr>
+<tr>
+<td><code>sidecarVersionId</code> (required)</td>
+<td>string or null</td>
+<td></td>
+<td><strong>Sidecar version.</strong> The sidecar's S3 version ID; null when the bucket is not versioned.</td>
+</tr>
+<tr>
+<td><code>sidecarRequestId</code> (required)</td>
+<td>string</td>
+<td></td>
+<td><strong>Sidecar upload request.</strong> The S3 request ID of the sidecar's upload, which its CloudTrail record has too: WaitForSubmitter finds the uploader by it.</td>
+</tr>
+<tr>
+<td><code>sourceId</code> (required)</td>
+<td>string</td>
+<td></td>
+<td><strong>Source.</strong> The bucket's <code>source_id</code>.</td>
+</tr>
+<tr>
+<td><code>contributorId</code> (required)</td>
+<td>string</td>
+<td></td>
+<td><strong>Contributor.</strong> The bucket's <code>contributor_id</code>.</td>
+</tr>
+<tr>
+<td><code>batchId</code> (required)</td>
+<td>string</td>
+<td></td>
+<td><strong>Batch.</strong> The name of the batch's report and tasks: the sidecar's <code>batchId</code>, or, for a rejected sidecar, a name made from its folder (<code>_root</code> for the bucket's root).</td>
+</tr>
+<tr>
+<td><code>sidecarId</code> (required)</td>
+<td>string or null</td>
+<td></td>
+<td><strong>Sidecar.</strong> The sidecar's <code>@id</code>, which every file the run indexes is annotated with; null for a rejected batch.</td>
+</tr>
+<tr>
+<td><code>sidecarVersion</code> (required)</td>
+<td>string or null</td>
+<td></td>
+<td><strong>Sidecar version.</strong> The sidecar's RDDC version, which every file the run indexes is annotated with; null for a rejected batch.</td>
+</tr>
+<tr>
+<td><code>projectName</code> (required)</td>
+<td>string</td>
+<td></td>
+<td><strong>Project.</strong> The name of the bucket's Synapse project.</td>
+</tr>
+<tr>
+<td><code>runAsPrincipalId</code> (required)</td>
+<td>string</td>
+<td></td>
+<td><strong>Service account.</strong> The bucket's <code>service_account_id</code>, which every Synapse call is made as.</td>
+</tr>
+<tr>
+<td><code>patSecretArn</code> (required)</td>
+<td>string</td>
+<td></td>
+<td><strong>PAT secret.</strong> The ARN of the pipeline's secret holding the service account's Synapse personal access token (PAT).</td>
+</tr>
+<tr>
+<td><code>filesAssigneeId</code> (required)</td>
+<td>string or null</td>
+<td></td>
+<td><strong>Files assignee.</strong> The principal the batch's files task is assigned to: the project's <code>assignees.files</code>; null: unassigned.</td>
+</tr>
+<tr>
+<td><code>metadataSchema</code> (required)</td>
+<td>string or null</td>
+<td></td>
+<td><strong>Metadata schema.</strong> The project's <code>metadata_schema</code>, which each file's annotations must follow; null: none.</td>
+</tr>
+<tr>
+<td><code>reportSchema</code> (required)</td>
+<td>string or null</td>
+<td></td>
+<td><strong>Report schema.</strong> The project's <code>report_schema</code>, which Finalize binds to the batch's RecordSet; null: none.</td>
+</tr>
+<tr>
+<td><code>notify</code> (required)</td>
+<td>map of array of string</td>
+<td></td>
+<td><strong>Notify.</strong> The project's <code>notify</code>, every list with its principals' IDs, teams and users alike.</td>
+</tr>
+<tr>
+<td><code>annotationKeys</code> (required)</td>
+<td>array of string</td>
+<td></td>
+<td><strong>Annotation keys.</strong> The file annotations (FileAnnotations) the run owns, sorted: every one that <code>receipt.file_metadata</code> can set from a file's sidecar entry and class. Sync compares and replaces only these, those under <code>ext.</code> and the run's own attribution annotations.</td>
+</tr>
+<tr>
+<td><code>receiptKey</code> (required)</td>
+<td>string</td>
+<td></td>
+<td><strong>Receipt.</strong> The run's receipt in the results bucket: <code>runs/&lt;runId&gt;/receipt.json</code>, with the run context, the issues and the report rows.</td>
+</tr>
+<tr>
+<td><code>itemsKey</code> (required)</td>
+<td>string</td>
+<td></td>
+<td><strong>Items.</strong> The files to register, in the results bucket: <code>runs/&lt;runId&gt;/items.json</code>; empty when the batch is rejected.</td>
+</tr>
+<tr>
+<td><code>mapResultsPrefix</code> (required)</td>
+<td>string</td>
+<td></td>
+<td><strong>Map results.</strong> Where the Distributed Map writes its results, for Finalize: <code>runs/&lt;runId&gt;/map</code> in the results bucket.</td>
+</tr>
+<tr>
+<td><code>itemCount</code> (required)</td>
+<td>integer<br>at least 0</td>
+<td></td>
+<td><strong>Item count.</strong> How many files are listed for registering.</td>
+</tr>
+<tr>
+<td><code>rejected</code> (required)</td>
+<td>boolean</td>
+<td></td>
+<td><strong>Rejected.</strong> Whether the batch is rejected: then no file is registered.</td>
+</tr>
+<tr>
+<td><code>busy</code> (required)</td>
+<td>boolean</td>
+<td></td>
+<td><strong>Busy.</strong> Whether another execution holds the batch folder's lock: then this one ends at once, as <code>BatchBusy</code>, and does nothing else.</td>
+</tr>
+<tr>
+<td><code>traceparent</code> (required)</td>
+<td>string</td>
+<td></td>
+<td><strong>Trace parent.</strong> The W3C traceparent of Prepare's span, the root of the run's trace, so that each later state's span is its child; empty when tracing is off.</td>
+</tr>
+</tbody>
 </table>
-</section>
-<section id="RunOutcome">
-<div><svg width="30" height="30" viewBox="0 0 30 30" fill="none" xmlns="http://www.w3.org/2000/svg">
-<path d="M4.49999 0.900281C4.16834 0.901452 3.89999 1.16981 3.89999 1.50028V28.5003C3.89999 28.6597 3.96328 28.8132 4.07578 28.9257C4.18828 29.0382 4.34062 29.1015 4.50001 29.1015H25.5C25.6594 29.1015 25.8129 29.0382 25.9254 28.9257C26.0379 28.8132 26.1012 28.6597 26.1012 28.5003V8.10028H19.4988C19.3406 8.10028 19.1871 8.037 19.0746 7.9245C18.9621 7.812 18.8988 7.65966 18.8988 7.50027V0.900269L4.49999 0.900281ZM20.0988 1.25068V6.90028H25.7484L20.0988 1.25068ZM12.0012 5.40028H16.5C16.8316 5.40028 17.1012 5.66981 17.1012 6.00145C17.1012 6.3331 16.8316 6.60145 16.5 6.60145H12.0012C11.6695 6.60145 11.4 6.33309 11.4 6.00145C11.4 5.6698 11.6696 5.40028 12.0012 5.40028ZM8.99999 9.90028H21C21.3316 9.90028 21.6012 10.1698 21.6012 10.5014C21.6012 10.8331 21.3316 11.1014 21 11.1014H8.99999C8.66834 11.1014 8.39999 10.8331 8.39999 10.5014C8.39999 10.1698 8.66835 9.90028 8.99999 9.90028ZM8.99999 14.4003H21C21.3316 14.4003 21.6012 14.6698 21.6012 15.0014C21.6012 15.3331 21.3316 15.6014 21 15.6014H8.99999C8.66834 15.6014 8.39999 15.3331 8.39999 15.0014C8.39999 14.6698 8.66835 14.4003 8.99999 14.4003ZM8.99999 18.9003H21C21.3316 18.9003 21.6012 19.1698 21.6012 19.5014C21.6012 19.8331 21.3316 20.1014 21 20.1014H8.99999C8.66834 20.1014 8.39999 19.8331 8.39999 19.5014C8.39999 19.1698 8.66835 18.9003 8.99999 18.9003ZM8.99999 23.4003H21C21.3316 23.4003 21.6012 23.6698 21.6012 24.0014C21.6012 24.3331 21.3316 24.6014 21 24.6014H8.99999C8.66834 24.6014 8.39999 24.3331 8.39999 24.0014C8.39999 23.6698 8.66835 23.4003 8.99999 23.4003Z" fill="#ABABAC"/>
-</svg><h2>RunOutcome</h2><span class="title">Run outcome</span></div>
-<p>Finalize's record of a run, <code>runs/&lt;runId&gt;/outcome.json</code> in the results bucket: written by every run that reaches Finalize, rejected and failed runs too, and kept <code>SYNC.runs_retention_days</code>. The dashboard's run explorer reads it.</p>
+<h2 id="runoutcome">RunOutcome<a class="headerlink" href="#runoutcome" title="Permanent link">&para;</a></h2>
+<p><strong>Run outcome.</strong> Finalize's record of a run, <code>runs/&lt;runId&gt;/outcome.json</code> in the results bucket: written by every run that reaches Finalize, rejected and failed runs too, and kept <code>SYNC.runs_retention_days</code>. The dashboard's run explorer reads it.</p>
 <table>
-<tr><th>Field</th><th>Type</th><th>Default</th><th>Description</th></tr>
-<tr id="RunOutcome.runId"><td><code>runId</code><br>required</td><td>string</td><td></td><td><b>Run ID.</b> The Step Functions execution's name.</td></tr>
-<tr id="RunOutcome.bucket"><td><code>bucket</code><br>required</td><td>string</td><td></td><td><b>Bucket.</b> The sidecar's bucket, a <code>BUCKETS</code> <code>bucket_name</code>.</td></tr>
-<tr id="RunOutcome.prefix"><td><code>prefix</code><br>required</td><td>string</td><td></td><td><b>Batch folder.</b> The sidecar's folder, which is the batch, ending in <code>/</code>; empty for a sidecar at the bucket's root.</td></tr>
-<tr id="RunOutcome.sidecarKey"><td><code>sidecarKey</code><br>required</td><td>string</td><td></td><td><b>Sidecar key.</b> The sidecar's S3 key: the row whose <code>relativePath</code> is this key in <code>prefix</code> is the sidecar's own, not a data file's.</td></tr>
-<tr id="RunOutcome.batchId"><td><code>batchId</code><br>required</td><td>string</td><td></td><td><b>Batch.</b> The name of the batch's report and tasks: the run context's <code>batchId</code>, or its <code>folderBatchId</code> when another folder holds that <code>batchId</code>.</td></tr>
-<tr id="RunOutcome.outcome"><td><code>outcome</code><br>required</td><td><a href="#Outcome">Outcome</a></td><td></td><td><b>Outcome.</b> The run's outcome, Finalize's <code>outcome</code>.</td></tr>
-<tr id="RunOutcome.cause"><td><code>cause</code><br>required</td><td>string or null</td><td></td><td><b>Cause.</b> Why a <code>FAILED</code> run failed, the Fail state's cause: the caught step's error, the failed Map batches and the first one's error, the <code>ERROR</code> rows and their 3 most common messages, the failed files' 3 most common errors, and why the report was not published, each at most 300 characters. Null for any other outcome.</td></tr>
-<tr id="RunOutcome.rejected"><td><code>rejected</code><br>required</td><td>boolean</td><td></td><td><b>Rejected.</b> Whether the batch was rejected, by Prepare's checks or because another folder holds its <code>batchId</code>: then no file was registered, and the sidecar's row has every issue in <code>message</code>.</td></tr>
-<tr id="RunOutcome.submittedBy"><td><code>submittedBy</code><br>required</td><td>string or null</td><td></td><td><b>Submitted by.</b> The Synapse user whose STS credentials uploaded the sidecar; null when it is unknown (<code>submitter</code> says why).</td></tr>
-<tr id="RunOutcome.submitter"><td><code>submitter</code><br>required</td><td>one of &quot;SYNAPSE_STS&quot;, &quot;OTHER_CREDENTIALS&quot;, &quot;NO_RECORD&quot;, &quot;NOT_CHECKED&quot;</td><td></td><td><b>Uploader.</b> How <code>submittedBy</code> was decided, from the CloudTrail record of the sidecar's upload (WaitForSubmitter).</td></tr>
-<tr id="RunOutcome.activityId"><td><code>activityId</code><br>required</td><td>string or null</td><td></td><td><b>Provenance activity.</b> The run's own provenance activity, which each file the run wrote is linked to (a file left <code>unchanged</code> keeps its own); Finalize deletes it when no file is. Null for a rejected batch or a run without storage.</td></tr>
-<tr id="RunOutcome.published"><td><code>published</code><br>required</td><td>object or null</td><td></td><td><b>Published.</b> What Finalize published to the project; null when it published nothing: the run had no storage (ResolveStorage failed), or publishing failed.</td></tr>
-<tr id="RunOutcome.published.recordSetId"><td><code>published.recordSetId</code><br>required</td><td>string</td><td></td><td><b>Report.</b> The batch's RecordSet, <code>intake-report &lt;sourceId&gt; &lt;batchId&gt;</code> in the project's <code>intake-reports</code> folder.</td></tr>
-<tr id="RunOutcome.published.recordSetVersion"><td><code>published.recordSetVersion</code><br>required</td><td>integer</td><td></td><td><b>Report version.</b> The RecordSet's version this run stored.</td></tr>
-<tr id="RunOutcome.published.filesTaskId"><td><code>published.filesTaskId</code><br>required</td><td>integer or null</td><td></td><td><b>Files task.</b> The batch's file-based curation task, <code>files:&lt;sourceId&gt;:&lt;batchId&gt;</code>, on the FileView; null until a run registers a file.</td></tr>
-<tr id="RunOutcome.published.fileViewId"><td><code>published.fileViewId</code><br>required</td><td>string or null</td><td></td><td><b>File view.</b> The batch's FileView, <code>files &lt;sourceId&gt; &lt;batchId&gt;</code>, of every file under its Synapse folder; null until a run registers a file.</td></tr>
-<tr id="RunOutcome.published.batchFolderId"><td><code>published.batchFolderId</code><br>required</td><td>string or null</td><td></td><td><b>Synapse folder.</b> The Synapse folder at the batch's S3 folder, where its files are registered; null when there is none.</td></tr>
-<tr id="RunOutcome.rows"><td><code>rows</code><br>required</td><td>array of <a href="#OutcomeRow">OutcomeRow</a></td><td></td><td><b>Rows.</b> The report's rows as Finalize published them, each with its annotations in <code>annotations</code>, as in the receipt, and a failed file's <code>error</code>.</td></tr>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>runId</code> (required)</td>
+<td>string</td>
+<td></td>
+<td><strong>Run ID.</strong> The Step Functions execution's name.</td>
+</tr>
+<tr>
+<td><code>bucket</code> (required)</td>
+<td>string</td>
+<td></td>
+<td><strong>Bucket.</strong> The sidecar's bucket, a <code>BUCKETS</code> <code>bucket_name</code>.</td>
+</tr>
+<tr>
+<td><code>prefix</code> (required)</td>
+<td>string</td>
+<td></td>
+<td><strong>Batch folder.</strong> The sidecar's folder, which is the batch, ending in <code>/</code>; empty for a sidecar at the bucket's root.</td>
+</tr>
+<tr>
+<td><code>sidecarKey</code> (required)</td>
+<td>string</td>
+<td></td>
+<td><strong>Sidecar key.</strong> The sidecar's S3 key: the row whose <code>relativePath</code> is this key relative to <code>prefix</code> is the sidecar's own row, not a data file's.</td>
+</tr>
+<tr>
+<td><code>batchId</code> (required)</td>
+<td>string</td>
+<td></td>
+<td><strong>Batch.</strong> The name of the batch's report and tasks: the run context's <code>batchId</code>.</td>
+</tr>
+<tr>
+<td><code>outcome</code> (required)</td>
+<td><a href="#outcome">Outcome</a></td>
+<td></td>
+<td><strong>Outcome.</strong> The run's outcome, Finalize's <code>outcome</code>.</td>
+</tr>
+<tr>
+<td><code>cause</code> (required)</td>
+<td>string or null</td>
+<td></td>
+<td><strong>Cause.</strong> Why a <code>FAILED</code> run failed, the Fail state's cause: the caught step's error, the failed Map batches and the first one's error, the <code>ERROR</code> rows and their 3 most common messages, the failed files' 3 most common errors, and why the report was not published, each at most 300 characters. Null for any other outcome.</td>
+</tr>
+<tr>
+<td><code>rejected</code> (required)</td>
+<td>boolean</td>
+<td></td>
+<td><strong>Rejected.</strong> Whether the batch was rejected, by Prepare's checks or because another folder holds its <code>batchId</code>: then no file was registered, and the sidecar's row has every issue in <code>message</code>.</td>
+</tr>
+<tr>
+<td><code>submittedBy</code> (required)</td>
+<td>string or null</td>
+<td></td>
+<td><strong>Submitted by.</strong> The Synapse user whose STS credentials uploaded the sidecar; null when it is unknown (<code>submitter</code> says why).</td>
+</tr>
+<tr>
+<td><code>submitter</code> (required)</td>
+<td>one of "SYNAPSE_STS", "OTHER_CREDENTIALS", "NO_RECORD", "NOT_CHECKED"</td>
+<td></td>
+<td><strong>Uploader.</strong> How <code>submittedBy</code> was decided, from the CloudTrail record of the sidecar's upload (WaitForSubmitter).</td>
+</tr>
+<tr>
+<td><code>activityId</code> (required)</td>
+<td>string or null</td>
+<td></td>
+<td><strong>Provenance activity.</strong> The run's own provenance activity, which each file the run wrote is linked to (a file left <code>unchanged</code> keeps its own); Finalize deletes the activity when no file is linked to it. Null for a rejected batch, or for a run whose ResolveStorage failed.</td>
+</tr>
+<tr>
+<td><code>published</code> (required)</td>
+<td>object or null</td>
+<td></td>
+<td><strong>Published.</strong> What Finalize published to the project; null when it published nothing: the run had no storage (ResolveStorage failed), or publishing failed.</td>
+</tr>
+<tr>
+<td><code>published.recordSetId</code> (required)</td>
+<td>string</td>
+<td></td>
+<td><strong>Report.</strong> The batch's RecordSet, <code>intake-report &lt;sourceId&gt; &lt;batchId&gt;</code> in the project's <code>intake-reports</code> folder.</td>
+</tr>
+<tr>
+<td><code>published.recordSetVersion</code> (required)</td>
+<td>integer</td>
+<td></td>
+<td><strong>Report version.</strong> The RecordSet's version this run stored.</td>
+</tr>
+<tr>
+<td><code>published.filesTaskId</code> (required)</td>
+<td>integer or null</td>
+<td></td>
+<td><strong>Files task.</strong> The batch's file-based curation task, <code>files:&lt;sourceId&gt;:&lt;batchId&gt;</code>, on the FileView; null until a run registers a file.</td>
+</tr>
+<tr>
+<td><code>published.fileViewId</code> (required)</td>
+<td>string or null</td>
+<td></td>
+<td><strong>File view.</strong> The batch's FileView, <code>files &lt;sourceId&gt; &lt;batchId&gt;</code>, of every file under its Synapse folder; null until a run registers a file.</td>
+</tr>
+<tr>
+<td><code>published.batchFolderId</code> (required)</td>
+<td>string or null</td>
+<td></td>
+<td><strong>Synapse folder.</strong> The Synapse folder at the batch's S3 folder, where its files are registered; null when there is none.</td>
+</tr>
+<tr>
+<td><code>rows</code> (required)</td>
+<td>array of <a href="#outcomerow">OutcomeRow</a></td>
+<td></td>
+<td><strong>Rows.</strong> The report's rows as Finalize published them, each with its annotations in <code>annotations</code>, as in the receipt, and a failed file's <code>error</code>.</td>
+</tr>
+</tbody>
 </table>
-</section>
-</main>
-</body>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://zensical.org/" target="_blank" rel="noopener">
+      Zensical
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog" role="status" aria-atomic="true">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      
+      
+        
+        
+      <script id="__config" type="application/json">{"annotate":null,"base":".","features":["navigation.tabs","content.code.copy"],"redirect":null,"search":"./assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":null}</script>
+    
+    
+      <script src="./assets/javascripts/bundle.6e080b7b.min.js"></script>
+      
+      
+    
+  </body>
 </html>

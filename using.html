@@ -1,403 +1,825 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Using intake · RAPID intake</title>
-<!-- Written by tools/make_schema_docs.py from schema/src/: edit those, then run it. -->
-<style>
-/* Written by tools/copy_synapse_theme.py from synapse-web-monorepo c3fa87e0db40873eb6f5cd7f1fa968164eece30c
-   (Apache-2.0, see NOTICE). Do not edit. */
-:root {
-  --synapse-primary-main: #395979;
-  --synapse-primary-100: #d7dee4;
-  --synapse-primary-200: #b0bdc9;
-  --synapse-primary-300: #889baf;
-  --synapse-primary-400: #617a94;
-  --synapse-primary-500: #395979;
-  --synapse-primary-600: #2e4761;
-  --synapse-primary-700: #223549;
-  --synapse-primary-800: #172430;
-  --synapse-primary-900: #0b1218;
-  --synapse-secondary-main: #469285;
-  --synapse-secondary-100: #dae9e7;
-  --synapse-secondary-200: #b5d3ce;
-  --synapse-secondary-300: #90beb6;
-  --synapse-secondary-400: #6ba89d;
-  --synapse-secondary-500: #469285;
-  --synapse-secondary-600: #38756a;
-  --synapse-secondary-700: #2a6960;
-  --synapse-secondary-800: #1c3a35;
-  --synapse-secondary-900: #0e1d1b;
-  --synapse-tertiary-main: #EDC766;
-  --synapse-tertiary-100: #fbf4e0;
-  --synapse-tertiary-200: #f8e9c2;
-  --synapse-tertiary-300: #f4dda3;
-  --synapse-tertiary-400: #f1d285;
-  --synapse-tertiary-500: #edc766;
-  --synapse-tertiary-600: #be9f52;
-  --synapse-tertiary-700: #8e773d;
-  --synapse-tertiary-800: #5f5029;
-  --synapse-tertiary-900: #2f2814;
-  --synapse-grey-1000: #22252a;
-  --synapse-grey-900: #353a3f;
-  --synapse-grey-800: #4a5056;
-  --synapse-grey-700: #71767F;
-  --synapse-grey-600: #aeb5bc;
-  --synapse-grey-500: #d0d4d9;
-  --synapse-grey-400: #dfe2e6;
-  --synapse-grey-300: #eaecee;
-  --synapse-grey-200: #f1f3f5;
-  --synapse-grey-100: #fbfbfc;
-  --synapse-grey-v2-50: #f9f9fa;
-  --synapse-grey-v2-100: #eceef1;
-  --synapse-grey-v2-200: #dee0e5;
-  --synapse-grey-v2-300: #b7bfc9;
-  --synapse-grey-v2-400: #9eaab7;
-  --synapse-grey-v2-500: #87929e;
-  --synapse-grey-v2-600: #747d88;
-  --synapse-grey-v2-700: #616972;
-  --synapse-grey-v2-800: #4d535a;
-  --synapse-grey-v2-900: #3b4046;
-  --synapse-grey-v2-950: #33373d;
-  --synapse-neutral-main: #71767F;
-  --synapse-dark-primary-main: #164B6E;
-  --synapse-light-primary-main: #f8f9fa;
-  --synapse-light-primary-contrast-text: #164B6E;
-  --synapse-light-main: #f8f9fa;
-  --synapse-light-contrast-text: #22252a;
-  --synapse-success-main: #32a330;
-  --synapse-success-contrast-text: #ffffff;
-  --synapse-info-main: #017fa5;
-  --synapse-warning-main: #cc9f00;
-  --synapse-error-main: #c13415;
-  --synapse-text-primary: #353a3f;
-  --synapse-text-secondary: #4a5056;
-  --synapse-font-family: 'DM Sans', sans-serif;
-  --synapse-font-monospace: Menlo, 'Courier New', Courier, monospace;
-  --synapse-headline1-font-size: 24px;
-  --synapse-headline1-font-weight: 700;
-  --synapse-headline1-line-height: 28px;
-  --synapse-headline2-font-size: 20px;
-  --synapse-headline2-font-weight: 400;
-  --synapse-headline2-line-height: 24px;
-  --synapse-headline3-font-size: 18px;
-  --synapse-headline3-font-weight: 700;
-  --synapse-headline3-line-height: 20px;
-  --synapse-body1-font-size: 16px;
-  --synapse-body1-font-weight: 400;
-  --synapse-body1-line-height: 24px;
-  --synapse-body1Italic-font-size: 16px;
-  --synapse-body1Italic-font-weight: 400;
-  --synapse-body1Italic-line-height: 24px;
-  --synapse-body2-font-size: 12px;
-  --synapse-body2-font-weight: 400;
-  --synapse-body2-line-height: 24px;
-  --synapse-breadcrumb1-font-size: 14px;
-  --synapse-breadcrumb1-font-weight: 400;
-  --synapse-breadcrumb1-line-height: 16px;
-  --synapse-breadcrumb2-font-size: 14px;
-  --synapse-breadcrumb2-font-weight: 700;
-  --synapse-breadcrumb2-line-height: 16px;
-  --synapse-small-text1-font-size: 14px;
-  --synapse-small-text1-font-weight: 400;
-  --synapse-small-text1-line-height: 16px;
-  --synapse-small-text2-font-size: 14px;
-  --synapse-small-text2-font-weight: 700;
-  --synapse-small-text2-line-height: 16px;
-  --synapse-small-link-font-size: 14px;
-  --synapse-small-link-font-weight: 900;
-  --synapse-small-link-line-height: 16px;
-  --synapse-label-font-size: 14px;
-  --synapse-label-font-weight: 700;
-  --synapse-label-line-height: 16px;
-  --synapse-button-link-font-size: 16px;
-  --synapse-button-link-font-weight: 900;
-  --synapse-button-link-line-height: 20px;
-  --synapse-hint-text-font-size: 16px;
-  --synapse-hint-text-font-weight: 400;
-  --synapse-hint-text-line-height: 24px;
-  --synapse-section-title-font-size: 21px;
-  --synapse-section-title-font-weight: 700;
-  --synapse-section-title-line-height: 25px;
-  --synapse-subsection-header-font-size: 18px;
-  --synapse-subsection-header-font-weight: 700;
-  --synapse-subsection-header-line-height: 21px;
-  --synapse-data-field-key-font-size: 14px;
-  --synapse-data-field-key-font-weight: 400;
-  --synapse-data-field-key-line-height: 16px;
-  --synapse-spacing: 8px;
-  --synapse-border-radius: 3px;
-  --synapse-primary-action-color: var(--synapse-primary-main);
-}
 
-body {
-  margin: 0;
-  font-family: var(--synapse-font-family);
-  font-size: var(--synapse-body1-font-size);
-  line-height: var(--synapse-body1-line-height);
-  color: var(--synapse-text-primary);
-  background: var(--synapse-grey-100);
-}
-header {
-  display: flex;
-  align-items: center;
-  gap: calc(2 * var(--synapse-spacing));
-  padding: calc(2 * var(--synapse-spacing)) calc(4 * var(--synapse-spacing));
-  background: #fff;
-  border-bottom: 1px solid var(--synapse-grey-400);
-}
-header svg {
-  height: calc(4 * var(--synapse-spacing));
-  width: auto;
-}
-main {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: calc(3 * var(--synapse-spacing)) calc(4 * var(--synapse-spacing));
-}
-h1 {
-  font-size: var(--synapse-headline1-font-size);
-  line-height: var(--synapse-headline1-line-height);
-  font-weight: var(--synapse-headline1-font-weight);
-  margin: 0;
-}
-h2 {
-  font-size: var(--synapse-headline2-font-size);
-  line-height: var(--synapse-headline2-line-height);
-  font-weight: 700;
-  color: var(--synapse-primary-action-color);
-  margin: 0;
-}
-section {
-  margin: calc(3 * var(--synapse-spacing)) 0;
-  padding: calc(3 * var(--synapse-spacing));
-  background: #fff;
-  border: 1px solid var(--synapse-grey-400);
-  border-radius: var(--synapse-border-radius);
-}
-section > div {
-  display: flex;
-  align-items: center;
-  gap: var(--synapse-spacing);
-}
-section > div svg {
-  height: calc(5 * var(--synapse-spacing));
-  width: auto;
-  background: var(--synapse-primary-main);
-  border-radius: 50%;
-}
-pre {
-  background: var(--synapse-grey-200);
-  padding: var(--synapse-spacing);
-  border-radius: var(--synapse-border-radius);
-  overflow-x: auto;
-}
-pre code {
-  background: none;
-  padding: 0;
-}
-.title {
-  color: var(--synapse-text-secondary);
-  font-size: var(--synapse-small-text1-font-size);
-}
-nav ul {
-  columns: 3;
-  padding-left: calc(2 * var(--synapse-spacing));
-}
-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--synapse-small-text1-font-size);
-  line-height: 20px;
-}
-th {
-  text-align: left;
-  background: var(--synapse-grey-200);
-  color: var(--synapse-text-secondary);
-}
-th, td {
-  padding: var(--synapse-spacing);
-  border-bottom: 1px solid var(--synapse-grey-400);
-  vertical-align: top;
-}
-tr:target {
-  background: var(--synapse-tertiary-100);
-}
-code {
-  font-family: var(--synapse-font-monospace);
-  font-size: 13px;
-  background: var(--synapse-grey-200);
-  padding: 0 4px;
-  border-radius: var(--synapse-border-radius);
-  overflow-wrap: anywhere;
-}
-a {
-  font-weight: 700;
-  color: var(--synapse-primary-action-color);
-  text-decoration: underline;
-  text-underline-offset: 4px;
-  text-decoration-thickness: 1px;
-  text-decoration-color: var(--synapse-grey-600);
-}
-a:hover {
-  text-decoration-color: var(--synapse-primary-action-color);
-  text-decoration-thickness: 2px;
-}
-header nav {
-  display: flex;
-  align-self: stretch;
-  gap: calc(3 * var(--synapse-spacing));
-  margin: calc(-2 * var(--synapse-spacing)) 0 calc(-2 * var(--synapse-spacing))
-    calc(2 * var(--synapse-spacing));
-}
-header nav a {
-  display: flex;
-  align-items: center;
-  color: var(--synapse-text-secondary);
-  text-decoration: none;
-  border-bottom: 3px solid transparent;
-}
-header nav a:hover, header nav a[aria-current] {
-  color: var(--synapse-primary-action-color);
-}
-header nav a[aria-current] {
-  border-bottom-color: var(--synapse-primary-action-color);
-}
-</style>
-</head>
-<body>
-<header><svg
-    width="209"
-    height="47"
-    viewBox="0 0 209 47"
-    fill="none"
-    xmlns="http://www.w3.org/2000/svg"
-  >
-    <path
-      d="M67.2719 16.9475C67.1879 17.0873 67.0946 17.1945 66.9919 17.2691C66.8986 17.3343 66.7819 17.367 66.6419 17.367C66.4833 17.367 66.2966 17.2877 66.082 17.1293C65.8673 16.9708 65.5967 16.7984 65.27 16.6119C64.9527 16.4162 64.5653 16.2391 64.108 16.0806C63.66 15.9221 63.114 15.8429 62.47 15.8429C61.8633 15.8429 61.3267 15.9268 60.86 16.0946C60.4027 16.2531 60.0154 16.4721 59.698 16.7518C59.39 17.0314 59.1567 17.3623 58.998 17.7445C58.8394 18.1173 58.76 18.5228 58.76 18.9609C58.76 19.5202 58.8954 19.9863 59.166 20.3591C59.446 20.7227 59.81 21.035 60.258 21.2959C60.7153 21.5569 61.2287 21.7853 61.798 21.9811C62.3767 22.1675 62.9647 22.3633 63.562 22.5683C64.1687 22.7734 64.7567 23.0064 65.326 23.2674C65.9046 23.5191 66.418 23.8407 66.866 24.2322C67.3233 24.6237 67.6873 25.1038 67.9579 25.6723C68.2379 26.2409 68.3779 26.94 68.3779 27.7697C68.3779 28.6458 68.2286 29.4708 67.9299 30.2445C67.6313 31.0088 67.1926 31.6754 66.614 32.2439C66.0447 32.8125 65.34 33.2599 64.5 33.5862C63.6693 33.9125 62.722 34.0756 61.658 34.0756C60.3514 34.0756 59.166 33.8426 58.102 33.3765C57.0381 32.9011 56.1281 32.2626 55.3721 31.4609L56.1561 30.1746C56.2307 30.072 56.3194 29.9881 56.4221 29.9229C56.5341 29.8483 56.6554 29.811 56.7861 29.811C56.9074 29.811 57.0427 29.8623 57.192 29.9649C57.3507 30.058 57.528 30.1793 57.724 30.3284C57.92 30.4775 58.144 30.6407 58.396 30.8178C58.648 30.9948 58.9327 31.158 59.25 31.3071C59.5767 31.4563 59.9454 31.5821 60.356 31.6847C60.7667 31.7778 61.2287 31.8245 61.742 31.8245C62.386 31.8245 62.96 31.7359 63.464 31.5588C63.968 31.3817 64.3927 31.1347 64.738 30.8178C65.0927 30.4915 65.3633 30.1047 65.55 29.6572C65.7367 29.2098 65.83 28.7111 65.83 28.1612C65.83 27.5552 65.69 27.0613 65.41 26.6791C65.1393 26.2876 64.78 25.9613 64.332 25.7003C63.884 25.4393 63.3707 25.2202 62.792 25.0431C62.2133 24.8567 61.6253 24.6703 61.028 24.4839C60.4307 24.2881 59.8427 24.0644 59.264 23.8127C58.6854 23.561 58.172 23.2348 57.724 22.834C57.2761 22.4332 56.9121 21.9344 56.6321 21.3379C56.3614 20.732 56.2261 19.9863 56.2261 19.1007C56.2261 18.3923 56.3614 17.7072 56.6321 17.0454C56.9121 16.3836 57.3134 15.7963 57.836 15.2836C58.368 14.771 59.0167 14.3608 59.782 14.0532C60.5567 13.7456 61.4433 13.5918 62.442 13.5918C63.562 13.5918 64.5793 13.7689 65.494 14.1231C66.418 14.4773 67.2299 14.99 67.9299 15.6611L67.2719 16.9475Z"
-      fill="currentColor"
-    />
-    <path
-      d="M85.2842 25.8695V33.8533H82.5682V25.8695L75.2183 13.8169H77.5982C77.8409 13.8169 78.0322 13.8775 78.1722 13.9987C78.3122 14.1105 78.4335 14.2597 78.5362 14.4461L83.1282 22.2341C83.2962 22.5604 83.4502 22.868 83.5902 23.1569C83.7302 23.4366 83.8515 23.7209 83.9542 24.0099C84.0569 23.7209 84.1735 23.4366 84.3042 23.1569C84.4349 22.868 84.5795 22.5604 84.7382 22.2341L89.3161 14.4461C89.4001 14.2876 89.5168 14.1431 89.6661 14.0126C89.8154 13.8821 90.0068 13.8169 90.2401 13.8169H92.6341L85.2842 25.8695Z"
-      fill="currentColor"
-    />
-    <path
-      d="M116.029 13.8169V33.8533H114.671C114.456 33.8533 114.274 33.816 114.125 33.7414C113.985 33.6668 113.845 33.541 113.705 33.3639L102.099 18.2632C102.118 18.4962 102.132 18.7246 102.141 18.9483C102.15 19.172 102.155 19.3818 102.155 19.5775V33.8533H99.7749V13.8169H101.175C101.296 13.8169 101.399 13.8262 101.483 13.8449C101.567 13.8542 101.642 13.8775 101.707 13.9148C101.772 13.9427 101.838 13.9893 101.903 14.0546C101.968 14.1105 102.038 14.1851 102.113 14.2783L113.719 29.365C113.7 29.1226 113.681 28.8896 113.663 28.6659C113.653 28.4329 113.649 28.2138 113.649 28.0087V13.8169H116.029Z"
-      fill="currentColor"
-    />
-    <path
-      d="M137.064 26.4148L133.914 18.2632C133.82 18.0208 133.722 17.7412 133.62 17.4243C133.517 17.098 133.419 16.7531 133.326 16.3896C133.13 17.1446 132.929 17.7738 132.724 18.2772L129.574 26.4148H137.064ZM142.72 33.8533H140.62C140.377 33.8533 140.181 33.7927 140.032 33.6715C139.882 33.5503 139.77 33.3965 139.696 33.2101L137.82 28.3723H128.818L126.942 33.2101C126.886 33.3779 126.778 33.527 126.62 33.6575C126.461 33.788 126.265 33.8533 126.032 33.8533H123.932L131.954 13.8169H134.698L142.72 33.8533Z"
-      fill="currentColor"
-    />
-    <path
-      d="M157.232 24.2056C158.007 24.2056 158.688 24.103 159.276 23.898C159.873 23.693 160.373 23.4086 160.774 23.0451C161.185 22.6723 161.493 22.2294 161.698 21.7168C161.903 21.2041 162.006 20.6402 162.006 20.025C162.006 18.7479 161.609 17.7505 160.816 17.0328C160.032 16.315 158.837 15.9562 157.232 15.9562H154.012V24.2056H157.232ZM157.232 13.8169C158.501 13.8169 159.603 13.966 160.536 14.2643C161.479 14.5533 162.258 14.9681 162.874 15.5087C163.49 16.0494 163.947 16.7019 164.246 17.4662C164.554 18.2306 164.708 19.0835 164.708 20.025C164.708 20.9571 164.545 21.81 164.218 22.5837C163.891 23.3574 163.411 24.0238 162.776 24.5831C162.151 25.1424 161.371 25.5805 160.438 25.8974C159.514 26.205 158.445 26.3588 157.232 26.3588H154.012V33.8533H151.31V13.8169H157.232Z"
-      fill="currentColor"
-    />
-    <path
-      d="M185.036 16.947C184.952 17.0868 184.859 17.194 184.756 17.2686C184.663 17.3339 184.546 17.3665 184.406 17.3665C184.248 17.3665 184.061 17.2872 183.846 17.1288C183.632 16.9703 183.361 16.7979 183.034 16.6114C182.717 16.4157 182.33 16.2386 181.872 16.0801C181.424 15.9217 180.878 15.8424 180.234 15.8424C179.628 15.8424 179.091 15.9263 178.624 16.0941C178.167 16.2526 177.78 16.4716 177.462 16.7513C177.154 17.0309 176.921 17.3618 176.762 17.744C176.604 18.1168 176.524 18.5223 176.524 18.9604C176.524 19.5197 176.66 19.9858 176.93 20.3587C177.21 20.7222 177.574 21.0345 178.022 21.2955C178.48 21.5564 178.993 21.7848 179.562 21.9806C180.141 22.167 180.729 22.3628 181.326 22.5678C181.933 22.7729 182.521 23.006 183.09 23.2669C183.669 23.5186 184.182 23.8402 184.63 24.2317C185.088 24.6232 185.452 25.1033 185.722 25.6719C186.002 26.2404 186.142 26.9395 186.142 27.7692C186.142 28.6454 185.993 29.4703 185.694 30.244C185.396 31.0083 184.957 31.6749 184.378 32.2434C183.809 32.812 183.104 33.2595 182.264 33.5857C181.434 33.912 180.486 34.0751 179.422 34.0751C178.116 34.0751 176.93 33.8421 175.866 33.376C174.802 32.9006 173.892 32.2621 173.136 31.4605L173.92 30.1741C173.995 30.0715 174.084 29.9876 174.186 29.9224C174.298 29.8478 174.42 29.8106 174.55 29.8106C174.672 29.8106 174.807 29.8618 174.956 29.9644C175.115 30.0576 175.292 30.1788 175.488 30.3279C175.684 30.477 175.908 30.6402 176.16 30.8173C176.412 30.9944 176.697 31.1575 177.014 31.3066C177.341 31.4558 177.71 31.5816 178.12 31.6842C178.531 31.7774 178.993 31.824 179.506 31.824C180.15 31.824 180.724 31.7354 181.228 31.5583C181.732 31.3812 182.157 31.1342 182.502 30.8173C182.857 30.491 183.128 30.1042 183.314 29.6568C183.501 29.2093 183.594 28.7107 183.594 28.1607C183.594 27.5548 183.454 27.0608 183.174 26.6786C182.904 26.2871 182.544 25.9608 182.096 25.6998C181.648 25.4388 181.135 25.2197 180.556 25.0427C179.978 24.8562 179.39 24.6698 178.792 24.4834C178.195 24.2876 177.607 24.0639 177.028 23.8122C176.45 23.5606 175.936 23.2343 175.488 22.8335C175.04 22.4327 174.676 21.9339 174.396 21.3374C174.126 20.7315 173.99 19.9858 173.99 19.1003C173.99 18.3918 174.126 17.7067 174.396 17.0449C174.676 16.3831 175.078 15.7958 175.6 15.2831C176.132 14.7705 176.781 14.3603 177.546 14.0527C178.321 13.7451 179.208 13.5913 180.206 13.5913C181.326 13.5913 182.344 13.7684 183.258 14.1226C184.182 14.4768 184.994 14.9895 185.694 15.6607L185.036 16.947Z"
-      fill="currentColor"
-    />
-    <path
-      d="M209.001 31.6441L208.987 33.8533H196.625V13.8169H208.987V16.0261H199.341V22.6816H207.153V24.8068H199.341V31.6441H209.001Z"
-      fill="currentColor"
-    />
-    <path
-      d="M11.0961 19.9908L29.6957 9.44297"
-      stroke="#5C94B9"
-      stroke-width="1.25"
-    />
-    <path
-      d="M35.8813 12.5177L35.8813 34.0034"
-      stroke="#E8762B"
-      stroke-width="1.25"
-    />
-    <path
-      d="M10.8477 27.5366L29.2055 38.3845"
-      stroke="#62AC62"
-      stroke-width="1.25"
-    />
-    <circle
-      cx="35.0481"
-      cy="6.67559"
-      r="6.05059"
-      stroke="#5C94B9"
-      stroke-width="1.25"
-    />
-    <circle
-      cx="35.0481"
-      cy="40.054"
-      r="6.05059"
-      stroke="#E8762B"
-      stroke-width="1.25"
-    />
-    <circle
-      cx="6.67559"
-      cy="23.3646"
-      r="6.05059"
-      stroke="#62AC62"
-      stroke-width="1.25"
-    />
-  </svg><h1>RAPID intake</h1><nav><a href="index.html">Reference</a><a href="using.html" aria-current="page">Using intake</a></nav></header>
-<main>
+
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+      
+      
+        <link rel="canonical" href="https://sage-bionetworks-it.github.io/rapid-infra/using.html">
+      
+      
+      
+      
+        <link rel="prev" href="./index.html">
+      
+      
+      
+        
+      
+      
+      <link rel="icon" href="./assets/images/favicon.png">
+      <meta name="generator" content="zensical-0.1.6">
+    
+    
+      
+        <title>Using intake - RAPID intake</title>
+      
+    
+    
+      
+        
+      
+      <link rel="stylesheet" href="./assets/stylesheets/modern/main.66234c7e.min.css">
+      
+        
+          
+        
+        <link rel="stylesheet" href="./assets/stylesheets/modern/palette.b60ce83d.min.css">
+      
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter:300,300i,400,400i,500,500i,700,700i%7CJetBrains+Mono:400,400i,700,700i&amp;display=fallback">
+        <style>:root{--md-text-font:"Inter";--md-code-font:"JetBrains Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="./stylesheets/synapse.css">
+    
+    <script>__md_scope=new URL(".",location),__md_scope.pathname.endsWith("/")||(__md_scope=new URL(__md_scope.pathname+"/",location)),__md_hash=e=>[...e].reduce((e,t)=>(e<<5)-e+t.charCodeAt(0),0),__md_get=(e,t=localStorage,_=__md_scope)=>JSON.parse(t.getItem(_.pathname+"."+e)),__md_set=(e,t,_=localStorage,a=__md_scope)=>{try{_.setItem(a.pathname+"."+e,JSON.stringify(t))}catch(e){}},document.documentElement.setAttribute("data-platform",navigator.platform)</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer" aria-hidden="true"></label>
+    <div data-md-component="skip">
+      <a href="#__skip" class="md-skip">
+        Skip to content
+      </a>
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="./index.html" title="RAPID intake" class="md-header__button md-logo" aria-label="RAPID intake" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-book-open" viewBox="0 0 24 24"><path d="M12 5v16M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-menu" viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16"/></svg>
+      <span class="md-visually-hidden">Navigation</span>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            RAPID intake
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Using intake
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="None" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-hidden="true"  type="radio" name="__palette" id="__palette_0">
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>
+          <span class="md-visually-hidden">Search</span>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog" aria-label="Search">
+  <button type="button" class="md-search__button">
+    Search
+  </button>
+</div>
+      
+    
+    <div class="md-header__source">
+      
+        <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+      
+    </div>
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="./index.html" class="md-tabs__link">
+        
+  
+  Reference
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    <li class="md-tabs__item md-tabs__item--active">
+      <a href="using.html" class="md-tabs__link">
+        
+  
+  Using intake
+
+      </a>
+    </li>
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="./index.html" title="RAPID intake" class="md-nav__button md-logo" aria-label="RAPID intake" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-book-open" viewBox="0 0 24 24"><path d="M12 5v16M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z"/></svg>
+
+    </a>
+    RAPID intake
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/Sage-Bionetworks-IT/rapid-infra" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./index.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Reference
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Using intake
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="using.html" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Using intake
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#1-set-up-a-provider" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        1. Set up a provider
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-upload-a-batch" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        2. Upload a batch
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-the-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        3. The run
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-what-each-outcome-hands-off" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        4. What each outcome hands off
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-curation-tasks" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        5. Curation tasks
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-run-a-batch-again" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        6. Run a batch again
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  
+                    
+                    
+                    
+                      
+                    
+                    
+                      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+                      <div class="md-sidebar-button__wrapper">
+                        <label class="md-sidebar-button" for="__toc"></label>
+                      </div>
+                    
+                  
+                  <div class="md-sidebar__inner">
+                    
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#1-set-up-a-provider" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        1. Set up a provider
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-upload-a-batch" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        2. Upload a batch
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-the-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        3. The run
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-what-each-outcome-hands-off" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        4. What each outcome hands off
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-curation-tasks" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        5. Curation tasks
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-run-a-batch-again" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        6. Run a batch again
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                <a id="__skip" tabindex="-1"></a>
+                
+                  
+
+  
+  
+
+
+<h1 id="rapid-intake-using-intake">RAPID intake: Using intake<a class="headerlink" href="#rapid-intake-using-intake" title="Permanent link">&para;</a></h1>
+<!-- Written by tools/make_schema_docs.py from schema/src/: edit the files there, then run it. -->
+
 <p>What happens, in order, from a provider's config entry to a batch's files task: what starts each step, what it creates in Synapse, and whom it hands off to. Each person is named by the config key that lists them.</p>
-<section id="set-up">
-<h2>1. Set up a provider</h2>
+<p>Every key and object: <a href="index.html">README.md</a>.</p>
+<h2 id="1-set-up-a-provider">1. Set up a provider<a class="headerlink" href="#1-set-up-a-provider" title="Permanent link">&para;</a></h2>
 <p>Once per provider, in each environment.</p>
-<table><tr><th>When</th><th>What happens</th><th>Handed to</th></tr>
-<tr><td>A pull request with the provider's entries (<a href="index.html#adding-a-provider">Adding a provider</a>) merges into <code>dev</code> or <code>prod</code>.</td><td>CI deploys the provider's bucket stack, <code>rapid-{env}-bucket-&lt;bucket_name&gt;</code>.</td><td>CI's <code>synapse-setup</code> job.</td></tr>
-<tr><td>The deploy finishes.</td><td><code>tools/setup_synapse_projects.py</code> runs as the bucket's service account. It creates the project, makes the bucket its only upload destination, and creates the <code>sts</code> folder, shared by <a href="index.html#Project.sts_acl"><code>sts_acl</code></a>, and the <code>intake-reports</code> folder. It shares the project by <a href="index.html#Project.acl"><code>acl</code></a>, and creates the project's file view <code>files</code> and its <code>upload</code> curation task, whose instructions give the <code>contribute.py</code> command. The job summary lists each project's ID, <code>sts</code> folder and upload task.</td><td><a href="index.html#Assignees.upload"><code>assignees.upload</code></a>, through the <code>upload</code> task. No message is sent.</td></tr>
+<table>
+<thead>
+<tr>
+<th>When</th>
+<th>What happens</th>
+<th>Handed to</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A pull request with the provider's entries (<a href="index.html#adding-a-provider">Adding a provider</a>) merges into <code>dev</code> or <code>prod</code>.</td>
+<td>CI deploys the provider's bucket stack, <code>rapid-{env}-bucket-&lt;bucket_name&gt;</code>.</td>
+<td>CI's <code>synapse-setup</code> job.</td>
+</tr>
+<tr>
+<td>The deploy finishes.</td>
+<td><code>tools/setup_synapse_projects.py</code> runs as the bucket's service account. It creates the project, makes the bucket its only upload destination, and creates two folders: <code>sts</code>, shared by <a href="index.html#project"><code>sts_acl</code></a>, and <code>intake-reports</code>. It shares the project by <a href="index.html#project"><code>acl</code></a>, and creates the project's file view <code>files</code> and the project's <code>upload</code> curation task, whose instructions give the <code>contribute.py</code> command. The job summary lists each project's ID, <code>sts</code> folder and upload task.</td>
+<td><a href="index.html#assignees"><code>assignees.upload</code></a>, through the <code>upload</code> task. No message is sent.</td>
+</tr>
+</tbody>
 </table>
-<ul><li>The setup runs after every deploy and creates only what is missing. It never updates the <code>upload</code> task, so a later change to <code>assignees.upload</code> does not reassign it.</li><li>Reading a task needs <code>view</code> on the project (<code>acl</code>). <code>edit_delete</code> on the <code>sts</code> folder (<code>sts_acl</code>), which uploading needs, does not include it.</li><li><code>sts_acl</code> grants <code>edit_delete</code> only once the project's access requirement is set, so the grant is a config change then. The pipeline sets no access requirement.</li></ul>
-</section>
-<section id="upload">
-<h2>2. Upload a batch</h2>
-<p>Once per batch. A batch is a local folder of files with one <code>*_sidecar.json</code> at its top, whose <code>url</code> is the S3 folder it goes to, <code>s3://&lt;bucket&gt;/&lt;folder&gt;/</code>. How to write a sidecar: <a href="https://sage-bionetworks.github.io/rddc-model/sidecar-overview.html">https://sage-bionetworks.github.io/rddc-model/sidecar-overview.html</a></p>
-<table><tr><th>When</th><th>What happens</th><th>Handed to</th></tr>
-<tr><td>Anyone <code>sts_acl</code> gives <code>edit_delete</code> runs the <code>upload</code> task's command: <code>python tools/contribute.py --sts-folder &lt;sts folder ID&gt; &lt;local folder&gt;</code>.</td><td>It gets read-write STS credentials from the <code>sts</code> folder, uploads every file to the sidecar's <code>url</code>, then the sidecar, last.</td><td>The pipeline.</td></tr>
-<tr><td>The sidecar arrives in the bucket.</td><td>EventBridge starts a run of the <code>rapid-{env}-pipeline</code> state machine. The run's ID is the execution's name.</td><td>The run (3).</td></tr>
+<ul>
+<li>The setup runs after every deploy, creates only what is missing, and makes the project's and the <code>sts</code> folder's sharing match config. It never updates the <code>upload</code> task, so a later change to <code>assignees.upload</code> does not reassign it.</li>
+<li>Reading a task needs <code>view</code> on the project (<code>acl</code>). <code>edit_delete</code> on the <code>sts</code> folder (<code>sts_acl</code>), which uploading needs, does not include <code>view</code> on the project.</li>
+<li>Only the principals in <code>sts_acl</code> get upload (read-write STS) credentials, which Synapse issues only with <code>edit_delete</code>. With no <code>sts_acl</code>, only the service account gets upload credentials.</li>
+</ul>
+<h2 id="2-upload-a-batch">2. Upload a batch<a class="headerlink" href="#2-upload-a-batch" title="Permanent link">&para;</a></h2>
+<p>Once per batch. A batch is the S3 folder <code>&lt;sourceId&gt;/&lt;batchId&gt;/</code> that holds its <code>*_sidecar.json</code>, the RDDC batch location. <code>contribute.py</code> uploads a local folder, with the sidecar at its top, to the sidecar's <code>url</code>, <code>s3://&lt;bucket&gt;/&lt;folder&gt;/</code>. The RDDC model says <a href="https://sage-bionetworks.github.io/rddc-model/sidecar-overview.html">how to write a sidecar</a>.</p>
+<table>
+<thead>
+<tr>
+<th>When</th>
+<th>What happens</th>
+<th>Handed to</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Before uploading, on the contributor's machine: the <code>upload</code> task's <a href="https://github.com/Sage-Bionetworks/rddc-sidecar">rddc-sidecar</a> commands, the RDDC model's own tool.</td>
+<td><code>rddc-sidecar generate</code> drafts the sidecar from the local folder, with the bucket's <code>sourceId</code> and <code>contributorId</code>. <code>rddc-sidecar confirm</code> accepts or corrects each value it inferred, and <code>rddc-sidecar validate</code> checks the sidecar against the schema and the files, offline.</td>
+<td><code>contribute.py</code>. The run checks the sidecar again with the same validator (3).</td>
+</tr>
+<tr>
+<td>Anyone <code>sts_acl</code> gives <code>edit_delete</code> runs the <code>upload</code> task's command: <code>python tools/contribute.py --sts-folder &lt;sts folder ID&gt; &lt;local folder&gt;</code>.</td>
+<td><code>contribute.py</code> gets read-write STS credentials from the <code>sts</code> folder, uploads every file to the sidecar's <code>url</code>, then uploads the sidecar last.</td>
+<td>The pipeline.</td>
+</tr>
+<tr>
+<td>The sidecar arrives in the bucket.</td>
+<td>EventBridge starts a run of the state machine in the <code>rapid-{env}-pipeline</code> stack. The run's ID is the execution's name.</td>
+<td>The run (3).</td>
+</tr>
+</tbody>
 </table>
-<ul><li>The run checks the folder as it is when the sidecar arrives, so a file still uploading is <code>MISSING</code>.</li><li>A sidecar written without Synapse STS credentials has no known <code>submittedBy</code>, so its run has findings.</li></ul>
-</section>
-<section id="run">
-<h2>3. The run</h2>
-<table><tr><th>Step</th><th>What it does</th><th>Unless</th></tr>
-<tr><td>Prepare</td><td>Takes the batch folder's lock, checks the sidecar and the folder, and checks each file against the sidecar.</td><td>Another run holds the lock. The run ends as <code>BatchBusy</code>, with no report and no message. A rejected sidecar registers no file, and its run goes from ResolveStorage to Finalize.</td></tr>
-<tr><td>ResolveStorage</td><td>Finds the project and its <code>intake-reports</code> folder.</td><td>It finds no project. The run is <code>FAILED</code>, with no report and no message. A <code>batchId</code> that another folder's report has is rejected, and skips to Finalize.</td></tr>
-<tr><td>WaitForSubmitter</td><td>Waits up to <a href="index.html#Sync.submitter_wait_seconds"><code>SYNC.submitter_wait_seconds</code></a> for CloudTrail's record of who uploaded the sidecar (<code>submittedBy</code>).</td><td>It never stops it. Without a record, the sidecar's report row is <code>METADATA_MISSING</code>.</td></tr>
-<tr><td>SyncFiles</td><td>Registers each file without a finding as a Synapse file that points at its S3 object, at the same path in the project, with its annotations.</td><td>A file fails. It is <code>ERROR</code>, and the run is <code>FAILED</code>.</td></tr>
-<tr><td>Finalize</td><td>Publishes the report, creates the batch's files task (5) once a file is registered, sends the outcome's message (4) and releases the lock.</td><td>The run timed out or was aborted first. The Failed sync alarm emails <code>ALARM_EMAIL</code>, and the next upload takes over the lock.</td></tr>
+<ul>
+<li>The run checks the folder as it is when the sidecar arrives, so a file still uploading is <code>MISSING</code>.</li>
+<li>A sidecar written without Synapse STS credentials has no known <code>submittedBy</code>, so its run has findings.</li>
+</ul>
+<h2 id="3-the-run">3. The run<a class="headerlink" href="#3-the-run" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Step</th>
+<th>What it does</th>
+<th>Unless</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Prepare</td>
+<td>Takes the batch folder's lock, checks the sidecar and the folder, and checks each file against the sidecar.</td>
+<td>Another run holds the lock. This run ends as <code>BatchBusy</code>, with no report and no message. A rejected sidecar registers no file, and its run goes from ResolveStorage to Finalize.</td>
+</tr>
+<tr>
+<td>ResolveStorage</td>
+<td>Finds the project and its <code>intake-reports</code> folder.</td>
+<td>ResolveStorage finds no project. The run is <code>FAILED</code>, with no report and no message.</td>
+</tr>
+<tr>
+<td>WaitForSubmitter</td>
+<td>Waits up to <a href="index.html#sync"><code>SYNC.submitter_wait_seconds</code></a> for CloudTrail's record of who uploaded the sidecar (<code>submittedBy</code>).</td>
+<td>The wait never stops the run, and is skipped for a rejected batch. When no Synapse uploader is known (no record in time, or a write with other credentials), the sidecar's report row is <code>METADATA_MISSING</code>.</td>
+</tr>
+<tr>
+<td>SyncFiles</td>
+<td>Registers each file without a finding as a Synapse file that points at its S3 object, at the same path in the project, with its annotations.</td>
+<td>A file fails. That file is <code>ERROR</code>, and the run is <code>FAILED</code>.</td>
+</tr>
+<tr>
+<td>Finalize</td>
+<td>Publishes the report, creates the batch's files task (5) once a file is registered, sends the outcome's message (4) and releases the lock.</td>
+<td>The run timed out or was aborted first. The Failed sync alarm emails <code>ALARM_EMAIL</code>, and the next upload's run takes over the lock.</td>
+</tr>
+</tbody>
 </table>
-<ul><li>The report is the RecordSet <code>intake-report &lt;sourceId&gt; &lt;batchId&gt;</code> in <code>intake-reports</code>, one row per file (<a href="index.html#ReportRow">ReportRow</a>, <a href="index.html#FileStatus">FileStatus</a>). A run adds a version to it only when its rows changed.</li></ul>
-</section>
-<section id="outcomes">
-<h2>4. What each outcome hands off</h2>
-<table><tr><th>Outcome</th><th>Synapse message to</th><th>Next</th></tr>
-<tr><td><a href="index.html#Outcome.SUCCEEDED"><code>SUCCEEDED</code></a>: every file is registered.</td><td><code>notify.success</code></td><td><a href="index.html#Assignees.files"><code>assignees.files</code></a> works the batch's files task (5).</td></tr>
-<tr><td><a href="index.html#Outcome.SUCCEEDED_WITH_FINDINGS"><code>SUCCEEDED_WITH_FINDINGS</code></a>: the sidecar was rejected, or a file was not registered.</td><td><code>notify.contributors</code>, <code>notify.failure</code> and <code>notify.success</code></td><td>Fix the batch, then upload a new sidecar (6). Files that were registered are already in the files task's view.</td></tr>
-<tr><td><a href="index.html#Outcome.FAILED"><code>FAILED</code></a>: a step failed, or a file is <code>ERROR</code>.</td><td><code>notify.failure</code>. The Failed sync alarm also emails <a href="index.html#AwsConfig.ALARM_EMAIL"><code>ALARM_EMAIL</code></a> the run ID, the error and its cause.</td><td>Fix the cause, then upload the same sidecar again (6).</td></tr>
+<ul>
+<li>The report is the RecordSet <code>intake-report &lt;sourceId&gt; &lt;batchId&gt;</code> in <code>intake-reports</code>, one row per file (<a href="index.html#reportrow">ReportRow</a>, <a href="index.html#filestatus">FileStatus</a>). A run adds a version to the RecordSet only when its rows changed.</li>
+</ul>
+<h2 id="4-what-each-outcome-hands-off">4. What each outcome hands off<a class="headerlink" href="#4-what-each-outcome-hands-off" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Outcome</th>
+<th>Synapse message to</th>
+<th>Next</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="index.html#outcome"><code>SUCCEEDED</code></a>: every file is registered.</td>
+<td><code>notify.success</code></td>
+<td><a href="index.html#assignees"><code>assignees.files</code></a> works the batch's files task (5).</td>
+</tr>
+<tr>
+<td><a href="index.html#outcome"><code>SUCCEEDED_WITH_FINDINGS</code></a>: the sidecar was rejected, or a report row has a finding (a file not registered, an <code>ORPHANED</code> file, an unknown uploader).</td>
+<td><code>notify.contributors</code>, <code>notify.failure</code> and <code>notify.success</code></td>
+<td>Upload a missing file and then the same sidecar again, or the corrected batch with a new <code>batchId</code> (6). Files that were registered are already in the files task's view.</td>
+</tr>
+<tr>
+<td><a href="index.html#outcome"><code>FAILED</code></a>: a step failed, a file is <code>ERROR</code> in a batch that was not rejected, or the report was not published.</td>
+<td><code>notify.failure</code>. The Failed sync alarm also emails <a href="index.html#awsconfig"><code>ALARM_EMAIL</code></a> the run ID, the error and its cause.</td>
+<td>Fix the cause, then upload the same sidecar again (6).</td>
+</tr>
+</tbody>
 </table>
-<ul><li>The message's subject is <code>RAPID intake: &lt;outcome&gt;</code>, and its body a notice, the report's link and the run ID, never a path or a finding. The report says what each file needs.</li><li>The run ID opens the run in the pipeline's CloudWatch dashboard (its run explorer), with what needs fixing and why.</li><li>No message is sent when the outcome's lists are empty (<a href="index.html#Notify">Notify</a>).</li></ul>
-</section>
-<section id="tasks">
-<h2>5. Curation tasks</h2>
+<ul>
+<li>The message's subject is <code>RAPID intake: succeeded</code>, <code>RAPID intake: succeeded with findings</code> or <code>RAPID intake: failed</code>, and its body holds a notice, the report's link and the run ID, never a path or a finding. The report says what each file needs.</li>
+<li>With access to the pipeline's AWS account, the run ID opens the run in its CloudWatch dashboard (the run explorer), with what needs fixing and why.</li>
+<li>No message is sent when the outcome's lists are empty (<a href="index.html#notify">Notify</a>).</li>
+</ul>
+<h2 id="5-curation-tasks">5. Curation tasks<a class="headerlink" href="#5-curation-tasks" title="Permanent link">&para;</a></h2>
 <p>A curation task points a team or user at a folder and a file view in Synapse. A project allows one task per <code>dataType</code>, so a batch's task is named for its batch.</p>
-<table><tr><th>Task</th><th>Created</th><th>On</th><th>Assigned to</th></tr>
-<tr><td><code>upload</code></td><td>By the setup script, once per project (1).</td><td>The <code>sts</code> folder and the project's file view <code>files</code>, in <code>intake-reports</code>.</td><td><code>assignees.upload</code></td></tr>
-<tr><td><code>files:&lt;sourceId&gt;:&lt;batchId&gt;</code></td><td>By the batch's first run that registers a file, whatever its outcome.</td><td>The batch's folder and its file view <code>files &lt;sourceId&gt; &lt;batchId&gt;</code>, in <code>intake-reports</code>.</td><td><code>assignees.files</code></td></tr>
+<table>
+<thead>
+<tr>
+<th>Task</th>
+<th>Created</th>
+<th>On</th>
+<th>Assigned to</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>upload</code></td>
+<td>By the setup script, once per project (1).</td>
+<td>The <code>sts</code> folder and the project's file view <code>files</code>, in <code>intake-reports</code>.</td>
+<td><code>assignees.upload</code></td>
+</tr>
+<tr>
+<td><code>files:&lt;sourceId&gt;:&lt;batchId&gt;</code></td>
+<td>By the batch's first run that registers a file, whatever its outcome.</td>
+<td>The batch's folder and its file view <code>files &lt;sourceId&gt; &lt;batchId&gt;</code>, in <code>intake-reports</code>.</td>
+<td><code>assignees.files</code></td>
+</tr>
+</tbody>
 </table>
-<ul><li>The sample-sheet generator is started from the files task.</li><li>A rejected batch registers no file, so it gets no files task until a later run of it registers one.</li><li>No message announces a task. The run's message goes to <code>notify</code>, not to <code>assignees</code>.</li><li>Neither task is ever updated, because an update would clear a due date set in Synapse. So a change to <code>assignees</code> does not reassign an existing task, and a task created while its key was unset stays unassigned.</li><li>The batch's file view lists every file under its folder, so files a later run registers appear in it. Its columns are the first registering run's annotation keys.</li></ul>
-</section>
-<section id="again">
-<h2>6. Run a batch again</h2>
-<p>Each upload of a sidecar starts a new run, which compares the batch with Synapse as it is: a file that is the same is left <code>unchanged</code>, a changed one gets a new version, and a new one is created.</p>
-<table><tr><th>When</th><th>Upload</th></tr>
-<tr><td>The run had findings.</td><td>A fixed sidecar, after fixing the files.</td></tr>
-<tr><td>The run failed.</td><td>The same sidecar, once the cause is fixed. It registers what the failed run did not.</td></tr>
-<tr><td>The run was busy, or a file arrived after the sidecar.</td><td>The same sidecar, once no run of the batch is running.</td></tr>
+<ul>
+<li>The sample-sheet generator is started from the files task.</li>
+<li>A rejected batch registers no file, so it gets no files task until a later run of it registers one.</li>
+<li>No message announces a task. The run's message goes to <code>notify</code>, not to <code>assignees</code>.</li>
+<li>Neither task is ever updated, because an update would clear a due date set in Synapse. So a change to <code>assignees</code> does not reassign an existing task, and a task created while its key was unset stays unassigned.</li>
+<li>The batch's file view lists every file under its folder, so files a later run registers appear in it. The view's columns are the annotation keys of the first run that registered a file.</li>
+</ul>
+<h2 id="6-run-a-batch-again">6. Run a batch again<a class="headerlink" href="#6-run-a-batch-again" title="Permanent link">&para;</a></h2>
+<p>Each upload of a sidecar starts a new run, which compares the batch with Synapse as it is: a file that is the same is left <code>unchanged</code>, one with another MD5 or size gets a new version, one with other annotations or content type is updated in place, and a new one is created. Upload credentials neither replace nor delete a file, and a sidecar can be sent again only with the same bytes, so a batch whose files or sidecar must change is uploaded as a new batch, with a new <code>batchId</code>.</p>
+<table>
+<thead>
+<tr>
+<th>When</th>
+<th>Upload</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The run had findings.</td>
+<td>The same sidecar after uploading a listed file that was missing. For any other finding, a new batch.</td>
+</tr>
+<tr>
+<td>The run failed.</td>
+<td>The same sidecar, once the cause is fixed. The new run registers what the failed run did not.</td>
+</tr>
+<tr>
+<td>The run was busy.</td>
+<td>The same sidecar, once no run of the batch is running.</td>
+</tr>
+<tr>
+<td>A file arrived after the sidecar.</td>
+<td>The same sidecar if it lists the file, else a new batch.</td>
+</tr>
+</tbody>
 </table>
-<ul><li>Each run sends its own message. The files task is created by the first run that registers a file, and is never created again.</li><li>A <code>batchId</code> belongs to one folder. A batch moved to another folder needs a new <code>batchId</code>.</li><li>Deleting a file from S3 does not delete it from Synapse. Once it is in neither the sidecar nor S3, each run reports it <code>ORPHANED</code>.</li></ul>
-</section>
-</main>
-</body>
+<ul>
+<li>Each run sends its own message. The files task is created by the first run that registers a file, and is never created again.</li>
+<li>A <code>batchId</code> belongs to one folder. A batch moved to another folder needs a new <code>batchId</code>.</li>
+<li>Deleting a file from S3, which only credentials other than upload credentials can do, does not delete it from Synapse, and each later run of the batch reports it <code>MISSING</code>.</li>
+<li>A file in the batch's Synapse folder that is in neither the sidecar nor S3, such as one added there by hand, is reported <code>ORPHANED</code> by each run, which has findings until the file is deleted in Synapse.</li>
+<li>A write that replaces a file, which only credentials other than upload credentials can make (<code>s3_user_arns</code>), replaces the bytes its earlier Synapse versions point at.</li>
+<li>A file keeps the first <code>submittedBy</code> it gets, so a run of a batch that someone else sends again, or whose uploader is unknown, leaves each file's uploader as it was.</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://zensical.org/" target="_blank" rel="noopener">
+      Zensical
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog" role="status" aria-atomic="true">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      
+      
+        
+        
+      <script id="__config" type="application/json">{"annotate":null,"base":".","features":["navigation.tabs","content.code.copy"],"redirect":null,"search":"./assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":null}</script>
+    
+    
+      <script src="./assets/javascripts/bundle.6e080b7b.min.js"></script>
+      
+      
+    
+  </body>
 </html>
