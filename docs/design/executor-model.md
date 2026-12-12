@@ -38,6 +38,9 @@ This design builds on the INTAKE 08, 09 and 10 baseline. It keeps the intake exe
     Synapse records a 409 as accepted, so a run whose exchange Synapse refused (consent revoked, a disabled user, a run it will not start) would stay `RUNNING` with no executor.
     A 401 moves a run to `NEEDS_ATTENTION` only while it is `PENDING`, and a true replay's run is `RUNNING` already, so a replay is unaffected.
 
+    A Cirro launch's body is `{subjectToken, input}`, with no Synapse ID, since its parameters pass through the Cirro SaaS.
+    The cirro stub verifies T1 the same way and takes the run from its `synapse_task_id` and `synapse_run_id`.
+
     A retry or redrive is a new invocation with a new secret, so names never collide (Secrets Manager reserves a deleted name for up to 30 days).
     An EventBridge rule on every stopped execution (succeeded, failed, timed out, aborted) has Cleanup complete the run `FAILED` if nothing completed it, which revokes R, and then delete the secret without recovery.
     A Catch alone misses aborts and timeouts.
@@ -64,6 +67,7 @@ This design builds on the INTAKE 08, 09 and 10 baseline. It keeps the intake exe
 - **A run that succeeds starts the next task.** A project's [`next_task_template`](../reference/schemas.md#project.next_task_template) is its Upload Task's `nextTaskTemplate`.
     When a run completes `SUCCEEDED`, Synapse creates the next task in the project as the data manager, its `dataType` filled in with the run's `${sourceId}` and `${batchId}`, and starts its `ON_COMPLETED` run (INTAKE 09 §3.6).
     A run with findings, or one that failed, starts none, so the chain stops until the batch is submitted again and its run succeeds.
+    In the PoC, the next task is a QC run of `cirro-qc-stub`, a stand-in for a Cirro pipeline.
     The QC and de-identification join (R-TEC-29) stays with Synapse.
 
 ## Controls in the RAPID boundary
@@ -102,7 +106,7 @@ Environment `poc` (`config/aws/poc.yaml`, `config/synapse/poc.yaml`) in the DPE 
 
 **Stand-ins, outside D-12, that demonstrate the mechanism and not compliance:**
 
-- Synapse's side (PLFM-10220) runs only on a developer stack that this account cannot reach, so there is no live run: Invoke, Prepare and Finalize are tested against fake Synapse answers, and the executors' client IDs in `config/aws/poc.yaml` are placeholders.
+- Synapse's side (PLFM-10220) runs only on a developer stack that this account cannot reach, so there is no live run: Invoke, Prepare, Finalize and the cirro stub are tested against fake Synapse answers, and the executors' client IDs in `config/aws/poc.yaml` are placeholders.
 - A config task, whose run applies a bucket's project, is an External Execution task of `rapid-infra-apply` in the control project (`control_project_id`), with `dataType` `config:<bucket>`. The data manager saves it and starts its `MANUAL` run; nothing starts one after a merge (Requirement 9).
 - The provider bucket keeps SSE-S3. SSE-KMS (#6) needs Synapse's account granted the key.
 - One replica bucket (us-west-2) serves every bucket. Its Vanta replication entity is deactivated as a replica.
@@ -121,7 +125,7 @@ python tools/check_no_token.py --env poc
 
 **Results of the baseline PoC (before the TaskRun contract), 2026-12-12:**
 
-The TaskRun-contract executors (Invoke, Prepare, Finalize, Apply and Cleanup) are proven only by unit tests against fake Synapse answers.
+The TaskRun-contract executors (Invoke, Prepare, Finalize, Apply, Cleanup and the cirro stub) are proven only by unit tests against fake Synapse answers.
 
 - **AWS:** 93 resources from one stack.
 - **Apply:** created the project and its 9 Synapse resources in 11 s. The live ACLs and both storage locations matched the template, and the stack's state held no token.

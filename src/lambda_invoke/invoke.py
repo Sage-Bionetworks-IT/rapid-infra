@@ -1,5 +1,6 @@
 """
-The executors' front door (INTAKE 10 §5-6) and their runs' end. One bundle, two handlers.
+The executors' front door (INTAKE 10 §5-6) and their runs' end. One bundle: handler and cleanup
+here, and cirro_stub.py, which shares accept().
 
 handler: Synapse's invocation of a task run, POSTed to the function URL (auth NONE: the subject
     token authenticates the call).
@@ -84,19 +85,22 @@ def handler(event, _context):
     return accept(event, _start)
 
 
-def accept(event: dict, work) -> dict:
+def accept(event: dict, work, *, ids_in_body: bool = True) -> dict:
     """
     The function URL's answer to Synapse's invocation of a run: 400 or 401 (Refused) without
     any work, else 202 with what work(request, executorId, tokens) returns, tokens being
-    the run's {access_token, refresh_token}. The run is the subject token's, whose taskId and
-    runId must be the body's. The run is RUNNING once its subject token is exchanged, so a run
-    whose work raises is completed FAILED before the error is raised.
+    the run's {access_token, refresh_token}. The run is the subject token's: the request work
+    gets carries the token's taskId and runId, which with ids_in_body (Synapse's https
+    invocation) must also be the body's; a Cirro launch's body has no Synapse ID. The run is
+    RUNNING once its subject token is exchanged, so a run whose work raises is completed FAILED
+    before the error is raised.
     """
     try:
-        request = _request(event)
+        request = _request(event, ids_in_body)
         executor_id, task_id, run_id = verify(request["subjectToken"])
-        if (request["taskId"], request["runId"]) != (task_id, run_id):
+        if ids_in_body and (request["taskId"], request["runId"]) != (task_id, run_id):
             raise Refused(401, "the subject token is not for this run")
+        request = {**request, "taskId": task_id, "runId": run_id}
         tokens = exchange(executor_id, request["subjectToken"])
     except Refused as e:
         logger.warning(json.dumps({"event": "invoke_refused", "status": e.status, "error": str(e)}))
@@ -110,23 +114,25 @@ def accept(event: dict, work) -> dict:
     return _answer(202, result)
 
 
-def _request(event: dict) -> dict:
+def _request(event: dict, ids_in_body: bool) -> dict:
     """
-    The invocation's JSON body: Refused(400) unless taskId and runId are IDs and there is a
-    subjectToken.
+    The invocation's JSON body: Refused(400) unless there is a subjectToken and, with
+    ids_in_body, taskId and runId are IDs.
     """
     try:
         body = event.get("body") or ""
         request = json.loads(base64.b64decode(body) if event.get("isBase64Encoded") else body)
     except ValueError:
         raise Refused(400, "the body must be JSON") from None
+    ids = ("taskId", "runId") if ids_in_body else ()
     if not (
         isinstance(request, dict)
-        and all(type(request.get(k)) is int and request[k] > 0 for k in ("taskId", "runId"))
+        and all(type(request.get(k)) is int and request[k] > 0 for k in ids)
         and isinstance(request.get("subjectToken"), str)
         and request["subjectToken"]
     ):
-        raise Refused(400, "the body must be {taskId, runId, subjectToken}")
+        shape = "{taskId, runId, subjectToken}" if ids_in_body else "{subjectToken, input}"
+        raise Refused(400, f"the body must be {shape}")
     return request
 
 

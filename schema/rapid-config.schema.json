@@ -134,7 +134,7 @@
             },
             "executors": {
               "title": "Executors",
-              "description": "The OAuth client of each executor this environment runs, by its `executorId` in Synapse. Invoke accepts a run only for `rapid-intake` or `rapid-infra-apply` when listed. None: no executor.",
+              "description": "The OAuth client of each executor this environment runs, by its `executorId` in Synapse. Invoke accepts a run only for `rapid-intake` or `rapid-infra-apply` when listed, and `cirro-qc-stub` is deployed only when listed. None: no executor.",
               "type": "object",
               "properties": {
                 "rapid-intake": {
@@ -146,6 +146,11 @@
                   "$ref": "#/definitions/Executor",
                   "title": "rapid-infra-apply",
                   "description": "The apply executor, which sets up a provider's project."
+                },
+                "cirro-qc-stub": {
+                  "$ref": "#/definitions/Executor",
+                  "title": "cirro-qc-stub",
+                  "description": "A stand-in for a Cirro QC pipeline, run on each batch whose intake run succeeded when the Upload Task's `next_task_template` names it."
                 }
               },
               "additionalProperties": false,
@@ -1455,7 +1460,7 @@
             },
             "executors": {
               "title": "Executors",
-              "description": "The OAuth client of each executor this environment runs, by its `executorId` in Synapse. Invoke accepts a run only for `rapid-intake` or `rapid-infra-apply` when listed. None: no executor.",
+              "description": "The OAuth client of each executor this environment runs, by its `executorId` in Synapse. Invoke accepts a run only for `rapid-intake` or `rapid-infra-apply` when listed, and `cirro-qc-stub` is deployed only when listed. None: no executor.",
               "type": "object",
               "properties": {
                 "rapid-intake": {
@@ -1478,6 +1483,23 @@
                 "rapid-infra-apply": {
                   "title": "rapid-infra-apply",
                   "description": "The apply executor, which sets up a provider's project.",
+                  "type": "object",
+                  "properties": {
+                    "client_id": {
+                      "title": "Client ID",
+                      "description": "The executor's OAuth client ID: the `aud` of each subject token Synapse sends it, and the user of its Basic client authentication in the token exchange.",
+                      "type": "string",
+                      "pattern": "^[0-9]+$",
+                      "examples": [
+                        "100001"
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "cirro-qc-stub": {
+                  "title": "cirro-qc-stub",
+                  "description": "A stand-in for a Cirro QC pipeline, run on each batch whose intake run succeeded when the Upload Task's `next_task_template` names it.",
                   "type": "object",
                   "properties": {
                     "client_id": {

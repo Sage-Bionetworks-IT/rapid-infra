@@ -236,8 +236,11 @@ dashboard(
 )
 
 pulumi.export("invokeFunction", executors.invoke.name)
-# The endpointUrl of the rapid-intake and rapid-infra-apply registrations
+# The endpointUrl of the rapid-intake and rapid-infra-apply registrations, and the cirro-qc-stub's
+# launchUrl
 pulumi.export("invokeUrl", executors.invoke_url.function_url)
+if executors.cirro_stub_url:
+    pulumi.export("cirroStubUrl", executors.cirro_stub_url.function_url)
 pulumi.export("stateMachines", {k: sm.arn for k, sm in executors.state_machines.items()})
 pulumi.export("resultsBucket", results_bucket.bucket)
 pulumi.export("providerBuckets", list(providers))

@@ -23,6 +23,7 @@ SYNAPSE:
   executors:
     rapid-intake: {client_id: "100001"}
     rapid-infra-apply: {client_id: "100002"}
+    cirro-qc-stub: {client_id: "100003"}
 
 TELEMETRY:
   enabled: true

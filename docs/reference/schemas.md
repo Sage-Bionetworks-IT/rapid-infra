@@ -76,15 +76,21 @@ The keys of [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rap
 | <a id="awsconfig.synapse"></a>`SYNAPSE` (required) | object |  | **Synapse.** The Synapse stack the executors work with: its endpoint, its AWS accounts and the executors' OAuth clients. |
 | <a id="awsconfig.synapse.endpoint"></a>`SYNAPSE.endpoint` (required) | string<br>matches `^https://[^/?#]+$` | `"https://repo-prod.prod.sagebase.org"` | **Endpoint.** The Synapse stack's base URL: its REST API is at `/repo/v1`, and its OAuth server at `/auth/v1`, which issues each run's tokens (their `iss`) and publishes its signing keys at `/auth/v1/oauth2/jwks`. Example: `"https://repo-prod.dev.sagebase.org"`. |
 | <a id="awsconfig.synapse.aws_account_ids"></a>`SYNAPSE.aws_account_ids` (required) | array of string<br>at least 1 items<br>no duplicates<br>each matches `^[0-9]{12}$` | `["325565585839"]` | **Synapse's AWS accounts.** The AWS account IDs of the Synapse stacks that read and write the provider buckets for Synapse uploads and downloads: <https://help.synapse.org/docs/Custom-Storage-Locations.2048327803.html> |
-| <a id="awsconfig.synapse.executors"></a>`SYNAPSE.executors` | object | `{}` | **Executors.** The OAuth client of each executor this environment runs, by its `executorId` in Synapse. Invoke accepts a run only for `rapid-intake` or `rapid-infra-apply` when listed. None: no executor. |
+| <a id="awsconfig.synapse.executors"></a>`SYNAPSE.executors` | object | `{}` | **Executors.** The OAuth client of each executor this environment runs, by its `executorId` in Synapse. |
 | <a id="awsconfig.synapse.executors.rapid-intake"></a>`SYNAPSE.executors.rapid-intake` | [Executor](#executor) |  | **rapid-intake.** The intake executor, which registers each batch submitted to an Upload Task. |
 | <a id="awsconfig.synapse.executors.rapid-infra-apply"></a>`SYNAPSE.executors.rapid-infra-apply` | [Executor](#executor) |  | **rapid-infra-apply.** The apply executor, which sets up a provider's project. |
+| <a id="awsconfig.synapse.executors.cirro-qc-stub"></a>`SYNAPSE.executors.cirro-qc-stub` | [Executor](#executor) |  | **cirro-qc-stub.** A stand-in for a Cirro QC pipeline, run on each batch whose intake run succeeded when the Upload Task's [`next_task_template`](#project.next_task_template) names it. |
 | <a id="awsconfig.sync"></a>`SYNC` (required) | [Sync](#sync) |  | **Sync.** How the pipeline syncs a folder. |
 | <a id="awsconfig.alarm_email"></a>`ALARM_EMAIL` | string<br>matches `^([^@\s]+@[^@\s]+)?$` | `""` | **Alarm email.** The address every alarm emails. SNS first sends the address a subscription confirmation, and emails no alarm until it is confirmed. Empty: no email. Example: `"rapid-alarms@example.org"`. |
 | <a id="awsconfig.lambda_error_alarms"></a>`LAMBDA_ERROR_ALARMS` | object |  | **Lambda error alarms.** The [`Errors`](../how-it-works/observability.md#alarms) alarm every Lambda function gets, which emails [`ALARM_EMAIL`](#awsconfig.alarm_email). |
 | <a id="awsconfig.lambda_error_alarms.errors_per_5_minutes"></a>`LAMBDA_ERROR_ALARMS.errors_per_5_minutes` | integer<br>at least 1 | `1` | **Errors per 5 minutes.** The number of errors in 5 minutes at which a function's alarm fires. |
 | <a id="awsconfig.telemetry"></a>`TELEMETRY` | [Telemetry](#telemetry) |  | **Telemetry.** The pipeline's traces. None: off. |
 | <a id="awsconfig.buckets"></a>`BUCKETS` | array of [Bucket](#bucket) | `[]` | **Buckets.** The Synapse-connected provider buckets. |
+
+???+ note "Details"
+
+    [`SYNAPSE.executors`](#awsconfig.synapse.executors)
+    :   Invoke accepts a run only for `rapid-intake` or `rapid-infra-apply` when listed, and `cirro-qc-stub` is deployed only when listed. None: no executor.
 
 ### Executor
 

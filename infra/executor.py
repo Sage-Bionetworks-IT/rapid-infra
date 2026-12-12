@@ -13,6 +13,8 @@ The executors (docs/design/executor-model.md) and what they share.
     Execution stopped (any status) → EventBridge → Cleanup function: completes the run FAILED if
     nothing completed it, then deletes the run's secret without recovery. Failed, timed-out or
     aborted → the alarm topic, without the input
+    Synapse → the cirro-qc-stub function URL, when configured: {subjectToken, input}, a QC run
+        of the subject token's run, done in the invocation
 
 An executor's functions read only its own runs' secrets ({prefix}/run/<executorId>/*), through
 the token key, and Cleanup reads any run's; only Invoke creates them, and only Invoke and
@@ -422,7 +424,8 @@ class Executors:
         self.state_machine_logs = sm_logs
 
         # -------------------
-        # Invoke: the intake and apply executors' front door, and Cleanup, in one bundle
+        # Invoke: the intake and apply executors' front door, Cleanup and the cirro stub, in one
+        # bundle
         # -------------------
         sm_arns = {kind: sm.arn for kind, sm in self.state_machines.items()}
         registered = synapse.get("executors") or {}
@@ -505,6 +508,24 @@ class Executors:
                 {"Effect": "Allow", "Action": "secretsmanager:DeleteSecret", "Resource": secrets},
             ],
         )
+        self.cirro_stub_url = None
+        if "cirro-qc-stub" in registered:
+            stub = function(
+                ctx,
+                "cirro-qc-stub",
+                handler="cirro_stub.handler",
+                code=invoke_code,
+                stage=None,
+                timeout=30,
+                memory=256,
+                reserved=FRONT_DOOR_CONCURRENCY,
+                environment={
+                    "SYNAPSE_ENDPOINT": synapse["endpoint"],
+                    "EXECUTORS": json.dumps({"cirro-qc-stub": client("cirro-qc-stub")}),
+                },
+                statements=[read_client_secret(["cirro-qc-stub"])],
+            )
+            self.cirro_stub_url = _public_url("cirro-qc-stub", stub)
         stopped = aws.cloudwatch.EventRule(
             "stopped-rule",
             name=f"{p}-run-stopped",

@@ -138,7 +138,7 @@
               },
               "executors": {
                 "title": "Executors",
-                "description": "The OAuth client of each executor this environment runs, by its `executorId` in Synapse. Invoke accepts a run only for `rapid-intake` or `rapid-infra-apply` when listed. None: no executor.",
+                "description": "The OAuth client of each executor this environment runs, by its `executorId` in Synapse. Invoke accepts a run only for `rapid-intake` or `rapid-infra-apply` when listed, and `cirro-qc-stub` is deployed only when listed. None: no executor.",
                 "type": "object",
                 "properties": {
                   "rapid-intake": {
@@ -150,6 +150,11 @@
                     "$ref": "#/components/schemas/Executor",
                     "title": "rapid-infra-apply",
                     "description": "The apply executor, which sets up a provider's project."
+                  },
+                  "cirro-qc-stub": {
+                    "$ref": "#/components/schemas/Executor",
+                    "title": "cirro-qc-stub",
+                    "description": "A stand-in for a Cirro QC pipeline, run on each batch whose intake run succeeded when the Upload Task's `next_task_template` names it."
                   }
                 },
                 "additionalProperties": false,
