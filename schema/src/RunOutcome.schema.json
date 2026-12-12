@@ -19,6 +19,11 @@
       "description": "The sidecar's folder, which is the batch, ending in `/`; empty for a sidecar at the bucket's root.",
       "type": "string"
     },
+    "sidecarKey": {
+      "title": "Sidecar key",
+      "description": "The sidecar's S3 key: the row whose `relativePath` is this key relative to `prefix` is the sidecar's own row, not a data file's.",
+      "type": "string"
+    },
     "batchId": {
       "title": "Batch",
       "description": "The name of the batch's report: the run context's `batchId`.",
@@ -28,6 +33,11 @@
       "$ref": "#/definitions/Outcome",
       "title": "Outcome",
       "description": "The run's outcome, Finalize's `outcome`."
+    },
+    "cause": {
+      "title": "Cause",
+      "description": "Why a `FAILED` run failed, the Fail state's cause: the caught step's error, the failed Map batches and the first one's error, the `ERROR` rows and their 3 most common messages, the failed files' 3 most common errors, and why the report was not published, each at most 300 characters. Null for any other outcome.",
+      "type": ["string", "null"]
     },
     "rejected": {
       "title": "Rejected",
@@ -100,10 +110,10 @@
     },
     "rows": {
       "title": "Rows",
-      "description": "The report's rows as Finalize published them, each with its annotations in `annotations`, as in the receipt.",
+      "description": "The report's rows as Finalize published them, each with its annotations in `annotations`, as in the receipt, and a failed file's `error`.",
       "type": "array",
       "items": {
-        "$ref": "#/definitions/ReportRow"
+        "$ref": "#/definitions/OutcomeRow"
       }
     }
   },
@@ -111,8 +121,10 @@
     "runId",
     "bucket",
     "prefix",
+    "sidecarKey",
     "batchId",
     "outcome",
+    "cause",
     "rejected",
     "submittedBy",
     "submitter",

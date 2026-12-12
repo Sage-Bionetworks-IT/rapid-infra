@@ -1,6 +1,6 @@
-# Build the GitHub Pages site from schema/ with Zensical (mkdocs.yml) and publish it on every push
-# to dev. It does nothing until the repository variable PAGES_ENABLED is true (README
-# "Configuration reference")
+# Build the GitHub Pages site (the Reference and Using intake tabs) from schema/ with Zensical
+# (mkdocs.yml) and publish it on every push to dev. It does nothing until the repository variable
+# PAGES_ENABLED is true (README "Configuration reference")
 name: pages
 
 on:

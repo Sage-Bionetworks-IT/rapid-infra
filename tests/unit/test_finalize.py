@@ -1,11 +1,13 @@
 import io
 import json
+from datetime import datetime
 
 import pytest
 from botocore.exceptions import ClientError
 
 import finalize
 import receipt
+import report
 from src.config_schema import check
 
 ARN = "arn:aws:states:us-east-1:111111111111:execution:sync:run-1"
@@ -13,6 +15,7 @@ OTHER = "arn:aws:states:us-east-1:111111111111:execution:sync:run-2"
 LOCK = "locks/provider-a/src-01/fx-01/lock.json"
 RECEIPT = "runs/run-1/receipt.json"
 MAP = "runs/run-1/map"
+STARTED = "2026-12-09T12:00:00.000Z"
 OUTCOME = "runs/run-1/outcome.json"
 # What report.publish returns
 IDS = {"recordSetId": "syn20", "recordSetVersion": 3}
@@ -49,8 +52,10 @@ def _state(**changes):
     return {
         "runId": "run-1",
         "executionArn": ARN,
+        "startTime": STARTED,
         "bucket": "provider-a",
         "prefix": "src-01/fx-01/",
+        "sidecarKey": "src-01/fx-01/_sidecar.json",
         "receiptKey": RECEIPT,
         "mapResultsPrefix": MAP,
         "sourceId": "src-01",
@@ -177,6 +182,58 @@ def test_returns_the_outcome_and_releases_its_own_lock(s3):
     assert LOCK not in s3.objects
 
 
+def test_the_run_finalized_line_carries_the_runs_metrics(s3, capsys, monkeypatch):
+    _receipt(s3, None, None, "MISSING")
+    _map_run(s3, SUCCEEDED=[_succeeded(_registered("f0"), _registered("f1"))])
+    started = datetime.fromisoformat(STARTED).timestamp()
+    monkeypatch.setattr(finalize.time, "time", lambda: started + 90.5)
+
+    finalize.handler(_state(), None)
+
+    # The whole line is the JSON object: CloudWatch reads no metric from a prefixed one
+    assert json.loads(capsys.readouterr().out) == {
+        "_aws": {
+            "Timestamp": int((started + 90.5) * 1000),
+            "CloudWatchMetrics": [
+                {
+                    "Namespace": "rapid/Intake",
+                    "Dimensions": [["Environment", "Outcome"]],
+                    "Metrics": [{"Name": "Runs", "Unit": "Count"}],
+                },
+                {
+                    "Namespace": "rapid/Intake",
+                    "Dimensions": [["Environment"]],
+                    "Metrics": [
+                        {"Name": "Files", "Unit": "Count"},
+                        {"Name": "DurationSeconds", "Unit": "Seconds"},
+                        {"Name": "BatchesFailed", "Unit": "Count"},
+                        {"Name": "REGISTERED", "Unit": "Count"},
+                        {"Name": "MISSING", "Unit": "Count"},
+                    ],
+                },
+            ],
+        },
+        "event": "run_finalized",
+        "runId": "run-1",
+        # The run explorer's list of runs reads these
+        "bucket": "provider-a",
+        "prefix": "src-01/fx-01/",
+        "batchId": "fx-01",
+        "rejected": False,
+        "submitter": "NOT_CHECKED",
+        # The sidecar has no row
+        "sidecarStatus": None,
+        "Environment": "dev",
+        "Outcome": "SUCCEEDED_WITH_FINDINGS",
+        "Runs": 1,
+        "Files": 3,
+        "DurationSeconds": 90.5,
+        "BatchesFailed": 0,
+        "REGISTERED": 2,
+        "MISSING": 1,
+    }
+
+
 def test_every_file_registered_succeeds(s3):
     _receipt(s3, None, None)
     _map_run(s3, SUCCEEDED=[_succeeded(_registered("f0")), _succeeded(_registered("f1"))])
@@ -194,7 +251,7 @@ def test_rows_get_their_files_results(s3):
     }
     _map_run(s3, SUCCEEDED=[_succeeded(_registered("f0", "unchanged"), error)])
 
-    rows = finalize.report_rows(_state())
+    rows = finalize.report_rows(_state())[0]
 
     assert rows == [
         _registered("f0", "unchanged"),
@@ -207,7 +264,7 @@ def test_rows_get_their_files_results(s3):
 def test_a_failed_batchs_files_are_errors(s3):
     _receipt(s3, None, None, None)
     _map_run(s3, SUCCEEDED=[_succeeded(_registered("f0"))], FAILED=[_failed("f1", "f2")])
-    assert finalize.report_rows(_state())[1:] == [
+    assert finalize.report_rows(_state())[0][1:] == [
         {"relativePath": path, "status": "ERROR", "message": "indexing failed (States.Timeout)"}
         for path in ("f1", "f2")
     ]
@@ -218,17 +275,26 @@ def test_a_failed_batchs_cause_is_logged_not_reported(s3, caplog):
     cause = '{"errorMessage": "s3://provider-a/src-01/fx-01/f0 at /var/task/indexer.py"}'
     _map_run(s3, FAILED=[_failed("f0", error="Sandbox.Timedout", cause=cause)])
 
-    (row,) = finalize.report_rows(_state())
+    (row,) = finalize.report_rows(_state())[0]
 
     assert row["message"] == "indexing failed (Sandbox.Timedout)"
-    assert "errorMessage" in caplog.text
+    (line,) = [json.loads(m) for m in caplog.messages if '"batch_failed"' in m]
+    # The line identifies the batch by its size and first file
+    assert line == {
+        "event": "batch_failed",
+        "runId": "run-1",
+        "error": "Sandbox.Timedout",
+        "cause": cause,
+        "files": 1,
+        "firstKey": "src-01/fx-01/f0",
+    }
 
 
 def test_files_without_a_result_were_not_processed(s3):
     # f1's batch never started (PENDING): the Map Run failed first
     _receipt(s3, None, None)
     _map_run(s3, SUCCEEDED=[_succeeded(_registered("f0"))], PENDING=[{"Input": "{}"}])
-    assert finalize.report_rows(_state())[1] == {
+    assert finalize.report_rows(_state())[0][1] == {
         "relativePath": "f1",
         "status": "ERROR",
         "message": "not processed",
@@ -238,20 +304,86 @@ def test_files_without_a_result_were_not_processed(s3):
 def test_no_manifest_is_fine(s3):
     # A failed Map Run may write no manifest, and a step before the Map may have failed
     _receipt(s3, None, "UNEXPECTED")
-    assert finalize.report_rows(_state()) == [
+    assert finalize.report_rows(_state())[0] == [
         {"relativePath": "f0", "status": "ERROR", "message": "not processed"},
         {"relativePath": "f1", "status": "UNEXPECTED"},
     ]
     error = {"Error": "States.ExceedToleratedFailureThreshold", "Cause": "{}"}
-    assert finalize.handler(_state(error=error), None) == {"outcome": "FAILED"}
+    assert finalize.handler(_state(error=error), None)["outcome"] == "FAILED"
 
 
 def test_a_caught_error_fails_the_run(s3):
     _receipt(s3, None)
     _map_run(s3, SUCCEEDED=[_succeeded(_registered("f0"))])
-    error = {"Error": "IndexingError", "Cause": "{}"}
-    assert finalize.handler(_state(error=error), None) == {"outcome": "FAILED"}
+    cause = json.dumps({"errorMessage": "Project syn1 has no 'intake-reports' folder"})
+    error = {"Error": "IndexingError", "Cause": cause}
+    assert finalize.handler(_state(error=error), None) == {
+        "outcome": "FAILED",
+        "cause": "IndexingError: Project syn1 has no 'intake-reports' folder",
+    }
     assert LOCK not in s3.objects
+
+
+def test_a_failed_runs_cause_says_which_batches_and_files_failed(s3, capsys):
+    _receipt(s3, None, None, None, None)
+    cause = json.dumps({"errorMessage": "503 Service Unavailable", "errorType": "x"})
+    file_error = {
+        "relativePath": "f3",
+        "status": "ERROR",
+        "message": "indexing failed (ValueError)",
+    }
+    _map_run(
+        s3,
+        SUCCEEDED=[_succeeded(_registered("f0"), file_error)],
+        FAILED=[_failed("f1", "f2", error="SynapseHTTPError", cause=cause)],
+    )
+    error = {"Error": "States.ExceedToleratedFailureThreshold", "Cause": "threshold exceeded"}
+
+    assert finalize.handler(_state(error=error), None) == {
+        "outcome": "FAILED",
+        "cause": "States.ExceedToleratedFailureThreshold: threshold exceeded; "
+        "1 batches failed: SynapseHTTPError: 503 Service Unavailable; "
+        "3 files ERROR: indexing failed (SynapseHTTPError); indexing failed (ValueError)",
+    }
+    # In the report a failed batch's files read like failed files: the metrics line's
+    # BatchesFailed tells them apart
+    assert json.loads(capsys.readouterr().out)["BatchesFailed"] == 1
+
+
+def test_a_failed_files_error_is_in_its_outcome_row_and_the_cause_never_the_report(s3, published):
+    files = [receipt.row(batchId="fx-01", relativePath=f"f{i}") for i in range(3)]
+    s3.objects[RECEIPT] = json.dumps({"rows": files, "sidecarRow": SIDECAR_ROW}).encode()
+    error = "ValueError: Synapse's syn5 at 'src-01/fx-01/f1' is not a file"
+
+    def failed(path, text):
+        return {
+            "relativePath": path,
+            "status": "ERROR",
+            "message": "indexing failed (ValueError)",
+            "fileHandleId": None,
+            "entityId": None,
+            "error": text,
+        }
+
+    _map_run(
+        s3,
+        SUCCEEDED=[_succeeded(_registered("f0"), failed("f1", error), failed("f2", "x" * 500))],
+    )
+
+    result = finalize.handler(_state(**PUBLISHED), None)
+
+    record = json.loads(s3.objects[OUTCOME])
+    check("RunOutcome", record)
+    assert [row["error"] for row in record["rows"]] == [None, error, "x" * 500]
+    # The Fail state's cause, which the failure email quotes: each error cut to 300 characters
+    assert result["cause"] == (
+        "2 files ERROR: indexing failed (ValueError); " + error + "; " + "x" * 300
+    )
+    # The report has the exception's type only: anyone who can view the project reads it
+    ((_, _, reported, _),) = published["published"]
+    csv = report.csv_text(reported)
+    assert "indexing failed (ValueError)" in csv
+    assert "is not a file" not in csv and "xxx" not in csv
 
 
 def test_a_rejected_batch_succeeds_with_findings(s3):
@@ -307,7 +439,7 @@ def test_no_submitter_puts_the_sidecars_row_first_with_its_cause(s3, recorded, c
     _map_run(s3, SUCCEEDED=[_succeeded(_registered("f0"))])
     state = _state(submitter={"submittedBy": None, "recorded": recorded})
 
-    rows = finalize.report_rows(state)
+    rows = finalize.report_rows(state)[0]
 
     assert rows[0] == {
         **SIDECAR_ROW,
@@ -320,13 +452,45 @@ def test_no_submitter_puts_the_sidecars_row_first_with_its_cause(s3, recorded, c
 
 
 @pytest.mark.parametrize(
+    "changes, status, counts",
+    [
+        (
+            {"submitter": {"submittedBy": None, "recorded": True}},
+            "METADATA_MISSING",
+            {"REGISTERED": 1},
+        ),
+        ({"rejected": True}, "ERROR", {"ERROR": 1}),
+        ({"submitter": {"submittedBy": "7000001", "recorded": True}}, None, {"REGISTERED": 1}),
+    ],
+    ids=["no submitter", "rejected", "no sidecar row"],
+)
+def test_the_run_finalized_line_counts_data_files_only(s3, capsys, changes, status, counts):
+    file = {"relativePath": "f0", "status": "ERROR" if "rejected" in changes else None}
+    # Prepare writes a rejected batch's sidecar row; Finalize adds one for a run without a
+    # submitter
+    rows = [{**SIDECAR_ROW, "status": "ERROR", "message": "issue"}] if status == "ERROR" else []
+    s3.objects[RECEIPT] = json.dumps({"rows": [*rows, file], "sidecarRow": SIDECAR_ROW}).encode()
+    _map_run(s3, SUCCEEDED=[_succeeded(_registered("f0"))])
+
+    finalize.handler(_state(**changes), None)
+
+    line = json.loads(capsys.readouterr().out)
+    # The sidecar's own row is a property of the line, not a file in its metrics
+    assert line["sidecarStatus"] == status
+    assert line["Files"] == 1
+    assert {s: line[s] for s in ("REGISTERED", "METADATA_MISSING", "ERROR") if s in line} == counts
+    metrics = {m["Name"] for m in line["_aws"]["CloudWatchMetrics"][1]["Metrics"]}
+    assert "sidecarStatus" not in metrics and set(counts) <= metrics
+
+
+@pytest.mark.parametrize(
     "changes",
     [{"submitter": {"submittedBy": "7000001", "recorded": True}}, {"rejected": True}],
     ids=["known", "rejected: not waited for"],
 )
 def test_no_sidecar_row_unless_the_wait_found_no_submitter(s3, changes):
     _receipt_with_sidecar(s3, {"relativePath": "f0", "status": "REGISTERED"})
-    assert [row["relativePath"] for row in finalize.report_rows(_state(**changes))] == ["f0"]
+    assert [row["relativePath"] for row in finalize.report_rows(_state(**changes))[0]] == ["f0"]
 
 
 STORAGE = {"projectId": "syn1", "dataStorageLocationId": 42}
@@ -371,7 +535,7 @@ def test_orphaned_files_are_findings_in_the_report(s3, published):
 )
 def test_rejected_and_failed_runs_are_reported_too(s3, published, changes, outcome):
     _receipt(s3, "ERROR" if "rejected" in changes else None)
-    assert finalize.handler(_state(**PUBLISHED, **changes), None) == {"outcome": outcome}
+    assert finalize.handler(_state(**PUBLISHED, **changes), None)["outcome"] == outcome
     ((*_, messaged),) = published["published"]
     assert messaged == outcome
 
@@ -380,7 +544,7 @@ def test_a_run_whose_storage_failed_is_not_reported(s3, published):
     # No project to report to
     _receipt(s3, None)
     state = _state(error={"Error": "IndexingError", "Cause": "{}"})
-    assert finalize.handler(state, None) == {"outcome": "FAILED"}
+    assert finalize.handler(state, None)["outcome"] == "FAILED"
     assert published["logins"] == published["published"] == []
     assert LOCK not in s3.objects
 
@@ -390,7 +554,10 @@ def test_a_publishing_error_fails_the_run_and_still_releases_the_lock(s3, publis
     _map_run(s3, SUCCEEDED=[_succeeded(_registered("f0"))])
     published["error"] = RuntimeError("Synapse 503")
 
-    assert finalize.handler(_state(**PUBLISHED), None) == {"outcome": "FAILED"}
+    assert finalize.handler(_state(**PUBLISHED), None) == {
+        "outcome": "FAILED",
+        "cause": "report not published: RuntimeError: Synapse 503",
+    }
 
     assert LOCK not in s3.objects
     # The next run logs in again
@@ -472,8 +639,10 @@ def test_every_run_records_its_outcome_its_rows_and_what_it_published(s3):
         "runId": "run-1",
         "bucket": "provider-a",
         "prefix": "src-01/fx-01/",
+        "sidecarKey": "src-01/fx-01/_sidecar.json",
         "batchId": "fx-01",
         "outcome": "SUCCEEDED_WITH_FINDINGS",
+        "cause": None,
         "rejected": False,
         "submittedBy": "7000001",
         "submitter": "SYNAPSE_STS",
@@ -491,7 +660,7 @@ def test_every_run_records_its_outcome_its_rows_and_what_it_published(s3):
 
 
 @pytest.mark.parametrize("error", [None, RuntimeError("Synapse 503")], ids=["no storage", "failed"])
-def test_a_run_that_published_nothing_records_it(s3, published, error):
+def test_a_run_that_published_nothing_records_it_and_why_it_failed(s3, published, error):
     _receipt(s3, None)
     if error:
         published["error"] = error
@@ -499,10 +668,13 @@ def test_a_run_that_published_nothing_records_it(s3, published, error):
     else:
         state = _state(error={"Error": "IndexingError", "Cause": "{}"})
 
-    assert finalize.handler(state, None) == {"outcome": "FAILED"}
+    result = finalize.handler(state, None)
 
     record = json.loads(s3.objects[OUTCOME])
-    assert (record["outcome"], record["published"]) == ("FAILED", None)
+    assert (record["outcome"], record["published"]) == (result["outcome"], None) == ("FAILED", None)
+    # The Fail state's cause
+    assert record["cause"] == result["cause"]
+    assert ("report not published: RuntimeError" if error else "IndexingError: ") in record["cause"]
 
 
 @pytest.mark.parametrize(

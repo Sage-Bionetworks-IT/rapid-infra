@@ -7,10 +7,12 @@ take another's output. A project's bucket, $ref.BucketName.<bucket_name>, also n
 that gives the service account.
 
 Never create a provider's project by hand: until its upload destination is set, a new project
-stores uploads in Synapse's default S3 bucket, where RAPID data must not go. For each project,
-idempotently, as its bucket's service account, once verify_principals() has checked in Synapse
-that each of its team IDs is a team and each user ID a user, and that the service account may
-message each notify team, before any change:
+stores uploads in Synapse's default S3 bucket, where RAPID data must not go.
+
+Before it changes a project, the script checks in Synapse that each of the project's team IDs is
+a team, each user ID a user, and that the service account may message each notify team
+(verify_principals()). Then it sets up, idempotently and as the service account of the project's
+bucket:
 
 1. The project, found by name or created (the service account becomes its administrator).
    Renaming it in the template makes a new project: rename it in Synapse first. A project
@@ -67,6 +69,7 @@ from src import telemetry  # noqa: E402, F401
 from src.synapse_template import (  # noqa: E402
     DEFAULT_STS_FOLDER,
     PERMISSIONS,
+    ids,
     load_template,
     parse_ref,
     principals,
@@ -239,7 +242,7 @@ def setup_project(syn, current_user: str, project: dict, bucket: dict) -> dict:
         "sts_sharing": [
             f"{principal}: {level}"
             for level, members in sts_acl.items()
-            for principal in members.get("team_ids", []) + members.get("user_ids", [])
+            for principal in ids(members)
         ],
         "report_folder_id": report_folder_id,
     }
@@ -343,7 +346,7 @@ def ensure_acl(syn, entity, acl: dict, current_user: str) -> list:
     wanted = {
         str(principal): PERMISSIONS[level]
         for level, members in acl.items()
-        for principal in members.get("team_ids", []) + members.get("user_ids", [])
+        for principal in ids(members)
     }
     if current_user in wanted:
         raise SetupError(

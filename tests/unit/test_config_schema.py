@@ -11,6 +11,7 @@ import receipt
 import report
 import sync
 from src.config_schema import bundle
+from src.dashboard import OUTCOMES, STATUSES
 from src.synapse_template import NOTIFY_LISTS, PERMISSIONS, find_refs, load_template
 from src.utils import load_context_config
 
@@ -110,5 +111,11 @@ def test_the_notify_lists_are_the_templates():
     assert list(DEFINITIONS["Notify"]["properties"]) == list(NOTIFY_LISTS)
 
 
-def test_the_outcomes_are_the_reports():
-    assert [value["const"] for value in DEFINITIONS["Outcome"]["oneOf"]] == list(report.RECIPIENTS)
+def test_the_outcomes_are_the_reports_and_the_dashboards():
+    outcomes = [value["const"] for value in DEFINITIONS["Outcome"]["oneOf"]]
+    assert outcomes == list(report.RECIPIENTS) == list(OUTCOMES)
+
+
+def test_the_file_statuses_are_the_dashboards():
+    statuses = [value["const"] for value in DEFINITIONS["FileStatus"]["oneOf"]]
+    assert statuses == [None, *STATUSES]

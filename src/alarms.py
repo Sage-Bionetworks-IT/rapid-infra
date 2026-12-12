@@ -4,6 +4,7 @@ Don't add a `label` to these metrics: CDK then writes a math alarm, which Vanta 
 recognize (it only checks the alarm's top-level `MetricName` and dimensions).
 """
 
+import math
 import re
 
 import aws_cdk as cdk
@@ -16,8 +17,8 @@ from constructs import Construct, IConstruct
 
 FIVE_MINUTES = cdk.Duration.minutes(5)
 
-# Email if a DLQ message is still there after an hour (nobody redrove or purged it).
-# Vanta requires an age alarm on every queue, at 5000 s or less.
+# Email if a dead-letter queue (DLQ) message is still there after an hour (nobody redrove or
+# purged it). Vanta requires an age alarm on every queue, at 5000 s or less.
 DLQ_UNHANDLED_SECONDS = 3600
 
 
@@ -39,7 +40,7 @@ def dlq_age_alarm(
         evaluation_periods=1,
         comparison_operator=cw.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
         treat_missing_data=cw.TreatMissingData.NOT_BREACHING,
-        alarm_description=f"{what} has sat in the DLQ for an hour: redrive or purge it",
+        alarm_description=f"{what} has sat in the DLQ for an hour: read it, act on it, then purge the queue",
     )
     if alarm_topic:
         alarm.add_alarm_action(cw_actions.SnsAction(alarm_topic))
@@ -60,6 +61,17 @@ def _readable_name(stack: cdk.Stack, path: str) -> str:
         path = path.replace(uuid, name)
     path = re.sub(r"[0-9a-f]{32}(?=/|$)", "", path)
     return re.sub(r"[^A-Za-z0-9]+", "-", f"{stack.stack_name}-{path}").strip("-")
+
+
+def _path(node: IConstruct) -> str:
+    """A Lambda function's L1 resource's construct path in its stack, without `/Resource`."""
+    stack = cdk.Stack.of(node)
+    return node.node.path.removeprefix(f"{stack.node.path}/").removesuffix("/Resource")
+
+
+def error_alarm_name(function: IConstruct) -> str:
+    """The name of the Errors alarm LambdaErrorAlarms adds for a Lambda function's L1 resource."""
+    return f"{_readable_name(cdk.Stack.of(function), _path(function))}-errors"
 
 
 @jsii.implements(cdk.IAspect)
@@ -85,12 +97,16 @@ class LambdaErrorAlarms:
         ):
             return
         stack = cdk.Stack.of(node)
-        path = node.node.path.removeprefix(f"{stack.node.path}/").removesuffix("/Resource")
+        path = _path(node)
         name = _readable_name(stack, path)
+        # Lambda counts an invocation's error at its start, so a slow failure (a timeout) lands
+        # up to the function's timeout late: watch enough periods to still see it
+        timeout = getattr(node, "timeout", None) or 3
+        periods = math.ceil(timeout / FIVE_MINUTES.to_seconds()) + 1
         alarm = cw.Alarm(
             stack,
             f"LambdaErrors-{name}",
-            alarm_name=f"{name}-errors",
+            alarm_name=error_alarm_name(node),
             metric=cw.Metric(
                 namespace="AWS/Lambda",
                 metric_name="Errors",
@@ -99,11 +115,12 @@ class LambdaErrorAlarms:
                 period=FIVE_MINUTES,
             ),
             threshold=self.errors_per_5_minutes,
-            evaluation_periods=1,
+            evaluation_periods=periods,
+            datapoints_to_alarm=1,
             comparison_operator=cw.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
             treat_missing_data=cw.TreatMissingData.NOT_BREACHING,
             alarm_description=(
-                f"Lambda {stack.stack_name}/{path} had {self.errors_per_5_minutes}+ errors in"
+                f"Lambda {name} had {self.errors_per_5_minutes}+ errors in"
                 " 5 minutes. Check the function's configured CloudWatch log group."
             ),
         )

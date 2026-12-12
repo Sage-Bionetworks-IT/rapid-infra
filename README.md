@@ -59,8 +59,8 @@ before deployment; every account in the AWS Organization is bootstrapped when it
 
 | Stack | Purpose |
 |---|---|
-| `rapid-{env}-bucket-{bucket_name}` | One per `BUCKETS` entry: the provider's bucket, with Synapse's AWS account and the provider's ARNs in its bucket policy (which narrows Synapse STS sessions, [Access](#access)), `owner.txt`, CORS, EventBridge notifications and `DATA_STORE_TAGS`. Retained on stack deletion. Its Synapse project is set up after the deploy (below) |
-| `rapid-{env}-pipeline` | The sidecar rule, state machine, Prepare, Sync and Finalize Lambdas, a Synapse PAT secret per service account, results bucket, the sidecar trail (CloudTrail) with its log bucket and the uploader recorder, and alarms. Shared by all buckets |
+| `rapid-{env}-bucket-{bucket_name}` | One per `BUCKETS` entry: the provider's bucket, with Synapse's AWS account in its bucket policy (which narrows Synapse STS sessions, [Access](#access)), `owner.txt`, CORS, EventBridge notifications and `DATA_STORE_TAGS`. The bucket is retained when the stack is deleted. Its Synapse project is set up after the deploy ([The provider's Synapse project](#the-providers-synapse-project)) |
+| `rapid-{env}-pipeline` | One stack, shared by all buckets: the sidecar rule, state machine, Prepare, ResolveStorage, WaitForSubmitter, Sync and Finalize Lambdas, a Synapse personal access token (PAT) secret per service account, results bucket, the sidecar trail (CloudTrail) with its log bucket and the uploader recorder, alarms, the [dashboard](#dashboard) with its run explorer Lambda, and, with `TELEMETRY.enabled`, Transaction Search ([Telemetry](#telemetry)) |
 
 Adding a provider is a config change: a `BUCKETS` entry in `config/aws/{env}.yaml` and its
 project in `config/synapse/{env}.yaml`.
@@ -151,31 +151,32 @@ Every alarm emails `ALARM_EMAIL` (set in config; confirm the SNS subscription em
 
 | Alarm | Emails when | Vanta test it satisfies |
 |---|---|---|
-| Failed sync | A sync execution fails, times out or is aborted | – |
-| Sidecar DLQ: message count | EventBridge couldn't start a sync, so the event went to the DLQ | – |
-| Sidecar DLQ: message age | That event is still in the DLQ an hour later | Messaging queue message age monitored |
-| Submitter DLQ: message age | A sidecar's CloudTrail event could not be recorded, and is still in its DLQ an hour later (the recorder's own errors email at once) | Messaging queue message age monitored |
-| Lambda `Errors` (one per function) | A function errors (threshold: `LAMBDA_ERROR_ALARMS.errors_per_5_minutes`, default 1 in 5 minutes). Emails again when it recovers | Serverless function error rate monitored (AWS) |
+| Failed sync | A run (a state machine execution) fails, times out or is aborted. The email is JSON: `runId` (the execution's name, which the dashboard's run explorer lists), `time` (when it stopped), `status`, `error`, `cause` (for a `FAILED` run, the cause Finalize gives; see [Dashboard](#dashboard)), `input` (the sidecar's S3 event) and a `console` link to the execution | – |
+| Failure email not sent | EventBridge could not send a failed run's email (`FailedInvocations` of its rule) | – |
+| Sidecar DLQ: message count | EventBridge couldn't start a run, so the sidecar's event went to the sidecar dead-letter queue (DLQ) | – |
+| Sidecar DLQ: message age | A sidecar's event is still in the sidecar DLQ an hour later | Messaging queue message age monitored |
+| Submitter DLQ: message age | A sidecar's CloudTrail event could not be recorded, and is still in its DLQ an hour later (the recorder Lambda's `Errors` alarm emails at once) | Messaging queue message age monitored |
+| Lambda `Errors` (one per function) | A function errors (threshold: `LAMBDA_ERROR_ALARMS.errors_per_5_minutes`, default 1 in 5 minutes). Lambda counts an error at its invocation's start, so each alarm evaluates enough 5-minute periods to cover its function's timeout. The alarm emails again when the function recovers | Serverless function error rate monitored (AWS) |
 
-Things to know when changing them:
+When changing the alarms, keep in mind:
 
 - **Lambda alarms are automatic.** `LambdaErrorAlarms` (`src/alarms.py`, applied in `app.py`)
-  adds one to every Lambda function in every stack, including functions CDK creates for you. A
-  new function needs no code change.
-- **A threshold of 1 is noisy on purpose.** A Sync error emails even if Step Functions retries
-  it and the retry succeeds.
+  adds an `Errors` alarm to every Lambda function in every stack, including functions CDK
+  creates for you. A new function needs no code change.
+- **A threshold of 1 is noisy on purpose.** A Sync Lambda error sends an email even when Step
+  Functions retries the invocation and the retry succeeds.
 - **New SQS queue? Add an age alarm.** Call `dlq_age_alarm()` (`src/alarms.py`). Vanta wants
   every queue to have an `ApproximateAgeOfOldestMessage` alarm at 5000 s or less.
-- **Don't add a `label` to an alarm's metric.** CDK then writes it as a math alarm, and Vanta
-  doesn't recognize it.
-- The SNS topic lives in the pipeline stack. Bucket stacks import it, but the pipeline doesn't
-  depend on them, so bucket stacks can still be added and removed freely.
+- **Don't add a `label` to an alarm's metric.** CDK then writes the alarm as a metric math
+  alarm, which Vanta doesn't recognize.
+- The alarms' SNS topic lives in the pipeline stack. Bucket stacks import the topic, but the
+  pipeline stack doesn't depend on them, so bucket stacks can still be added and removed freely.
 
 ### Data classification tags
 
-`DATA_STORE_TAGS` (`config/aws/base.yaml`) are added to each provider bucket, and nothing else.
-Vanta reads them to know the bucket holds user data. S3 tag values may only use letters, digits,
-spaces and `+ - = . _ : / @`.
+`DATA_STORE_TAGS` (`config/aws/base.yaml`) are added to each provider bucket and to no other
+resource. Vanta reads them to know the bucket holds user data. S3 tag values may only use
+letters, digits, spaces and `+ - = . _ : / @`.
 
 ## Configuration
 
@@ -227,16 +228,18 @@ account can serve any number of buckets, and there can be many accounts.
 writes, in a table per object. Its source is `schema/src/`, a JSON Schema (draft-07) per object,
 which synth validates the configs against (`src/config_schema.py`). From them,
 `tools/make_schema_docs.py` writes `schema/README.md`, `schema/rapid-config.schema.json` (one
-draft-07 document) and `schema/openapi.json` (OpenAPI 3.1 components). A unit test fails when
-they are stale, so after editing a schema:
+draft-07 document) and `schema/openapi.json` (OpenAPI 3.1 components). It also writes
+`schema/using.md`: how intake is used, step by step, from `schema/src/using.yaml`. A unit test
+fails when they are stale, so after editing a schema or `using.yaml`:
 
 ```console
 python tools/make_schema_docs.py
 ```
 
-[Zensical](https://zensical.org/) builds the GitHub Pages site from `schema/` (`mkdocs.yml`), in
-Synapse's colors (`schema/stylesheets/synapse.css`). A unit test builds it with `--strict`, which
-fails on a broken link or anchor. To preview it, run `python -m zensical serve`.
+[Zensical](https://zensical.org/) builds the GitHub Pages site from `schema/` (`mkdocs.yml`): a
+Reference tab from `schema/README.md` and a Using intake tab from `schema/using.md`, in Synapse's
+colors (`schema/stylesheets/synapse.css`). A unit test builds it with `--strict`, which fails on a
+broken link or anchor. To preview it, run `python -m zensical serve`.
 
 To publish the site: in the repository's settings, set Pages' source to GitHub Actions, then add
 the repository variable `PAGES_ENABLED` = `true` (Secrets and variables → Actions → Variables).
@@ -360,10 +363,11 @@ under the folder) gets a row. Only a file without a finding is listed for regist
 | `CHECKSUM_MISSING` | The file has no `md5`, or one that is not 32 lowercase hex digits (MD5s are never verified) |
 | `UNEXPECTED` | The file is in S3, not in the sidecar (or is another sidecar) |
 
-Each listed file's row gets its result from the Map: `REGISTERED` (`created`, `new version`, `metadata updated`,
-`annotations updated` or `unchanged`), or `ERROR` with the reason; a file the Map did not process is `ERROR`
-`not processed`. Finalize then publishes the run's [report](#the-report), and gives the run its
-outcome.
+Each listed file's row gets its result from the Map: `REGISTERED` (`created`, `new version`,
+`metadata updated`, `annotations updated`, `provenance linked` or `unchanged`) or `ERROR` with
+the reason. A file with no result from the Map (its Map batch or the whole Map never ran) is
+`ERROR` `not processed`. Finalize then publishes the run's [report](#the-report), and gives
+the run its outcome.
 
 ### The report
 
@@ -392,11 +396,11 @@ empty.
 
 | Status | Meaning |
 |---|---|
-| `REGISTERED` | a file in Synapse now; `message` is `created`, `new version`, `metadata updated`, `annotations updated`, `provenance linked` or `unchanged` |
-| `MISSING`, `SIZE_MISMATCH`, `CHECKSUM_MISSING`, `UNEXPECTED` | a file Prepare did not register ([Checks](#checks)) |
-| `METADATA_MISSING` | the sidecar's row when no `submittedBy` is known |
-| `ERROR` | the sidecar's row of a rejected batch (every issue in `message`), a file not registered because of it, or a file that failed or was not processed |
-| `ORPHANED` | a file under the batch's Synapse folder that is in neither the sidecar nor S3. It is not deleted |
+| `REGISTERED` | The row is a file registered in Synapse; its `message` is `created`, `new version`, `metadata updated`, `annotations updated`, `provenance linked` or `unchanged` |
+| `MISSING`, `SIZE_MISMATCH`, `CHECKSUM_MISSING`, `UNEXPECTED` | The row is a file that Prepare did not list for registering ([Checks](#checks)) |
+| `METADATA_MISSING` | The row is the sidecar's own row when no `submittedBy` is known |
+| `ERROR` | The row is the sidecar's own row of a rejected batch (every issue in `message`), a file not registered because the batch was rejected, or a file that failed to index or got no result from the Map |
+| `ORPHANED` | The row is a file under the batch's Synapse folder that is in neither the sidecar nor S3. The pipeline does not delete the file |
 
 A run's outcome is `SUCCEEDED` (every row `REGISTERED`), `SUCCEEDED_WITH_FINDINGS` (a rejected
 sidecar or any other status; the execution succeeds) or `FAILED` (a step failed, a file is
@@ -405,13 +409,22 @@ fails and emails `ALARM_EMAIL`). A run whose `ResolveStorage` failed has no proj
 writes no report. Finalize releases the batch's lock whatever happens while publishing.
 
 Every run that reaches Finalize, rejected and failed runs too, also records its outcome in
-`runs/<execution name>/outcome.json` in the results bucket
-([`RunOutcome`](schema/README.md#runoutcome)): the outcome, whether the batch was rejected, the
-rows exactly as the report has them, the batch, its folder and the run ID, what it published
-(the RecordSet and its version, and the batch's Synapse folder; null when it published
-nothing), the run's provenance activity, and `submittedBy` with how it was decided
-(`submitter`: a Synapse upload session, other credentials, no CloudTrail record in time, or not
-checked for a rejected batch).
+`runs/<runId>/outcome.json` in the results bucket
+([`RunOutcome`](schema/README.md#runoutcome)). The dashboard's [run explorer](#run-explorer)
+reads this file. It holds:
+
+- the outcome, and a `FAILED` run's cause;
+- whether the batch was rejected;
+- the rows exactly as the report has them, each with an `error` that holds a failed file's
+  exception type and message (the report's `message` has only the type,
+  `indexing failed (<type>)`);
+- the batch, its folder, the sidecar's key and the run ID (the row at the sidecar's key is the
+  sidecar's own, not a data file's);
+- what the run published: the RecordSet and its version, and the batch's Synapse folder (null
+  when there is none; the whole field is null when the run published nothing);
+- the run's provenance activity;
+- `submittedBy`, and how it was decided (`submitter`): a Synapse upload session, other
+  credentials, no CloudTrail record in time, or not checked for a rejected batch.
 
 For a rejected batch, the run writes only its report (the new RecordSet version) and sends
 only its message.
@@ -509,6 +522,12 @@ The sidecar's row is `METADATA_MISSING`, with `submittedBy` in its `missingMetad
 the sidecar was "not uploaded with Synapse STS credentials"; no record by then means
 "CloudTrail's record of the upload did not arrive in time".
 
+To tell whether `SYNC.submitter_wait_seconds` is long enough: the recorder's
+`submitter_recorded` log line has `lagSeconds`, how long after the upload CloudTrail delivered
+its record, and WaitForSubmitter's `submitter_found` line has `waitedSeconds` and `known`. A run
+whose uploader is unknown has `submitter_unknown` (no record in time) or `submitter_found` with
+`known` false (the upload did not use Synapse STS credentials).
+
 ### One sync per batch
 
 Prepare takes a lock on the folder (`locks/<bucket>/<folder>/lock.json` in the results bucket,
@@ -517,7 +536,9 @@ another sidecar upload to that folder ends at once as `BatchBusy`, a successful 
 does nothing. Upload the sidecar again once the first run has finished. Finalize releases the
 lock at the end of every execution it runs in, failed ones included. A lock whose execution died
 without Finalize (timed out, aborted, out of memory) is taken over by the next upload, once
-Step Functions says that execution is not running.
+Step Functions says that execution is not running. Prepare's `batch_busy` log line names the
+lock's holder by its run ID, and a takeover is logged as `lock_taken_over`, with the earlier
+holder.
 
 ### The validator
 
@@ -713,6 +734,169 @@ Each sync Lambda invocation indexes one Map batch of `SYNC.files_per_batch` file
 `SYNC.max_concurrency` invocations (default 20) run at once. Both are config values: tune them
 from a sandbox measurement of a large batch, with no code change.
 
+### Dashboard
+
+The pipeline stack's CloudWatch dashboard (`src/dashboard.py`) is named for the stack,
+`<PROJECT_NAME>-<env>-pipeline`. It shows every run together, then the run explorer for one
+run, in three sections:
+
+- **Runs** shows:
+  - the executions started, succeeded, failed, aborted and timed out;
+  - runs by outcome, and the longest run;
+  - the stack's alarms, with each Lambda's `Errors` alarm;
+  - **Recent runs**, with each run's time, batch, outcome (with how many Map batches failed),
+    data files by status and the sidecar's own row's status (`9998 REGISTERED 2 ERROR`,
+    `3 REGISTERED + sidecar METADATA_MISSING`), seconds and run ID;
+  - **Failed, aborted and timed-out runs**, including those that never reached Finalize, with
+    each run's time, outcome, error, run ID and cause;
+  - files indexed per minute;
+  - data files by status, summed over the runs in each period of the graph;
+  - each Task and Map state's count, p50, p95 and longest seconds over all runs (a Map batch's
+    `SyncFile` too), slowest first.
+- **Lambdas, Synapse and queues** shows:
+  - each Lambda's invocations, errors, longest duration and throttles;
+  - each Lambda's cold starts, average init duration, p95 and longest duration, highest memory
+    use (% of its memory) and timeouts, from its `REPORT` log lines;
+  - the Sync function's concurrency against `SYNC.max_concurrency`, which limits each run's
+    Map, so runs at the same time add up;
+  - Synapse's HTTP status codes (requests, 429s and 5xx, from synapseclient's `HTTP Request:`
+    log lines);
+  - WaitForSubmitter's duration, which is how long runs waited for their uploader's CloudTrail
+    record;
+  - both DLQs' depth and oldest message, with each EventBridge rule's failed invocations.
+- **One run** holds the [run explorer](#run-explorer).
+
+#### Run explorer
+
+The run explorer is a CloudWatch custom widget: its Lambda, `customWidget-<stack>-explorer`
+(`src/lambda_explorer/`), returns the widget's HTML. CloudWatch runs no script in a widget, so
+each link is a `cwdb-action` call to the same Lambda with the next level's parameters. Each
+column, label and badge has its help in a tooltip, from the field's or value's `title` and
+`description` in [the schema](schema/README.md), and a **?** shows more on hover. Allow the
+widget to run once (CloudWatch asks before it runs any custom widget). The explorer has three
+levels:
+
+1. **All runs** lists the runs in the dashboard's time range (at most 2000), newest first, and
+   filters them by batch folder, `batchId` or outcome. Each run's row has:
+   - when the run started, its batch folder and its `batchId`;
+   - its outcome as a colored badge or, for a run that never reached Finalize, the execution's
+     status (running, busy, aborted, timed out);
+   - its data files registered, with findings and with errors, and `+ sidecar` beside the count
+     that the sidecar's own row's finding belongs to (that row is not counted as a file);
+   - its duration;
+   - its uploader (`known`, `other credentials`, `unknown` when no CloudTrail record came in
+     time, or `not checked`);
+   - its run ID, which opens the run.
+
+   The list is Step Functions' executions. Each run's details come from its `run_finalized` log
+   line or, until that line reaches Logs Insights, from its `outcome.json`. A run that has
+   neither yet, because it is in progress or its log lines are still being delivered (which can
+   take a few minutes), shows `details pending`. With a filter set, such a run is listed under
+   **Details pending** rather than left out.
+2. **One run** shows the run's outcome and a one-line reason (its cause,
+   `rejected: <first issue>`, or
+   `with findings: 3 MISSING, 1 UNEXPECTED, the sidecar's METADATA_MISSING`). While the
+   run is in progress and for 5 minutes after it stops, the page also shows
+   `Logs still arriving: counts on this page may grow for a few minutes`. Then the page has a
+   section for each question:
+   - One of *Accepted*, *What needs fixing*, *Why it wasn't accepted* (rejected),
+     *Why it failed* or, without an outcome record, *Where it stopped*. This section lists
+     every issue that rejected the batch, or the files that need action by status with what
+     clears each, and the next step for the outcome. A finding on the sidecar's own row is
+     listed as the sidecar's; no section counts or lists that row as a file.
+   - *What's now in Synapse* lists the registered files and the batch's Synapse folder, and
+     links to the report (the RecordSet's version).
+   - *What data it holds* counts the files by modality, resource type and RDDC class.
+   - *Who sent it, and how sensitive it is* shows `submittedBy` or why it is unknown, whether
+     the sidecar came through a Synapse upload session, each sensitivity flag's count over the
+     batch's files, and a lock that the run took over or that another run held.
+   - *How it ran* shows each stage's start, duration, attempts and end, the failures with their
+     errors (a Lambda timeout or crash in a Map batch too), retries, Lambda timeouts, the run's
+     own Synapse 429s and 5xx, and, with `TELEMETRY.enabled`, a link to its trace.
+3. **One file** shows the file's status and message, declared and actual size, MD5 and S3
+   version, every annotation, its Synapse entity and version, its provenance activity, its
+   error, and the run's trace (in prod, file and folder names are redacted from its spans'
+   attributes and names).
+
+Each level links back, and shows its run ID and file key to copy. The explorer reads only AWS,
+never Synapse, and caches nothing. It reads:
+
+- Step Functions' executions, each one's input where it needs the sidecar's bucket and key (a
+  busy run's, and the run it opens), and histories without any state's input or output;
+- each run's `outcome.json`, and `items.json`'s annotations for a run without an
+  `outcome.json`;
+- Logs Insights. For the list, one query reads Finalize's `run_finalized` lines, and the
+  explorer also reads the `outcome.json` of at most 50 runs that succeeded or failed without
+  such a line. For one run, queries read the pipeline's own log groups over only that run's
+  start to its stop, and one query of `aws/spans` reads one of the run's spans for its trace ID.
+
+A run without `outcome.json` (one that stopped before Finalize) shows what Step Functions and
+its log lines have, and says `no outcome record`. The explorer stops its queries after 40
+seconds, inside its Lambda's 60-second timeout. Every value from a sidecar, a log line or
+Synapse is HTML-escaped before the explorer shows a message's backtick pairs as code. Each
+`cwdb-action` call's parameters are JSON that cannot end the `cwdb-action` element. The
+explorer has Synapse's colors, fonts, spacing and logo, from `src/web/`, which
+`python tools/copy_synapse_theme.py <synapse-web-monorepo checkout>` copies (Apache-2.0,
+`src/web/NOTICE`). The explorer Lambda's role can only read. It has:
+
+- `s3:GetObject` on the results bucket's `runs/*`, and `s3:ListBucket`;
+- `states:ListExecutions` on the state machine, and `DescribeExecution` and
+  `GetExecutionHistory` on its executions;
+- `logs:StartQuery` and `GetQueryResults` on the pipeline's log groups and `aws/spans`, and
+  `logs:StopQuery`, which has no resource.
+
+Each log widget shows a few named columns, never a whole log line: an error, message or cause
+is cut to its first 120 to 220 characters on one line, and an S3 key is cut to its file name
+(expand a row in Logs Insights for the whole line). No widget lists the Lambda platform's
+`START`, `END`, `REPORT` or `INIT_START` lines, library warnings, or synapseclient's
+`HTTP Request:` lines. The widgets count the `REPORT` lines in cold starts, memory and timeouts,
+and the `HTTP Request:` lines in Synapse's HTTP status codes.
+
+The state machine logs every Step Functions event (`ALL`) without any state's input or output,
+for the stage timings: about 7 events per Map batch and about 36 per run.
+
+The run metrics come from Finalize's `run_finalized` log line, in CloudWatch's embedded metric
+format, in the `<PROJECT_NAME>/Intake` namespace. `Runs` (1 per run) is by `Environment` and
+`Outcome`. These metrics are by `Environment` only:
+
+- `Files`, the data files (every row of the report but the sidecar's own);
+- `DurationSeconds`, the time since the execution started;
+- `BatchesFailed`, the Map batches that failed, which tells a failed Map batch from failed
+  files (both read `indexing failed (<Error>)` in the report);
+- a count of data files per status (`REGISTERED`, `MISSING`, ...).
+
+The sidecar's own row is not a file. Its status is the line's `sidecarStatus` (null when the
+sidecar has no row), not a metric. No metric has a run or batch dimension: the run and batch IDs
+are only on the line. Each of the pipeline's own JSON log lines about a run
+(`{"event": ...}`) has the run's `runId`.
+
+These log lines say which stage failed and why, with telemetry on or off:
+
+| `event` | Logged by | Has |
+|---|---|---|
+| `stage_failed` (`ERROR`) | any stage whose handler raised (each Map batch attempt too) | `stage`, `runId`, `batchId`, `error` (type and message, at most 500 characters) |
+| `stage_timeout` (`ERROR`) | any stage 10 s before its Lambda times out | `stage`, `runId`, `batchId`, and, for a Sync invocation, `key`, the file it was indexing |
+| `batch_busy` | Prepare, when another run holds the batch's lock | `holder`, the run ID of the run that holds the lock |
+| `lock_taken_over` (`WARNING`) | Prepare, when it takes over the lock of a run that stopped without Finalize | `holder`, the earlier run ID |
+| `batch_prepared` | Prepare | `rejected`, `itemCount`, `issues` (a count) and `issueText` (the first 5 issues, at most 200 characters each) |
+| `submitter_found` | WaitForSubmitter, once the uploader's record exists | `waitedSeconds`, and `known` (false when the sidecar was not uploaded with Synapse STS credentials) |
+| `submitter_unknown` (`WARNING`) | WaitForSubmitter, when no record came in `SYNC.submitter_wait_seconds` | the record's `key` |
+| `submitter_recorded` | the recorder | `lagSeconds`, how long after the upload CloudTrail delivered its record (no `runId`, because the recorder writes the record before a run reads it) |
+| `file_sync` | Sync, per file | `key`, `status`, `message`, and an `ERROR` file's `error` |
+| `batch_failed` (`WARNING`) | Finalize, per failed Map batch | `error`, `cause`, `files` and `firstKey` |
+| `report_failed` (`ERROR`) | Finalize | the traceback |
+
+For a `FAILED` run, Finalize gives the Fail state its cause, so the execution, its
+`ExecutionFailed` event and the failure email say why the run failed. The cause has these
+parts, each at most 300 characters:
+
+- the caught step's error;
+- how many Map batches failed, and the first one's error;
+- how many rows are `ERROR`, and their 3 most common messages;
+- the failed files' 3 most common errors, each an exception's type and message from Sync's
+  result for the file (the report's message has only the type);
+- why the report was not published.
+
 ### Telemetry
 
 `TELEMETRY.enabled` (`config/aws/{env}.yaml`) is off in `base.yaml` and on in dev, sandbox and
@@ -762,4 +946,8 @@ always removed before export. The query string is also removed from the URL of e
 `HTTP Request:` log line, in the Lambdas and the setup job, with tracing on or off.
 
 Each stage span's `faas.invocation_id` is the Lambda request ID, which is on every line of that
-invocation's CloudWatch log.
+invocation's CloudWatch log, and its `faas.coldstart` is true on its process's first invocation.
+Each Synapse login is a `synapse login` span. Each `index file` span has `rapid.file.status`, and
+a failed file's span status has its error's type and message (redacted with
+`exception.message`). Every span started in a stage span has the run's `rapid.run.id`, by which
+the run explorer finds its trace.

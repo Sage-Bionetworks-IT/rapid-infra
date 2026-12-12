@@ -380,7 +380,7 @@
         {
           "const": "METADATA_MISSING",
           "title": "Metadata missing",
-          "description": "The sidecar's row when no `submittedBy` is known: `missingMetadata` is `[\"submittedBy\"]`."
+          "description": "The sidecar's row when no `submittedBy` is known: `missingMetadata` is `[\"submittedBy\"]`, and the row does not stop the batch's files from being registered."
         },
         {
           "const": "ERROR",
@@ -450,6 +450,28 @@
           "title": "Failed",
           "description": "A step failed, a file is `ERROR` in a batch that was not rejected, or the report could not be published. The execution fails, which emails `ALARM_EMAIL`."
         }
+      ]
+    },
+    "OutcomeRow": {
+      "title": "Outcome row",
+      "description": "One of a run outcome's `rows`: a report row (ReportRow), with its annotations in `annotations`, and `error`, which the report leaves out.",
+      "allOf": [
+        {
+          "$ref": "#/definitions/ReportRow"
+        }
+      ],
+      "properties": {
+        "error": {
+          "title": "Error",
+          "description": "A failed file's error (an `ERROR` row whose message is `indexing failed (<type>)`): its exception's type and message, at most 500 characters, as Sync's `file_sync` line logs it. The report, which every principal with `download` on it can read, leaves it out. Null for any other row, and for each file of a failed Map batch (`cause` has the first failed batch's error).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "error"
       ]
     },
     "Principals": {
@@ -614,7 +636,7 @@
         },
         "missingMetadata": {
           "title": "Missing metadata",
-          "description": "The metadata keys the file lacks.",
+          "description": "The metadata keys the row lacks: `[\"submittedBy\"]` on the sidecar's `METADATA_MISSING` row, and empty on every other row.",
           "type": "array",
           "items": {
             "title": "Key",
@@ -688,6 +710,12 @@
           "title": "Execution ARN",
           "description": "The Step Functions execution's ARN.",
           "type": "string"
+        },
+        "startTime": {
+          "title": "Start time",
+          "description": "When the execution started (ISO 8601), for Finalize's run duration.",
+          "type": "string",
+          "format": "date-time"
         },
         "bucket": {
           "title": "Bucket",
@@ -825,6 +853,7 @@
       "required": [
         "runId",
         "executionArn",
+        "startTime",
         "bucket",
         "prefix",
         "sidecarKey",
@@ -870,6 +899,11 @@
           "description": "The sidecar's folder, which is the batch, ending in `/`; empty for a sidecar at the bucket's root.",
           "type": "string"
         },
+        "sidecarKey": {
+          "title": "Sidecar key",
+          "description": "The sidecar's S3 key: the row whose `relativePath` is this key relative to `prefix` is the sidecar's own row, not a data file's.",
+          "type": "string"
+        },
         "batchId": {
           "title": "Batch",
           "description": "The name of the batch's report: the run context's `batchId`.",
@@ -879,6 +913,14 @@
           "$ref": "#/definitions/Outcome",
           "title": "Outcome",
           "description": "The run's outcome, Finalize's `outcome`."
+        },
+        "cause": {
+          "title": "Cause",
+          "description": "Why a `FAILED` run failed, the Fail state's cause: the caught step's error, the failed Map batches and the first one's error, the `ERROR` rows and their 3 most common messages, the failed files' 3 most common errors, and why the report was not published, each at most 300 characters. Null for any other outcome.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "rejected": {
           "title": "Rejected",
@@ -963,10 +1005,10 @@
         },
         "rows": {
           "title": "Rows",
-          "description": "The report's rows as Finalize published them, each with its annotations in `annotations`, as in the receipt.",
+          "description": "The report's rows as Finalize published them, each with its annotations in `annotations`, as in the receipt, and a failed file's `error`.",
           "type": "array",
           "items": {
-            "$ref": "#/definitions/ReportRow"
+            "$ref": "#/definitions/OutcomeRow"
           }
         }
       },
@@ -974,8 +1016,10 @@
         "runId",
         "bucket",
         "prefix",
+        "sidecarKey",
         "batchId",
         "outcome",
+        "cause",
         "rejected",
         "submittedBy",
         "submitter",

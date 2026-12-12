@@ -24,6 +24,7 @@ from constructs import Construct
 
 from src import rddc_sidecar
 from src.alarms import dlq_age_alarm
+from src.dashboard import add_dashboard
 
 _RUNTIME = lambda_.Runtime.PYTHON_3_13
 # synapseclient pulls in compiled wheels; build and run on one architecture
@@ -83,6 +84,21 @@ def _code(directory: str, rddc_files: Path | None = None) -> lambda_.Code:
             ],
         ),
     )
+
+
+@functools.cache
+def _explorer_bundle() -> str:
+    """
+    The run explorer's Lambda code in one directory: src/lambda_explorer/'s modules, src/web/,
+    and schema/rapid-config.schema.json, which its help comes from. Nothing to install: the
+    runtime has boto3.
+    """
+    bundle = Path(tempfile.mkdtemp(prefix="rapid-explorer-"))
+    for module in Path("src/lambda_explorer").glob("*.py"):
+        shutil.copy(module, bundle)
+    shutil.copy("schema/rapid-config.schema.json", bundle)
+    shutil.copytree("src/web", bundle / "web")
+    return str(bundle)
 
 
 class SyncPipelineStack(cdk.Stack):
@@ -294,8 +310,14 @@ class SyncPipelineStack(cdk.Stack):
             architecture=_ARCH,
             handler="finalize.handler",
             code=_code("lambda_sync"),
-            environment={**synapse_env, **results_env},
-            # A large batch's report, built in memory, after a walk of the batch's Synapse folder
+            environment={
+                **synapse_env,
+                **results_env,
+                # Finalize's run metrics' namespace and Environment dimension (src/dashboard.py)
+                "METRICS_NAMESPACE": f"{project_name}/Intake",
+                "ENVIRONMENT": env_name,
+            },
+            # Builds a large batch's report in memory, after walking the batch's Synapse folder
             # 50 files per call
             timeout=cdk.Duration.minutes(15),
             memory_size=sync_config["finalize_memory_mb"],
@@ -371,6 +393,7 @@ class SyncPipelineStack(cdk.Stack):
                     "detail": sfn.JsonPath.entire_payload,
                     "runId": sfn.JsonPath.string_at("$$.Execution.Name"),
                     "executionArn": sfn.JsonPath.string_at("$$.Execution.Id"),
+                    "startTime": sfn.JsonPath.string_at("$$.Execution.StartTime"),
                     "sources": sources,
                 }
             ),
@@ -436,6 +459,8 @@ class SyncPipelineStack(cdk.Stack):
             item_batcher=sfn.ItemBatcher(
                 max_items_per_batch=sync_config["files_per_batch"],
                 batch_input={
+                    # Logged on each file's line and recorded on the batch's span
+                    "runId.$": "$.runId",
                     "bucket.$": "$.bucket",
                     "prefix.$": "$.prefix",
                     "batchId.$": "$.batchId",
@@ -478,12 +503,8 @@ class SyncPipelineStack(cdk.Stack):
             sfn.Choice(self, "CheckOutcome")
             .when(
                 sfn.Condition.string_equals("$.finalize.outcome", "FAILED"),
-                sfn.Fail(
-                    self,
-                    "Failed",
-                    error="SyncFailed",
-                    cause="A step or a file failed: see Finalize's input, and the run's receipt",
-                ),
+                # Finalize's cause becomes the execution's, in its ExecutionFailed event and email
+                sfn.Fail(self, "Failed", error="SyncFailed", cause_path="$.finalize.cause"),
             )
             .otherwise(sfn.Succeed(self, "Synced"))
         )
@@ -505,17 +526,20 @@ class SyncPipelineStack(cdk.Stack):
             )
         )
 
+        state_machine_logs = logs.LogGroup(
+            self, "SyncStateMachineLogs", retention=logs.RetentionDays.ONE_YEAR
+        )
         self.state_machine = sfn.StateMachine(
             self,
             "SyncStateMachine",
             definition_body=sfn.DefinitionBody.from_chainable(definition),
             state_machine_type=sfn.StateMachineType.STANDARD,
             timeout=cdk.Duration.hours(sync_config["run_timeout_hours"]),
+            # Every event, for the dashboard's stage timings; no state's input or output
             logs=sfn.LogOptions(
-                destination=logs.LogGroup(
-                    self, "SyncStateMachineLogs", retention=logs.RetentionDays.ONE_YEAR
-                ),
-                level=sfn.LogLevel.ERROR,
+                destination=state_machine_logs,
+                level=sfn.LogLevel.ALL,
+                include_execution_data=False,
             ),
         )
         # Prepare asks whether a lock's execution is still running. A policy of its own: in
@@ -542,7 +566,7 @@ class SyncPipelineStack(cdk.Stack):
         self.rule_dlq = sqs.Queue(
             self, "SidecarRuleDLQ", retention_period=cdk.Duration.days(14), enforce_ssl=True
         )
-        events.Rule(
+        sidecar_rule = events.Rule(
             self,
             "SidecarCreatedRule",
             description=f"S3 → Synapse sync: a key ending in {_SIDECAR_SUFFIX} landed",
@@ -631,7 +655,7 @@ class SyncPipelineStack(cdk.Stack):
         self.submitter_dlq = sqs.Queue(
             self, "SubmitterRuleDLQ", retention_period=cdk.Duration.days(14), enforce_ssl=True
         )
-        events.Rule(
+        uploaded_rule = events.Rule(
             self,
             "SidecarUploadedRule",
             description=f"S3 → Synapse sync: who wrote a key ending in {_SIDECAR_SUFFIX}",
@@ -729,19 +753,38 @@ class SyncPipelineStack(cdk.Stack):
                 search.node.add_dependency(spans_policy)
 
         # -------------------
-        # Alarms. All email this topic:
+        # Alarms. All email the alarm topic:
         # - each failed sync execution
-        # - EventBridge couldn't start a sync (event in the DLQ); again if still there after 1 hour
-        # - a sidecar's CloudTrail event still in its DLQ after 1 hour (the recorder's errors
-        #   already email)
+        # - EventBridge couldn't send a failed-execution email (SyncFailedRule's FailedInvocations)
+        # - EventBridge couldn't start a sync (event in the DLQ), and again if the event is still
+        #   there after 1 hour
+        # - a sidecar's CloudTrail event still in its DLQ after 1 hour (the recorder's Errors
+        #   alarm already emails)
         # - any Lambda error, in any stack (added in app.py by LambdaErrorAlarms)
         # -------------------
         self.alarm_topic = sns.Topic(self, "AlarmTopic", enforce_ssl=True)
+        # A topic with a policy (EventBridge's, below) loses SNS's default one, which let this
+        # account's CloudWatch alarms publish: they need their own statement
+        self.alarm_topic.add_to_resource_policy(
+            iam.PolicyStatement(
+                actions=["sns:Publish"],
+                principals=[iam.ServicePrincipal("cloudwatch.amazonaws.com")],
+                resources=[self.alarm_topic.topic_arn],
+                conditions={
+                    "StringEquals": {"aws:SourceAccount": self.account},
+                    "ArnLike": {
+                        "aws:SourceArn": (
+                            f"arn:{self.partition}:cloudwatch:{self.region}:{self.account}:alarm:*"
+                        )
+                    },
+                },
+            )
+        )
         if alarm_email:
             self.alarm_topic.add_subscription(subs.EmailSubscription(alarm_email))
 
         execution_arn = events.EventField.from_path("$.detail.executionArn")
-        events.Rule(
+        failed_rule = events.Rule(
             self,
             "SyncFailedRule",
             description="Email each failed, timed-out or aborted sync execution",
@@ -756,18 +799,27 @@ class SyncPipelineStack(cdk.Stack):
             targets=[
                 targets.SnsTopic(
                     self.alarm_topic,
-                    message=events.RuleTargetInput.from_multiline_text(
-                        f"S3 → Synapse sync execution {events.EventField.from_path('$.detail.status')}\n"
-                        f"Input: {events.EventField.from_path('$.detail.input')}\n"
-                        f"Error: {events.EventField.from_path('$.detail.error')}\n"
-                        f"Cause: {events.EventField.from_path('$.detail.cause')}\n"
-                        f"https://{self.region}.console.aws.amazon.com/states/home?region={self.region}"
-                        f"#/v2/executions/details/{execution_arn}"
+                    # A JSON object, each field a bare value: EventBridge does not escape a value
+                    # it puts inside a quoted string, and the input and the cause are JSON text
+                    message=events.RuleTargetInput.from_object(
+                        {
+                            "execution": "S3 → Synapse sync",
+                            # The dashboard's Run ID, and when the execution stopped
+                            "runId": events.EventField.from_path("$.detail.name"),
+                            "time": events.EventField.from_path("$.time"),
+                            "status": events.EventField.from_path("$.detail.status"),
+                            "error": events.EventField.from_path("$.detail.error"),
+                            "cause": events.EventField.from_path("$.detail.cause"),
+                            "input": events.EventField.from_path("$.detail.input"),
+                            # The ARN can go inside a quoted string: it has no quotes to escape
+                            "console": f"https://{self.region}.console.aws.amazon.com/states/home"
+                            f"?region={self.region}#/v2/executions/details/{execution_arn}",
+                        }
                     ),
                 )
             ],
         )
-        cw.Alarm(
+        dlq_alarm = cw.Alarm(
             self,
             "SidecarRuleDLQAlarm",
             metric=self.rule_dlq.metric_approximate_number_of_messages_visible(
@@ -778,16 +830,140 @@ class SyncPipelineStack(cdk.Stack):
             comparison_operator=cw.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
             treat_missing_data=cw.TreatMissingData.NOT_BREACHING,
             alarm_description="EventBridge failed to start an S3 → Synapse sync execution",
-        ).add_alarm_action(cw_actions.SnsAction(self.alarm_topic))
-        dlq_age_alarm(
-            self, "SidecarRuleDLQAgeAlarm", self.rule_dlq, "A sidecar event", self.alarm_topic
         )
-        dlq_age_alarm(
+        dlq_alarm.add_alarm_action(cw_actions.SnsAction(self.alarm_topic))
+        email_alarm = cw.Alarm(
             self,
-            "SubmitterRuleDLQAgeAlarm",
-            self.submitter_dlq,
-            "A sidecar's CloudTrail event",
-            self.alarm_topic,
+            "SyncFailedRuleAlarm",
+            metric=cw.Metric(
+                namespace="AWS/Events",
+                metric_name="FailedInvocations",
+                dimensions_map={"RuleName": failed_rule.rule_name},
+                statistic="Sum",
+                period=cdk.Duration.minutes(5),
+            ),
+            threshold=1,
+            evaluation_periods=1,
+            comparison_operator=cw.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+            treat_missing_data=cw.TreatMissingData.NOT_BREACHING,
+            alarm_description="EventBridge failed to email a failed S3 → Synapse sync execution",
+        )
+        email_alarm.add_alarm_action(cw_actions.SnsAction(self.alarm_topic))
+        alarms = [
+            dlq_alarm,
+            email_alarm,
+            dlq_age_alarm(
+                self, "SidecarRuleDLQAgeAlarm", self.rule_dlq, "A sidecar event", self.alarm_topic
+            ),
+            dlq_age_alarm(
+                self,
+                "SubmitterRuleDLQAgeAlarm",
+                self.submitter_dlq,
+                "A sidecar's CloudTrail event",
+                self.alarm_topic,
+            ),
+        ]
+
+        # -------------------
+        # The dashboard's run explorer (src/lambda_explorer/), a CloudWatch custom widget's
+        # Lambda. Read-only: the state machine's executions and their histories, runs/ in the
+        # results bucket, and Logs Insights queries of the pipeline's own log groups
+        # -------------------
+        spans = bool(telemetry and telemetry["enabled"])
+        # The log groups of the Lambdas whose lines name a run: all but the recorder's, whose
+        # lines name no run even though it runs while WaitForSubmitter waits
+        run_logs = [
+            fn.log_group.log_group_name
+            for fn in (self.prepare_fn, self.storage_fn, self.waiter_fn, self.sync_fn)
+        ] + [self.finalize_fn.log_group.log_group_name]
+        queried = [*run_logs, state_machine_logs.log_group_name, *(["aws/spans"] if spans else [])]
+        self.explorer_fn = lambda_.Function(
+            self,
+            "ExplorerFunction",
+            # The prefix CloudWatch recommends for a custom widget's function
+            function_name=f"customWidget-{construct_id}-explorer",
+            runtime=_RUNTIME,
+            architecture=_ARCH,
+            handler="explorer.handler",
+            code=lambda_.Code.from_asset(_explorer_bundle()),
+            environment={
+                "STATE_MACHINE_ARN": self.state_machine.state_machine_arn,
+                "RESULTS_BUCKET": self.results_bucket.bucket_name,
+                "FINALIZE_LOG_GROUP": self.finalize_fn.log_group.log_group_name,
+                "SYNC_LOG_GROUP": self.sync_fn.log_group.log_group_name,
+                "RUN_LOG_GROUPS": ",".join(run_logs),
+                "STATE_MACHINE_LOG_GROUP": state_machine_logs.log_group_name,
+                "SPANS_LOG_GROUP": "aws/spans" if spans else "",
+            },
+            # One widget call, whose Logs Insights queries are stopped after 40 s
+            timeout=cdk.Duration.seconds(60),
+            memory_size=512,
+            log_group=logs.LogGroup(
+                self, "ExplorerFunctionLogs", retention=logs.RetentionDays.ONE_YEAR
+            ),
+        )
+        self.explorer_fn.add_to_role_policy(
+            iam.PolicyStatement(actions=["s3:GetObject"], resources=[runs])
+        )
+        # So that a run without outcome.json reads as 404 NoSuchKey, not 403
+        self.explorer_fn.add_to_role_policy(
+            iam.PolicyStatement(
+                actions=["s3:ListBucket"], resources=[self.results_bucket.bucket_arn]
+            )
+        )
+        self.explorer_fn.add_to_role_policy(
+            iam.PolicyStatement(
+                actions=["states:ListExecutions"],
+                resources=[self.state_machine.state_machine_arn],
+            )
+        )
+        self.explorer_fn.add_to_role_policy(
+            iam.PolicyStatement(
+                actions=["states:DescribeExecution", "states:GetExecutionHistory"],
+                resources=[
+                    f"arn:{self.partition}:states:{self.region}:{self.account}:execution:"
+                    f"{self.state_machine.state_machine_name}:*"
+                ],
+            )
+        )
+        log_group = f"arn:{self.partition}:logs:{self.region}:{self.account}:log-group:"
+        self.explorer_fn.add_to_role_policy(
+            iam.PolicyStatement(
+                actions=["logs:StartQuery", "logs:GetQueryResults"],
+                resources=[f"{log_group}{name}{end}" for name in queried for end in ("", ":*")],
+            )
+        )
+        # StopQuery has no resource type: only its query's ID, which StartQuery returned
+        self.explorer_fn.add_to_role_policy(
+            iam.PolicyStatement(actions=["logs:StopQuery"], resources=["*"])
+        )
+
+        # A CloudWatch dashboard of every run, then the run explorer
+        add_dashboard(
+            self,
+            functions={
+                "Prepare": self.prepare_fn,
+                "ResolveStorage": self.storage_fn,
+                "WaitForSubmitter": self.waiter_fn,
+                "Sync": self.sync_fn,
+                "Finalize": self.finalize_fn,
+                "SubmitterRecorder": self.recorder_fn,
+                "Explorer": self.explorer_fn,
+            },
+            state_machine=self.state_machine,
+            state_machine_logs=state_machine_logs,
+            queues={"Sidecar rule DLQ": self.rule_dlq, "Submitter rule DLQ": self.submitter_dlq},
+            rules={
+                "Sidecar rule": sidecar_rule,
+                "Submitter rule": uploaded_rule,
+                "Failure email rule": failed_rule,
+            },
+            alarms=alarms,
+            metrics_namespace=f"{project_name}/Intake",
+            environment=env_name,
+            wait_seconds=wait_seconds,
+            max_concurrency=sync_config["max_concurrency"],
+            explorer=self.explorer_fn,
         )
 
         cdk.CfnOutput(self, "SyncStateMachineArn", value=self.state_machine.state_machine_arn)

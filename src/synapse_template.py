@@ -160,8 +160,9 @@ def _validate_principals(where: str, project: Dict[str, Any]) -> None:
 def project_settings(template: Dict[str, Any], buckets: list) -> Dict[str, Dict[str, Any]]:
     """
     {BUCKETS bucket_name: its project's settings} for the CDK app, whose pipeline indexes each
-    bucket's sidecars into its project: every bucket must have one. Settings: project_name, and
-    notify with every list, each its principals' IDs: IDs are strings.
+    bucket's sidecars into the bucket's project: every bucket must have a project. Settings:
+    project_name, and notify, which maps every notify list to its principals' IDs, as
+    strings.
     """
     projects = {parse_ref(p["bucket"]).bucket: p for p in template["projects"]}
     missing = [b["bucket_name"] for b in buckets if b["bucket_name"] not in projects]
@@ -177,10 +178,10 @@ def _settings(project: Dict[str, Any]) -> Dict[str, Any]:
     notify = project.get("notify") or {}
     return {
         "project_name": project["name"],
-        "notify": {field: [str(p) for p in _ids(notify.get(field, {}))] for field in NOTIFY_LISTS},
+        "notify": {field: [str(p) for p in ids(notify.get(field, {}))] for field in NOTIFY_LISTS},
     }
 
 
-def _ids(principals: Dict[str, list]) -> list:
+def ids(principals: Dict[str, list]) -> list:
     """A Principals' IDs, its teams' then its users'."""
     return principals.get("team_ids", []) + principals.get("user_ids", [])

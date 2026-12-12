@@ -5,10 +5,11 @@ Write schema/'s generated files from the JSON Schemas in schema/src/ (src/config
 - openapi.json: every schema as an OpenAPI 3.1 document's components.schemas
 - README.md: a provider's entry in each config file (EXAMPLES), then a table per
   object, each type linked to its object
+- using.md: how intake is used, step by step, from schema/src/using.yaml
 
     python tools/make_schema_docs.py
 
-Zensical builds the GitHub Pages site from README.md (mkdocs.yml).
+Zensical builds the GitHub Pages site from README.md and using.md (mkdocs.yml).
 
 A unit test fails when a committed file is not what this writes.
 """
@@ -38,16 +39,21 @@ HOW_TO = (
     "comment says what its key does; the AwsConfig and SynapseTemplate tables below describe "
     "every key."
 )
-NOTE = "Written by tools/make_schema_docs.py from schema/src/: edit those, then run it."
+NOTE = "Written by tools/make_schema_docs.py from schema/src/: edit the files there, then run it."
+USING = SCHEMA_DIR / "src" / "using.yaml"
+# In using.yaml, [label](#Name): a link to the reference's object or row Name
+LINK = re.compile(r"\[([^\]]+)\]\(#([^)]+)\)")
 
 
 def outputs() -> dict:
     """{path: text} of every generated file."""
     document = bundle()
+    using = yaml.safe_load(USING.read_text())
     return {
         SCHEMA_DIR / "rapid-config.schema.json": _json(document),
         SCHEMA_DIR / "openapi.json": _json(openapi(document)),
         SCHEMA_DIR / "README.md": markdown(document),
+        SCHEMA_DIR / "using.md": using_markdown(document, using),
     }
 
 
@@ -203,7 +209,8 @@ def markdown(document: dict) -> str:
         "",
         "Every schema, as one draft-07 document: "
         "[rapid-config.schema.json](rapid-config.schema.json); "
-        "as OpenAPI 3.1 components: [openapi.json](openapi.json).",
+        "as OpenAPI 3.1 components: [openapi.json](openapi.json). How intake is used, step by "
+        "step: [using.md](using.md).",
         "",
     ]
     lines += [
@@ -243,6 +250,36 @@ def markdown(document: dict) -> str:
         for value in schema.get("examples", []):
             language, text = _example(value, config)
             lines += ["", "Example:", "", f"```{language}", text, "```"]
+    return "\n".join(lines) + "\n"
+
+
+def _md_linked(text: str) -> str:
+    """_md, with each [label](#Name) linked to Name's heading in README.md."""
+    return LINK.sub(lambda m: f"[{m[1]}](README.md#{m[2].split('.')[0].lower()})", _md(text))
+
+
+def using_markdown(document: dict, using: dict) -> str:
+    lines = [
+        f"# {document['title']}: {using['title']}",
+        "",
+        f"<!-- {NOTE} -->",
+        "",
+        _md_linked(using["description"]),
+        "",
+        "Every key and object: [README.md](README.md).",
+    ]
+    for section in using["sections"]:
+        columns = section["table"]["columns"]
+        lines += ["", f"## {section['heading']}", ""]
+        if "text" in section:
+            lines += [_md_linked(section["text"]), ""]
+        lines += ["| " + " | ".join(columns) + " |", "|" + "---|" * len(columns)]
+        lines += [
+            "| " + " | ".join(_md_linked(cell) for cell in row) + " |"
+            for row in section["table"]["rows"]
+        ]
+        if "notes" in section:
+            lines += [""] + [f"- {_md_linked(note)}" for note in section["notes"]]
     return "\n".join(lines) + "\n"
 
 

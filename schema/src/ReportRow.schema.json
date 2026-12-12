@@ -41,7 +41,7 @@
     },
     "missingMetadata": {
       "title": "Missing metadata",
-      "description": "The metadata keys the file lacks.",
+      "description": "The metadata keys the row lacks: `[\"submittedBy\"]` on the sidecar's `METADATA_MISSING` row, and empty on every other row.",
       "type": "array",
       "items": {
         "title": "Key",
