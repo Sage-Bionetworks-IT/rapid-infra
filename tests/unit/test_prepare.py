@@ -5,6 +5,7 @@ import re
 import shutil
 import subprocess
 import sys
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -27,6 +28,7 @@ from tests.unit.fakes import (
     FakeS3,
     FakeStorageLocation,
     FakeSynapse,
+    SynapseServer,
     _World,
     client_error,
     upload_task,
@@ -135,6 +137,14 @@ def syn(monkeypatch):
     _World.current = None
 
 
+@pytest.fixture(autouse=True)
+def run_api(monkeypatch):
+    """Synapse's run API, as task_run calls it with the run's token: each status reported."""
+    server = SynapseServer({}, access_token=f"token-{SECRET_A}")
+    monkeypatch.setattr(urllib.request, "urlopen", server.urlopen)
+    return server
+
+
 def submissions_folder(bucket=BUCKET):
     return _World.current.tasks[bucket]["taskProperties"]["submissionsFolderId"]
 
@@ -195,7 +205,7 @@ def lock_holder(s3):
     return json.loads(s3.objects[(RESULTS, LOCK)]["body"])["executionArn"]
 
 
-def test_good_batch(s3, syn):
+def test_good_batch(s3, syn, run_api):
     sidecar, files = good()
     submission = upload(s3, sidecar, files)
 
@@ -291,6 +301,10 @@ def test_good_batch(s3, syn):
     # and only the folder's listing from S3
     assert syn.logins == [f"token-{SECRET_A}"]
     assert s3.listed == [("list_object_versions", PREFIX)]
+    # Then the run's progress, to Synapse
+    assert run_api.statuses == [
+        (f"/curation/task/{task['taskId']}/run/1", {"progress": 10, "message": "prepared: 3 files"})
+    ]
 
 
 def test_the_run_context_and_rows_follow_their_schemas(s3):
@@ -1255,7 +1269,9 @@ def _lock_lines(caplog):
     }
 
 
-def test_lock_held_by_a_running_execution_is_busy_and_nothing_else_is_done(s3, executions, caplog):
+def test_lock_held_by_a_running_execution_is_busy_and_nothing_else_is_done(
+    s3, executions, caplog, run_api
+):
     caplog.set_level("INFO")
     sidecar, files = good()
     upload(s3, sidecar, files)
@@ -1270,6 +1286,9 @@ def test_lock_held_by_a_running_execution_is_busy_and_nothing_else_is_done(s3, e
     assert s3.listed == []
     # The line names the lock's holder by its run ID
     assert _lock_lines(caplog)["batch_busy"]["holder"] == "run-0"
+    # Synapse's last word on the run, which Cleanup then completes FAILED
+    [(_, status)] = run_api.statuses
+    assert status["message"] == "not run: another run of this batch folder is running"
 
 
 @pytest.mark.parametrize("status", ["SUCCEEDED", "FAILED", "TIMED_OUT", "ABORTED", None])

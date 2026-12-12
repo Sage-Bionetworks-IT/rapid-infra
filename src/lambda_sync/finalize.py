@@ -1,7 +1,7 @@
 """
 Last step of every intake execution that Prepare did not turn away as busy: it builds the report
-rows, publishes the report to Synapse (report.py), records the run's outcome in outcome.json, and
-releases the batch's lock.
+rows, publishes the report to Synapse (report.py), records the run's outcome in outcome.json,
+releases the batch's lock, and completes the run in Synapse.
 
 Input:  the execution's state: Prepare's run context (its "submitter": {"submittedBy"}, who
         submitted the sidecar, and "storage", with ResolveStorage's activityId unless that
@@ -9,14 +9,16 @@ Input:  the execution's state: Prepare's run context (its "submitter": {"submitt
 Output: {"outcome": "SUCCEEDED" | "SUCCEEDED_WITH_FINDINGS" | "FAILED"}, and a FAILED run's
         "cause" (failure_cause), the Fail state's cause
 
-Every run, rejected and failed runs included, publishes its report, logged in as the Upload
-Task's run-as user (the run's token in tokenRef). It also deletes each provenance activity that
-no file links to: the run's own, and any earlier activity that the run's in-place updates left
-without a file. An error while publishing is logged and fails the run, and the lock is still
-released.
+Every run, rejected and failed runs included, first reports its progress to Synapse, then
+publishes its report, logged in as the Upload Task's run-as user (the run's token in tokenRef).
+It also deletes each provenance activity that no file links to: the run's own, and any earlier
+activity that the run's in-place updates left without a file. An error while publishing is
+logged and fails the run, and the lock is still released.
 
 Every run writes runs/<runId>/outcome.json to the results bucket (write_outcome): its outcome,
-its rows, what it published, and how its uploader was decided.
+its rows, what it published, and how its uploader was decided. Last, it completes its run in
+Synapse with that outcome and the report's CSV (task_run.complete): a run that ends any other
+way is completed FAILED by Cleanup.
 
 The lock is deleted only if it still names this execution. Reading it, then deleting it, cannot
 race another run: Prepare takes a lock over only when DescribeExecution says its holder is not
@@ -38,6 +40,7 @@ from botocore.exceptions import ClientError
 from opentelemetry import trace
 
 import report
+import task_run
 import telemetry
 from sync import _clients, _synapse
 
@@ -63,7 +66,10 @@ ROW_KEYS = [*report.COLUMNS, "annotations", "error"]
 
 @telemetry.traced("finalize")
 def handler(event, _context):
+    task_id, run_id = event["taskId"], event["taskRunId"]
     try:
+        token = task_run.tokens(event["tokenRef"])["access_token"]
+        task_run.status(token, task_id, run_id, 90, "publishing the report")
         rows, failed_batches = report_rows(event)
         failed = "error" in event
         published, report_error = _publish(event, rows, failed=failed)
@@ -83,6 +89,9 @@ def handler(event, _context):
     )
     # Printed, not logged: CloudWatch takes metrics only from a log event that is all JSON
     print(json.dumps(run_metrics(event, rows, result["outcome"], len(failed_batches))), flush=True)
+    task_run.complete(
+        token, task_id, run_id, result["outcome"], (published or {}).get("fileHandleId")
+    )
     return result
 
 

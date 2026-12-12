@@ -15,7 +15,8 @@ A run's report, published by Finalize (finalize.py) to the Upload Task's project
   never a path or a finding, since Synapse delivers it by email.
 
 Every call is made as the Upload Task's run-as user, with the run's token: that user uploads the
-CSV and so may use it (Synapse lets only a file handle's creator put it in an entity).
+CSV and so may use it (Synapse lets only a file handle's creator put it in an entity, or name it
+as the run's result).
 """
 
 import csv
@@ -160,7 +161,8 @@ def csv_text(rows: list) -> str:
 def publish(syn: Synapse, run: dict, rows: list, outcome: str) -> dict:
     """
     Store the rows as a new version of the batch's RecordSet and message the run's outcome.
-    Returns what it published (RunOutcome's published): the RecordSet and its version.
+    Returns what it published (RunOutcome's published): the RecordSet, its version and its
+    CSV's file handle.
     """
     record_set = store_report(syn, run, rows)
     recipients = send_message(syn, run, outcome, record_set.id)
@@ -175,7 +177,11 @@ def publish(syn: Synapse, run: dict, rows: list, outcome: str) -> dict:
             }
         )
     )
-    return {"recordSetId": record_set.id, "recordSetVersion": record_set.version_number}
+    return {
+        "recordSetId": record_set.id,
+        "recordSetVersion": record_set.version_number,
+        "fileHandleId": record_set.data_file_handle_id,
+    }
 
 
 def report_name(run: dict) -> str:

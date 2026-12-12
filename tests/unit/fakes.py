@@ -431,6 +431,7 @@ class FakeRecordSet:
         entity["version"] += 1
         syn.record_sets.setdefault(entity["id"], []).append(kwargs)
         self.id, self.version_number = entity["id"], entity["version"]
+        self.data_file_handle_id = kwargs["data_file_handle_id"]
         return self
 
 

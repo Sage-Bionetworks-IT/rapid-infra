@@ -1134,6 +1134,11 @@
                 "description": "The RecordSet's version this run stored.",
                 "type": "integer"
               },
+              "fileHandleId": {
+                "title": "Report file",
+                "description": "The file handle of the report's CSV, the run's `resultFileHandleId` in Synapse.",
+                "type": "string"
+              },
               "batchFolderId": {
                 "title": "Synapse folder",
                 "description": "The Synapse folder at the batch's S3 folder, where its files are registered; null when there is none.",
@@ -1146,6 +1151,7 @@
             "required": [
               "recordSetId",
               "recordSetVersion",
+              "fileHandleId",
               "batchFolderId"
             ],
             "additionalProperties": false
@@ -1249,10 +1255,10 @@
           },
           "run_timeout_hours": {
             "title": "Run timeout",
-            "description": "Hours a run may take before the state machine times it out: up to a year.",
+            "description": "Hours a run may take before the state machine times it out: at most 71, within the 72 hours that the run's access token lasts, since nothing refreshes it.",
             "type": "integer",
             "minimum": 1,
-            "maximum": 8760,
+            "maximum": 71,
             "default": 24
           },
           "runs_retention_days": {

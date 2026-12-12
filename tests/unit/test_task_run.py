@@ -1,3 +1,5 @@
+import json
+import logging
 import urllib.error
 import urllib.request
 
@@ -50,3 +52,19 @@ def test_complete_with_an_error_synapse_will_not_change_raises_at_once(synapse, 
         task_run.complete(ACCESS_TOKEN, TASK_ID, RUN_ID, "FAILED")
 
     assert len(synapse.requests) == 1
+
+
+def test_status_that_fails_is_logged_and_the_run_goes_on(synapse, caplog):
+    caplog.set_level(logging.INFO)
+
+    # call under test: with a token Synapse refuses
+    task_run.status("not-the-runs-token", TASK_ID, RUN_ID, 10, "prepared: 3 files")
+
+    [line] = [json.loads(m) for m in caplog.messages if "heartbeat_failed" in m]
+    assert line == {
+        "event": "heartbeat_failed",
+        "taskId": TASK_ID,
+        "taskRunId": RUN_ID,
+        "error": f"SynapseError: Synapse answered 401 to PUT {RUN}/status",
+    }
+    assert synapse.statuses == []

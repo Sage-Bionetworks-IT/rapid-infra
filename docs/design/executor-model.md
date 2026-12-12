@@ -41,7 +41,9 @@ This design builds on the INTAKE 08, 09 and 10 baseline. It keeps the intake exe
     An EventBridge rule on every stopped execution (succeeded, failed, timed out, aborted) has Cleanup complete the run `FAILED` if nothing completed it, which revokes R, and then delete the secret without recovery.
     A Catch alone misses aborts and timeouts.
 
-- **One refresh owner per run.** A broker refreshes R under a conditional write on a DynamoDB item (INTAKE 10 §5 item 4, §6), and Distributed Map workers only read the current T2. The apply step starts only with a T2 that outlives the apply's timeout.
+- **Nothing refreshes T2.** Synapse issues every run a refresh token R with its T2, and T2 lasts 72 hours.
+    A run's functions read T2 from the run's secret, so a run must finish within those 72 hours: `run_timeout_hours` is at most 71.
+    A broker that refreshes R under a conditional write (INTAKE 10 §5 item 4, §6) is the upgrade path.
 - **Intake is invoked per submission.** The contributor uploads data files to `<sourceId>/<batchId>/` with STS credentials, then submits the sidecar to the project's Upload Task, which stores it in the `submissions` folder and starts a run (INTAKE 08 §4.1).
     The executor reads the sidecar through Synapse and lists the batch folder (ListObjectVersions, no object read).
     `submittedBy` is the run's `submittedBy`, the user who submitted, so the CloudTrail trail, WaitForSubmitter, the recorder and their queue are gone.
@@ -92,8 +94,7 @@ Environment `poc` (`config/aws/poc.yaml`, `config/synapse/poc.yaml`) in the DPE 
 
 **Stand-ins, outside D-12, that demonstrate the mechanism and not compliance:**
 
-- Synapse's side (PLFM-10220) runs only on a developer stack that this account cannot reach, so there is no live run: Invoke and Prepare are tested against fake Synapse answers, and the executors' client IDs in `config/aws/poc.yaml` are placeholders.
-- There is no heartbeat or `complete`: the outcome goes to `runs/<runId>/outcome.json` and the report RecordSet.
+- Synapse's side (PLFM-10220) runs only on a developer stack that this account cannot reach, so there is no live run: Invoke, Prepare and Finalize are tested against fake Synapse answers, and the executors' client IDs in `config/aws/poc.yaml` are placeholders.
 - The provider bucket keeps SSE-S3. SSE-KMS (#6) needs Synapse's account granted the key.
 - One replica bucket (us-west-2) serves every bucket. Its Vanta replication entity is deactivated as a replica.
 - A folder whose first sidecar came before `received/` existed has no record: the first run after the deploy sets it. A migration would backfill each folder's record from its first receipt.
@@ -109,7 +110,7 @@ python tools/check_no_token.py --env poc
 
 **Results of the baseline PoC (before the TaskRun contract), 2026-12-12:**
 
-The TaskRun-contract executors (Invoke, Prepare and Cleanup) are proven only by unit tests against fake Synapse answers.
+The TaskRun-contract executors (Invoke, Prepare, Finalize and Cleanup) are proven only by unit tests against fake Synapse answers.
 
 - **AWS:** 93 resources from one stack.
 - **Apply:** created the project and its 9 Synapse resources in 11 s. The live ACLs and both storage locations matched the template, and the stack's state held no token.

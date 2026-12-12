@@ -68,6 +68,7 @@ def outcome(**changes):
         "published": {
             "recordSetId": "syn20",
             "recordSetVersion": 3,
+            "fileHandleId": "fh9",
             "batchFolderId": "syn7",
         },
         "rows": [

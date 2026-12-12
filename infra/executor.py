@@ -9,7 +9,7 @@ The executors (docs/design/executor-model.md) and what they share.
         traceparent}: never a token
       → rapid-infra-apply state machine: Apply (container; Pulumi + synapseformation)
       → rapid-intake state machine: Prepare → ResolveStorage → SyncFiles (Distributed Map) →
-        Finalize
+        Finalize, which completes the run in Synapse
     Execution stopped (any status) → EventBridge → Cleanup function: completes the run FAILED if
     nothing completed it, then deletes the run's secret without recovery. Failed, timed-out or
     aborted → the alarm topic, without the input

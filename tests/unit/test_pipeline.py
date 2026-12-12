@@ -14,6 +14,7 @@ import itertools
 import json
 import os
 import sys
+import urllib.request
 import uuid
 from copy import deepcopy
 from pathlib import Path
@@ -38,6 +39,7 @@ from tests.unit.fakes import (
     FakeS3,
     FakeStorageLocation,
     FakeSynapse,
+    SynapseServer,
     _World,
     client_error,
     fake_find_entity_id,
@@ -265,6 +267,7 @@ class Pipeline:
         context = {"Execution": {"Id": arn, "Name": run_id, "StartTime": STARTED}}
         execution = {"runId": run_id, "states": [], "status": "SUCCEEDED", "cause": None}
         task_id, task_run_id = self.syn.task_run(self.syn.task, submission, self.syn.submitters[-1])
+        execution["run"] = f"/curation/task/{task_id}/run/{task_run_id}"
         invocation = {
             "taskId": task_id,
             "taskRunId": task_run_id,
@@ -507,6 +510,9 @@ def pipeline(definition, monkeypatch, validator):
         source_id=SOURCE,
     )
     pipeline = Pipeline(definition, s3, syn)
+    # Synapse's run API, as task_run calls it with the run's token: each status and completion
+    pipeline.run_api = SynapseServer({}, access_token=f"pat-{TOKEN_REF}")
+    monkeypatch.setattr(urllib.request, "urlopen", pipeline.run_api.urlopen)
 
     for module in (prepare, finalize):
         monkeypatch.setattr(module, "s3", s3)
@@ -620,6 +626,14 @@ def test_a_new_batch_registers_every_file_and_publishes_its_report(pipeline):
     assert message["subject"] == "RAPID intake: succeeded"
     assert f"Run ID: {execution['runId']}" in syn.uploads[message["fileHandleId"]]
     assert locks(pipeline) == []
+    # The run's progress after Prepare and after the Map, then its outcome, with the report's CSV
+    assert [status["progress"] for _, status in pipeline.run_api.statuses] == [10, 90]
+    assert pipeline.run_api.completions == [
+        (
+            execution["run"],
+            {"outcome": "SUCCEEDED", "resultFileHandleId": outcome["published"]["fileHandleId"]},
+        )
+    ]
 
 
 def test_the_same_batch_again_writes_no_file_and_deletes_its_unused_activity(pipeline):
@@ -848,6 +862,12 @@ def test_a_caught_error_still_reaches_finalize_which_records_it_and_releases_the
     assert set(syn.report(BATCH)) == set(BATCHES["good"][1])
     (message,) = syn.messages
     assert message["recipients"] == NOTIFY["failure"]
+    assert pipeline.run_api.completions == [
+        (
+            execution["run"],
+            {"outcome": "FAILED", "resultFileHandleId": outcome["published"]["fileHandleId"]},
+        )
+    ]
     assert locks(pipeline) == []
 
 

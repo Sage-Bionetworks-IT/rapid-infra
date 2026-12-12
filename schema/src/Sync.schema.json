@@ -52,10 +52,10 @@
     },
     "run_timeout_hours": {
       "title": "Run timeout",
-      "description": "Hours a run may take before the state machine times it out: up to a year.",
+      "description": "Hours a run may take before the state machine times it out: at most 71, within the 72 hours that the run's access token lasts, since nothing refreshes it.",
       "type": "integer",
       "minimum": 1,
-      "maximum": 8760,
+      "maximum": 71,
       "default": 24
     },
     "runs_retention_days": {

@@ -4,18 +4,24 @@ source, copied into each Lambda bundle by infra/executor.py and into the apply i
 telemetry.py is. Plain urllib, since the Invoke bundle has no synapseclient.
 
 tokens() reads the run's tokens from its secret (tokenRef). synapse() is a call to Synapse's
-API with the run's access token (T2), and complete() reports the run's outcome.
+API with the run's access token (T2); status() reports the run's progress and complete() its
+outcome.
 
 No function here logs or records a token, and no error it raises carries one.
 """
 
 import json
+import logging
 import os
 import time
 import urllib.error
 import urllib.request
 
 import boto3
+
+import telemetry
+
+logger = logging.getLogger()
 
 secrets = boto3.client("secretsmanager")
 
@@ -59,6 +65,31 @@ def synapse(access_token: str, method: str, api_path: str, body: dict | None = N
             return json.load(response)
     except urllib.error.HTTPError as e:
         raise SynapseError(method, api_path, e.code) from None
+
+
+def status(access_token: str, task_id, run_id, progress: int, message: str) -> None:
+    """
+    Report the run's progress to Synapse. Only a heartbeat: a failed one is logged, and the run
+    goes on.
+    """
+    try:
+        synapse(
+            access_token,
+            "PUT",
+            f"{path(task_id, run_id)}/status",
+            {"progress": progress, "message": message},
+        )
+    except Exception as e:
+        logger.warning(
+            json.dumps(
+                {
+                    "event": "heartbeat_failed",
+                    "taskId": task_id,
+                    "taskRunId": run_id,
+                    "error": telemetry.error_text(e),
+                }
+            )
+        )
 
 
 def complete(

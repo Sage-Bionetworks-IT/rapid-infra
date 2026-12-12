@@ -99,7 +99,7 @@ The keys of [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rap
 | <a id="sync.prepare_memory_mb"></a>`prepare_memory_mb` (required) | integer<br>128 to 10240 | `2048` | **Prepare memory.** Memory (MB) of the [Prepare](../how-it-works/run.md#prepare) Lambda, which parses the whole sidecar, within Lambda's range. A run whose sidecar needs more fails. |
 | <a id="sync.sync_memory_mb"></a>`sync_memory_mb` (required) | integer<br>128 to 10240 | `1024` | **Sync memory.** Memory (MB) of the sync Lambda, within Lambda's range. Each invocation indexes a batch of [`files_per_batch`](#sync.files_per_batch) files. |
 | <a id="sync.finalize_memory_mb"></a>`finalize_memory_mb` (required) | integer<br>128 to 10240 | `2048` | **Finalize memory.** Memory (MB) of the [Finalize](../how-it-works/run.md#finalize) Lambda, which builds the whole report, within Lambda's range. |
-| <a id="sync.run_timeout_hours"></a>`run_timeout_hours` (required) | integer<br>1 to 8760 | `24` | **Run timeout.** Hours a run may take before the [state machine](../how-it-works/run.md) times it out: up to a year. |
+| <a id="sync.run_timeout_hours"></a>`run_timeout_hours` (required) | integer<br>1 to 71 | `24` | **Run timeout.** Hours a run may take before the [state machine](../how-it-works/run.md) times it out: at most 71, within the 72 hours that the run's access token lasts, since nothing refreshes it. |
 | <a id="sync.runs_retention_days"></a>`runs_retention_days` (required) | integer<br>at least 1 | `365` | **Run files retention.** Days each run's files ([`runs/<runId>/`](glossary.md#results-bucket): its [receipt](glossary.md#receipt), items, Map results and outcome) are kept in the results bucket. The run's report, in Synapse, is kept for good. |
 
 ???+ note "Details"
@@ -451,6 +451,7 @@ The records a run writes to the [results bucket](glossary.md#results-bucket) and
 | <a id="runoutcome.published"></a>`published` (required) | object or null | **Published.** What Finalize published to the project; null when publishing failed. |
 | <a id="runoutcome.published.recordsetid"></a>`published.recordSetId` (required) | string | **Report.** The batch's [RecordSet](glossary.md#recordset), [`intake-report <sourceId> <batchId>`](glossary.md#report) in the project's [`intake-reports`](glossary.md#intake-reports-folder) folder. |
 | <a id="runoutcome.published.recordsetversion"></a>`published.recordSetVersion` (required) | integer | **Report version.** The RecordSet's version this run stored. |
+| <a id="runoutcome.published.filehandleid"></a>`published.fileHandleId` (required) | string | **Report file.** The file handle of the report's CSV, the run's `resultFileHandleId` in Synapse. |
 | <a id="runoutcome.published.batchfolderid"></a>`published.batchFolderId` (required) | string or null | **Synapse folder.** The Synapse folder at the batch's S3 folder, where its files are registered; null when there is none. |
 | <a id="runoutcome.rows"></a>`rows` (required) | array of [OutcomeRow](#outcomerow) | **Rows.** The report's rows as Finalize published them, each with its annotations in [`annotations`](#reportrow.*), as in the [receipt](glossary.md#receipt), and a failed file's [`error`](#outcomerow.error). |
 

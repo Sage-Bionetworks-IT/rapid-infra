@@ -33,7 +33,8 @@ Output, the run context:
    from it is rejected.
 4. List the folder's latest object versions (ListObjectVersions, no object read) and compare
    them with the sidecar's files: one report row per file, with the file's annotations.
-5. Write runs/<runId>/receipt.json and runs/<runId>/items.json to the results bucket.
+5. Write runs/<runId>/receipt.json and runs/<runId>/items.json to the results bucket, then
+   report the run's progress to Synapse.
 
 sidecarId (the sidecar's @id) and sidecarVersion, with sourceId, batchId and contributorId,
 are annotations on every file the run indexes; sidecarId and sidecarVersion are None for a
@@ -163,6 +164,9 @@ def handler(event, _context):
     if not taken:
         span.set_attribute("rapid.busy", True)
         logger.info(_lock_line("batch_busy", event["executionArn"], bucket, prefix, holder))
+        task_run.status(
+            token, task_id, task_run_id, 10, "not run: another run of this batch folder is running"
+        )
         return {**context, "busy": True}
 
     issues += receipt.folder_issues(bucket, prefix)
@@ -252,6 +256,13 @@ def handler(event, _context):
                 "issueText": [issue[:200] for issue in issues[:5]],
             }
         )
+    )
+    task_run.status(
+        token,
+        task_id,
+        task_run_id,
+        10,
+        "prepared: the sidecar was rejected" if rejected else f"prepared: {len(items)} files",
     )
     return context
 

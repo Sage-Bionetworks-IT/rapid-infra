@@ -1,5 +1,6 @@
 import io
 import json
+import urllib.request
 from datetime import datetime
 from types import SimpleNamespace
 
@@ -9,7 +10,9 @@ from botocore.exceptions import ClientError
 import finalize
 import receipt
 import report
+import task_run
 from src.config_schema import check
+from tests.unit.fakes import ACCESS_TOKEN, SynapseServer
 
 ARN = "arn:aws:states:us-east-1:111111111111:execution:sync:run-1"
 OTHER = "arn:aws:states:us-east-1:111111111111:execution:sync:run-2"
@@ -19,7 +22,8 @@ MAP = "runs/run-1/map"
 STARTED = "2026-12-09T12:00:00.000Z"
 OUTCOME = "runs/run-1/outcome.json"
 # What report.publish returns
-IDS = {"recordSetId": "syn20", "recordSetVersion": 3}
+IDS = {"recordSetId": "syn20", "recordSetVersion": 3, "fileHandleId": "fh8"}
+RUN = "/curation/task/42/run/7"
 TOKEN_REF = "arn:secret:1234567"
 STORAGE = {"projectId": "syn1", "dataStorageLocationId": 42, "dataFolderId": "syn2"}
 
@@ -61,6 +65,8 @@ def _state(**changes):
         "sidecarKey": "src-01/fx-01/_sidecar.json",
         "receiptKey": RECEIPT,
         "mapResultsPrefix": MAP,
+        "taskId": 42,
+        "taskRunId": 7,
         "sourceId": "src-01",
         "batchId": "fx-01",
         "tokenRef": TOKEN_REF,
@@ -68,6 +74,25 @@ def _state(**changes):
         "rejected": False,
         **changes,
     }
+
+
+@pytest.fixture(autouse=True)
+def run_api(monkeypatch):
+    """
+    Synapse's run API, as task_run calls it with the run's token: each status and completion.
+    A complete Synapse does not answer is tried again at once.
+    """
+    server = SynapseServer({})
+
+    class FakeSecrets:
+        def get_secret_value(self, SecretId):
+            assert SecretId == TOKEN_REF
+            return {"SecretString": json.dumps({"access_token": ACCESS_TOKEN})}
+
+    monkeypatch.setattr(urllib.request, "urlopen", server.urlopen)
+    monkeypatch.setattr(task_run, "secrets", FakeSecrets())
+    monkeypatch.setattr(task_run.time, "sleep", lambda seconds: None)
+    return server
 
 
 @pytest.fixture
@@ -495,6 +520,54 @@ def test_publishes_the_report_as_the_run_as_user(s3, published):
     assert LOCK not in s3.objects
 
 
+def test_handler_reports_progress_then_completes_the_run_with_its_outcome_and_report(s3, run_api):
+    _receipt(s3, None)
+    _map_run(s3, SUCCEEDED=[_succeeded(_registered("f0"))])
+
+    # call under test
+    finalize.handler(_state(), None)
+
+    assert run_api.statuses == [(RUN, {"progress": 90, "message": "publishing the report"})]
+    assert run_api.completions == [(RUN, {"outcome": "SUCCEEDED", "resultFileHandleId": "fh8"})]
+
+
+def test_handler_of_a_run_that_published_nothing_completes_it_failed(s3, published, run_api):
+    _receipt(s3, None)
+    published["error"] = RuntimeError("Synapse 503")
+
+    # call under test
+    assert finalize.handler(_state(), None)["outcome"] == "FAILED"
+
+    assert run_api.completions == [(RUN, {"outcome": "FAILED"})]
+    assert LOCK not in s3.objects
+
+
+@pytest.mark.parametrize("status", [401, 409], ids=["completed already", "not running"])
+def test_handler_of_a_run_synapse_will_not_complete_is_done(s3, run_api, status):
+    _receipt(s3)
+    run_api.complete_status = status
+
+    # call under test
+    assert finalize.handler(_state(), None) == {"outcome": "SUCCEEDED"}
+
+    assert json.loads(s3.objects[OUTCOME])["outcome"] == "SUCCEEDED"
+
+
+def test_handler_whose_complete_keeps_failing_raises_after_recording_the_outcome(s3, run_api):
+    # The execution fails, and Cleanup completes the run FAILED
+    _receipt(s3)
+    run_api.complete_status = 503
+
+    with pytest.raises(task_run.SynapseError, match="Synapse answered 503"):
+        # call under test
+        finalize.handler(_state(), None)
+
+    tries = [r for r in run_api.requests if r.full_url.endswith(f"{RUN}/complete")]
+    assert len(tries) == task_run.COMPLETE_ATTEMPTS
+    assert json.loads(s3.objects[OUTCOME])["outcome"] == "SUCCEEDED"
+    assert LOCK not in s3.objects
+
+
 def test_orphaned_files_are_findings_in_the_report(s3, published):
     _receipt(s3, None)
     _map_run(s3, SUCCEEDED=[_succeeded(_registered("f0"))])
@@ -522,10 +595,14 @@ def test_rejected_and_failed_runs_are_reported_too(s3, published, changes, outco
     assert messaged == outcome
 
 
-def test_a_publishing_error_fails_the_run_and_still_releases_the_lock(s3, published):
+def test_a_publishing_error_fails_the_run_and_still_releases_the_lock(s3, published, monkeypatch):
     _receipt(s3, None)
     _map_run(s3, SUCCEEDED=[_succeeded(_registered("f0"))])
     published["error"] = RuntimeError("Synapse 503")
+    logged_in = []
+    monkeypatch.setattr(
+        task_run, "complete", lambda *_: logged_in.append(TOKEN_REF in finalize._clients)
+    )
 
     assert finalize.handler(_state(**PUBLISHED), None) == {
         "outcome": "FAILED",
@@ -533,8 +610,8 @@ def test_a_publishing_error_fails_the_run_and_still_releases_the_lock(s3, publis
     }
 
     assert LOCK not in s3.objects
-    # The next run logs in again
-    assert TOKEN_REF not in finalize._clients
+    # The next call logs in again
+    assert logged_in == [False]
 
 
 class ActivitySynapse:

@@ -148,7 +148,7 @@ project, not a place in `owner.txt`, so `synapse_owners` need not list the provi
 
 `SYNC` in `config/aws/base.yaml` sizes the pipeline. `prepare_memory_mb` (2048),
 `sync_memory_mb` (1024) and `finalize_memory_mb` (2048) are the Prepare, Sync and Finalize
-Lambdas' memory (128 to 10240 MB). `run_timeout_hours` (24, at most 8760) is how long a run
+Lambdas' memory (128 to 10240 MB). `run_timeout_hours` (24, at most 71) is how long a run
 may take before the state machine times it out. A batch that outgrows these settings fails or
 times out; raise them in config and deploy.
 

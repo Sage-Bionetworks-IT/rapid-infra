@@ -259,13 +259,18 @@ def test_each_run_stores_a_new_version_of_the_batchs_record_set(syn):
         assert stored["csv_descriptor"].line_end == "\n"
 
 
-def test_publish_returns_the_record_set_and_its_version(syn):
+def test_publish_returns_the_record_set_its_version_and_its_csv(syn):
     first = report.publish(syn, RUN, [_row("a.csv", "MISSING")], FINDINGS)
     second = report.publish(syn, {**RUN, "runId": "run-2"}, [_row("a.csv")], "SUCCEEDED")
 
     record_set_id = syn.entities[("syn101", "intake-report src-01 fx-01")]["id"]
-    assert first == {"recordSetId": record_set_id, "recordSetVersion": 1}
-    assert second == {**first, "recordSetVersion": 2}
+    csv_ids = [v["data_file_handle_id"] for v in syn.record_sets[record_set_id]]
+    assert first == {
+        "recordSetId": record_set_id,
+        "recordSetVersion": 1,
+        "fileHandleId": csv_ids[0],
+    }
+    assert second == {**first, "recordSetVersion": 2, "fileHandleId": csv_ids[1]}
 
 
 def test_a_rejected_run_writes_only_its_report_and_a_message(syn):

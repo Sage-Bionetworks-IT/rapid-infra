@@ -85,6 +85,11 @@
           "description": "The RecordSet's version this run stored.",
           "type": "integer"
         },
+        "fileHandleId": {
+          "title": "Report file",
+          "description": "The file handle of the report's CSV, the run's `resultFileHandleId` in Synapse.",
+          "type": "string"
+        },
         "batchFolderId": {
           "title": "Synapse folder",
           "description": "The Synapse folder at the batch's S3 folder, where its files are registered; null when there is none.",
@@ -94,6 +99,7 @@
       "required": [
         "recordSetId",
         "recordSetVersion",
+        "fileHandleId",
         "batchFolderId"
       ],
       "additionalProperties": false
