@@ -1,64 +1,65 @@
 """
-First step of a sync execution: check a sidecar and its folder, and turn the sidecar's S3
-"Object Created" event into the run context, the only input that later states read.
+First step of an intake run (rapid-intake): read a submitted sidecar through Synapse, check it
+and its folder, and build the run context, the only input that later states read.
 
 Input (the state machine's payload):
-    {"detail": <the EventBridge event's detail: {"bucket": {"name"}, "object": {"key"},
-                "request-id", ...}>,
+    {"invocation": {"taskId", "taskRunId", "tokenRef", "traceparent",
+                    "submission": {"sidecarEntityId", "versionNumber"}},
      "runId", "executionArn", "startTime" (the execution's, for Finalize's run duration),
-     "sources": {<bucket>: {"project_name", "source_id", "contributor_id",
-                            "service_account_id", "pat_secret_arn",
-                            "notify": {"contributors", "failure", "success"}}}}
+     "tasks": {<taskId>: {"kind": "intake", "bucket", "project_name", "run_as", "source_id",
+                          "contributor_id", "notify", "submissions_folder"}}}
 Output, the run context:
-    {"runId", "executionArn", "startTime", "bucket", "prefix", "sidecarKey", "sidecarRequestId",
-     "sidecarVersionId", "sourceId", "contributorId", "batchId", "sidecarId",
-     "sidecarVersion", "projectName", "runAsPrincipalId", "patSecretArn", "notify",
-     "annotationKeys", "receiptKey", "itemsKey", "mapResultsPrefix", "itemCount", "rejected",
-     "busy", "traceparent"}
+    {"runId", "executionArn", "startTime", "taskId", "taskRunId", "bucket", "prefix",
+     "sidecarKey", "sidecarEntityId", "sidecarEntityVersion", "sidecarVersionId", "sourceId",
+     "contributorId", "batchId", "sidecarId", "sidecarVersion", "projectName",
+     "runAsPrincipalId", "tokenRef", "submitter", "notify", "annotationKeys", "receiptKey",
+     "itemsKey", "mapResultsPrefix", "itemCount", "rejected", "busy", "traceparent"}
 
-1. Open the sidecar (its key, size and version; not yet its content) and take its folder's lock.
-   If a running execution holds it, return busy: true and do nothing else.
-2. Read the sidecar and run every sidecar-level and folder-level check (receipt.check_sidecar,
-   receipt.folder_issues), the one-sidecar-per-folder check included. Every issue is
-   collected, and any issue rejects the batch: no file is registered.
-3. List the folder's latest object versions and compare them with the sidecar's files: one
-   report row per file, with the file's annotations.
-4. Write runs/<runId>/receipt.json (the run context, issues, rows and the sidecar's row, which
-   is in rows only when it has an issue) and
-   runs/<runId>/items.json (the files to register, with their contentType and annotations;
-   empty when rejected) to the results bucket.
+1. Download the submitted sidecar version from Synapse with the run's token (INTAKE 08 §2: the
+   executor holds no s3:GetObject on the bucket). The sidecar must be a file in the task's
+   project's submissions folder, a project the task's data manager created; anything else
+   raises InvalidSidecarError: a run never reads a sidecar from another project, whatever its
+   invocation names. Its uploader (that version's modifiedBy, which Synapse records) is the
+   run's submittedBy.
+2. The batch folder is the sidecar's `url`, s3://<the task's bucket>/<prefix>. Take the
+   folder's lock. If a running execution holds it, return busy: true and do nothing else.
+3. Run every sidecar-level and folder-level check (receipt.check_sidecar,
+   receipt.folder_issues), the one-sidecar-per-folder check included, and compare the sidecar
+   with the version first submitted (a received sidecar cannot change). Every issue is
+   collected, and any issue rejects the batch: no file is registered. The first sidecar
+   received for a folder is recorded in the results bucket (received/), and one that differs
+   from it is rejected.
+4. List the folder's latest object versions (ListObjectVersions, no object read) and compare
+   them with the sidecar's files: one report row per file, with the file's annotations.
+5. Write runs/<runId>/receipt.json and runs/<runId>/items.json to the results bucket.
 
 sidecarId (the sidecar's @id) and sidecarVersion, with sourceId, batchId and contributorId,
 are annotations on every file the run indexes; sidecarId and sidecarVersion are None for a
-rejected batch.
+rejected batch. sidecarKey is <prefix><the sidecar file's name>, where the sidecar would be in
+the folder; the sidecar itself is only in Synapse.
 
-A rejected batch is an outcome, not an error: only an infrastructure error raises, and it leaves
-the lock in place until take_lock() finds that its holder is not running. prefix is the
-sidecar's folder, which must be <sourceId>/<batchId>/, the RDDC batch location, and each segment
-of it must be able to name a Synapse folder. A root-level sidecar is
-rejected (prefix ""): its folder is the whole bucket, so it is neither listed nor compared. A
-batch's report is named with the bucket's source_id and receipt.batch_name(): the
-sidecar's batchId, or for a rejected sidecar a name made from its folder ("_root" for the
-bucket's root).
+A rejected batch is an outcome, not an error. The project, the bucket and the IDs come from the
+task (config), never from the sidecar or the invocation's body.
 
-The project, account and IDs come from config (sources), never from the sidecar: anyone who can
-write to the bucket could otherwise point the service account at any project it can edit.
-
-The handler's span is the root of the run's trace (telemetry.py), and traceparent names that
-span, so that each later state's span is its child.
+The handler's span is a child of Invoke's, the root of the run's trace (telemetry.py), and
+traceparent names it, so that each later state's span is its child.
 """
 
+import hashlib
 import json
 import logging
 import os
-from urllib.parse import unquote_plus
+import tempfile
 
 import boto3
 from botocore.exceptions import ClientError
 from opentelemetry import trace
 
 import receipt
+import synapseclient
 import telemetry
+from synapseclient.models import File, Project
+from synapseclient.operations import find_entity_id
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
@@ -67,6 +68,7 @@ telemetry.setup("prepare")
 
 s3 = boto3.client("s3")
 sfn = boto3.client("stepfunctions")
+secrets = boto3.client("secretsmanager")
 
 RESULTS_BUCKET = os.environ["RESULTS_BUCKET"]
 
@@ -81,44 +83,56 @@ CHANGED = (
 
 
 class InvalidSidecarError(Exception):
-    """The event is not for a configured bucket's sidecar; retrying will not help."""
+    """The invocation is not for a sidecar in its task's submissions folder; retrying will not help."""
 
 
 @telemetry.traced("prepare")
 def handler(event, _context):
     span = trace.get_current_span()
-    bucket, key, source = _source(event)
-
-    key, sidecar = _open(bucket, key)
+    invocation = event["invocation"]
+    task = event["tasks"].get(invocation["taskId"])
+    if task is None or task["kind"] != "intake":
+        raise InvalidSidecarError(f"{invocation['taskId']} is not an upload task")
+    bucket = task["bucket"]
+    syn = _synapse(invocation["tokenRef"])
+    sidecar = _read_submission(syn, task, invocation["submission"])
+    body = sidecar["body"]
+    doc, issues = _parse(body)
+    prefix = _folder(doc, bucket)
+    key = prefix + sidecar["name"]
     span.set_attributes(
         {
             "rapid.bucket": bucket,
             "rapid.sidecar.key": key,
-            "rapid.sidecar.size": sidecar["ContentLength"],
-            "rapid.source.id": source["source_id"],
+            "rapid.sidecar.size": len(body),
+            "rapid.source.id": task["source_id"],
         }
     )
-    prefix = key[: key.rfind("/") + 1]
     run_id = event["runId"]
     context = {
         "runId": run_id,
         "executionArn": event["executionArn"],
         "startTime": event["startTime"],
+        "taskId": invocation["taskId"],
+        "taskRunId": invocation["taskRunId"],
         "bucket": bucket,
         "prefix": prefix,
         "sidecarKey": key,
-        "sidecarVersionId": sidecar.get("VersionId"),
-        # The upload's S3 request ID, which its CloudTrail record has too (submitter.py)
-        "sidecarRequestId": event["detail"]["request-id"],
-        "sourceId": source["source_id"],
-        "contributorId": source["contributor_id"],
+        "sidecarEntityId": sidecar["id"],
+        "sidecarEntityVersion": sidecar["version"],
+        # The sidecar is not an S3 object
+        "sidecarVersionId": None,
+        "sourceId": task["source_id"],
+        "contributorId": task["contributor_id"],
         "batchId": None,
         "sidecarId": None,
         "sidecarVersion": None,
-        "projectName": source["project_name"],
-        "runAsPrincipalId": source["service_account_id"],
-        "patSecretArn": source["pat_secret_arn"],
-        "notify": source.get("notify", {}),
+        "projectName": task["project_name"],
+        "runAsPrincipalId": task["run_as"],
+        "tokenRef": invocation["tokenRef"],
+        # Who uploaded this version of the sidecar, as Synapse records it
+        "submitter": {"submittedBy": sidecar["modified_by"]},
+        "notify": task.get("notify", {}),
         # The annotation keys Sync owns on each file; it also owns every key under
         # receipt.EXTENSION_PREFIX
         "annotationKeys": receipt.ANNOTATION_KEYS,
@@ -134,12 +148,9 @@ def handler(event, _context):
     taken, holder = take_lock(bucket, prefix, event["executionArn"])
     if not taken:
         span.set_attribute("rapid.busy", True)
-        sidecar["Body"].close()
         logger.info(_lock_line("batch_busy", event["executionArn"], bucket, prefix, holder))
         return {**context, "busy": True}
 
-    body = sidecar["Body"].read()
-    doc, issues = _parse(body)
     issues += receipt.folder_issues(bucket, prefix)
     if doc is not None:
         issues += receipt.check_sidecar(
@@ -147,19 +158,20 @@ def handler(event, _context):
             body,
             bucket=bucket,
             prefix=prefix,
-            source_id=source["source_id"],
-            contributor_id=source["contributor_id"],
+            source_id=task["source_id"],
+            contributor_id=task["contributor_id"],
         )
     files, listing = None, {}
     # A root-level sidecar's folder is the whole bucket: it is neither listed nor compared
     if prefix:
-        listing = _list_folder(bucket, prefix, key)
+        # The sidecar is in Synapse: an object at its key in the bucket is another sidecar
+        listing = _list_folder(bucket, prefix, None)
         issues += [
             f"another sidecar is in this folder or below it: `{path}`"
             for path in listing
             if path.endswith(SIDECAR_SUFFIX)
         ]
-        if _changed_since_received(bucket, key, body):
+        if _changed_since_received(bucket, prefix, body):
             issues.append(CHANGED)
         if doc is not None:
             files = receipt.declared_files(doc)
@@ -179,8 +191,8 @@ def handler(event, _context):
     sidecar_row = receipt.row(
         batchId=batch_id,
         relativePath=key[len(prefix) :],
-        observedSize=sidecar["ContentLength"],
-        s3VersionId=context["sidecarVersionId"],
+        observedSize=len(body),
+        s3VersionId=None,
     )
     if rejected:
         sidecar_row.update(status="ERROR", message="; ".join(issues))
@@ -230,15 +242,93 @@ def handler(event, _context):
     return context
 
 
-def _source(event):
-    """The event's bucket and sidecar key, and the bucket's source config."""
-    bucket, key = event["detail"]["bucket"]["name"], event["detail"]["object"]["key"]
-    source = event["sources"].get(bucket)
-    if source is None:
-        raise InvalidSidecarError(f"Bucket '{bucket}' has no Synapse project configured")
-    if not key.endswith(SIDECAR_SUFFIX):
-        raise InvalidSidecarError(f"'{key}' is not a *{SIDECAR_SUFFIX}")
-    return bucket, key, source
+def _synapse(token_ref: str) -> synapseclient.Synapse:
+    """A client logged in with the run's token, the only credential a run has."""
+    # Not synapseclient's cached default client: a call that left out synapse_client would run as
+    # whichever user logged in last, instead of failing
+    syn = synapseclient.Synapse(
+        skip_checks=True, silent=True, cache_client=False, cache_root_dir="/tmp/.synapseCache"
+    )
+    with telemetry.tracer.start_as_current_span("synapse login"):
+        syn.login(
+            authToken=secrets.get_secret_value(SecretId=token_ref)["SecretString"], silent=True
+        )
+    return syn
+
+
+@telemetry.tracer.start_as_current_span("read sidecar")
+def _read_submission(syn, task: dict, submission: dict) -> dict:
+    """
+    The submitted sidecar version's bytes, name and uploader. Raises InvalidSidecarError, before
+    anything is downloaded, unless the sidecar is a *_sidecar.json in the task project's
+    submissions folder and the project is the data manager's.
+    """
+    project_id = find_entity_id(task["project_name"], None, synapse_client=syn)
+    if project_id is None or str(Project(id=project_id).get(synapse_client=syn).created_by) != str(
+        task["run_as"]
+    ):
+        raise InvalidSidecarError(
+            f"The project '{task['project_name']}' is missing or was not created by the data "
+            "manager: run the apply task"
+        )
+    folder_id = find_entity_id(task["submissions_folder"], project_id, synapse_client=syn)
+    entity_id, version = submission["sidecarEntityId"], submission["versionNumber"]
+    found = File(id=entity_id, version_number=version, download_file=False).get(synapse_client=syn)
+    if folder_id is None or found.parent_id != folder_id:
+        raise InvalidSidecarError(
+            f"{entity_id} is not in the project's '{task['submissions_folder']}' folder"
+        )
+    if not found.name.endswith(SIDECAR_SUFFIX):
+        raise InvalidSidecarError(f"'{found.name}' is not a *{SIDECAR_SUFFIX}")
+    with tempfile.TemporaryDirectory() as directory:
+        sidecar = File(
+            id=entity_id, version_number=version, download_file=True, path=directory
+        ).get(synapse_client=syn)
+        with open(sidecar.path, "rb") as f:
+            body = f.read()
+    return {
+        "id": entity_id,
+        "version": version,
+        "name": found.name,
+        "modified_by": str(found.modified_by),
+        "body": body,
+    }
+
+
+@telemetry.tracer.start_as_current_span("compare with the first sidecar")
+def _changed_since_received(bucket: str, prefix: str, body: bytes) -> bool:
+    """
+    Whether the first sidecar received for the batch folder holds other bytes than body. The
+    first one's MD5 is recorded at received/<bucket>/<prefix>sidecar.json, written only if
+    absent; the batch's lock, which this run holds, keeps another run from writing it at once.
+    A sidecar is a version of whichever submissions-folder file it was uploaded as, so the rule
+    is the folder's, not the file's.
+    """
+    md5 = hashlib.md5(body).hexdigest()
+    key = f"received/{bucket}/{prefix}sidecar.json"
+    try:
+        s3.put_object(
+            Bucket=RESULTS_BUCKET, Key=key, Body=json.dumps({"md5": md5}), IfNoneMatch="*"
+        )
+        return False
+    except ClientError as e:
+        if _code(e) != "PreconditionFailed":
+            raise
+    first = json.loads(s3.get_object(Bucket=RESULTS_BUCKET, Key=key)["Body"].read())
+    return first["md5"] != md5
+
+
+def _folder(doc, bucket: str) -> str:
+    """
+    The batch folder the sidecar's url names in the task's bucket, ending in /, or "" (the
+    bucket's root, which folder_issues rejects) when the url names no folder of the bucket.
+    """
+    url = doc.get("url") if isinstance(doc, dict) else None
+    base = f"s3://{bucket}/"
+    if not isinstance(url, str) or not url.startswith(base):
+        return ""
+    prefix = url[len(base) :]
+    return prefix if prefix.endswith("/") or not prefix else prefix + "/"
 
 
 def lock_key(bucket: str, prefix: str) -> str:
@@ -311,21 +401,6 @@ def _lock_line(event: str, execution_arn: str, bucket: str, prefix: str, holder:
     )
 
 
-@telemetry.tracer.start_as_current_span("read sidecar")
-def _open(bucket: str, key: str):
-    """
-    The sidecar's GetObject response, its body not yet read, and its key: the event's key, or
-    the URL-decoded key if the event's is encoded.
-    """
-    try:
-        return key, s3.get_object(Bucket=bucket, Key=key)
-    except ClientError as e:
-        decoded = unquote_plus(key)
-        if _code(e) != "NoSuchKey" or decoded == key:
-            raise
-        return decoded, s3.get_object(Bucket=bucket, Key=decoded)
-
-
 @telemetry.tracer.start_as_current_span("parse sidecar")
 def _parse(body: bytes):
     """(the sidecar's JSON object, []), or (None, [the issue]) if it is not one."""
@@ -336,24 +411,6 @@ def _parse(body: bytes):
     if not isinstance(doc, dict):
         return None, ["not a JSON object"]
     return doc, []
-
-
-@telemetry.tracer.start_as_current_span("compare with the first sidecar")
-def _changed_since_received(bucket: str, key: str, body: bytes) -> bool:
-    """
-    Whether the first version of the sidecar's key, the one first received, holds other bytes
-    than body. S3 lists each key's versions newest first.
-    """
-    versions = [
-        version
-        for page in s3.get_paginator("list_object_versions").paginate(Bucket=bucket, Prefix=key)
-        for version in page.get("Versions", [])
-        if version["Key"] == key
-    ]
-    if len(versions) < 2:
-        return False
-    first = s3.get_object(Bucket=bucket, Key=key, VersionId=versions[-1]["VersionId"])
-    return first["Body"].read() != body
 
 
 @telemetry.tracer.start_as_current_span("list folder")

@@ -33,42 +33,8 @@ jobs:
         with:
           path: ~/.cache/rapid-infra/rddc-sidecar
           key: rddc-sidecar-${{ runner.arch }}-${{ hashFiles('src/rddc_sidecar.py') }}
+      # Includes the Pulumi program's own tests (tests/unit/test_infra.py), with Pulumi's mocks
       - run: python -m pytest tests/ -v
-      - uses: actions/cache/save@v4
-        if: always() && steps.rddc-sidecar.outputs.cache-hit != 'true'
-        with:
-          path: ~/.cache/rapid-infra/rddc-sidecar
-          key: ${{ steps.rddc-sidecar.outputs.cache-primary-key }}
-
-  synth:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.13"
-      - uses: actions/setup-node@v6
-      - run: npm install -g aws-cdk
-      - run: pip install -r requirements.txt
-      # The sync Lambda is bundled for arm64
-      - uses: docker/setup-qemu-action@v3
-        with:
-          platforms: arm64
-      # Restores the pinned rddc-sidecar commit and the Prepare Lambda's validator (aarch64),
-      # which the synth builds with Docker when the cache misses
-      - uses: actions/cache/restore@v4
-        id: rddc-sidecar
-        with:
-          path: ~/.cache/rapid-infra/rddc-sidecar
-          key: rddc-sidecar-aarch64-${{ hashFiles('src/rddc_sidecar.py') }}
-      - run: cdk synth --context env=${{ inputs.environment }} --no-lookups --output ./cdk.out
-      # Each Prepare bundle has the aarch64 validator, the schema and the class table
-      - run: |
-          for asset in cdk.out/asset.*/; do
-            [ -f "$asset/prepare.py" ] || continue
-            file "$asset/rddc-sidecar" | grep -q "ARM aarch64"
-            test -f "$asset/rddc_sidecar.schema.json" -a -f "$asset/rddc_classes.json"
-          done
       - uses: actions/cache/save@v4
         if: always() && steps.rddc-sidecar.outputs.cache-hit != 'true'
         with:

@@ -224,8 +224,8 @@ def runs_view(start: datetime, end: datetime, deadline: float, reads: dict) -> l
 
 def _add_busy_folders(runs: list, deadline: float, reads: dict) -> None:
     """
-    Finalize records nothing for a busy run, so its folder is from its input, the sidecar's S3
-    event, which only DescribeExecution returns.
+    Finalize records nothing for a busy run, so its folder is from its output, Prepare's run
+    context, which only DescribeExecution returns.
     """
     for run in [run for run in runs if run["state"] == "BUSY"][:MAX_RECORDS]:
         if time.monotonic() > deadline:
@@ -237,17 +237,35 @@ def _add_busy_folders(runs: list, deadline: float, reads: dict) -> None:
 
 def _folder(execution: dict) -> dict:
     """
-    The bucket, folder and batchId of an execution's sidecar, from its input. The batchId is the
-    folder's last segment, as a batch's folder is <sourceId>/<batchId>/.
+    The bucket, folder and batchId of an execution's sidecar, from its output (Prepare's run
+    context, the state a busy run ends with). The batchId is the folder's last segment, as a
+    batch's folder is <sourceId>/<batchId>/.
     """
-    detail = json.loads(execution.get("input") or "{}")
-    key = (detail.get("object") or {}).get("key", "")
-    prefix = key[: key.rfind("/") + 1]
+    context = _output(execution)
+    prefix = context.get("prefix") or ""
     return {
-        "bucket": (detail.get("bucket") or {}).get("name"),
+        "bucket": context.get("bucket"),
         "prefix": prefix,
         "batchId": prefix.rstrip("/").rpartition("/")[2] or None,
     }
+
+
+def _output(execution: dict) -> dict:
+    """An execution's output as a dict: {} while it runs, or when it failed."""
+    output = json.loads(execution.get("output") or "{}")
+    return output if isinstance(output, dict) else {}
+
+
+def _sidecar_key(run_id: str, execution: dict, reads: dict) -> str:
+    """
+    Where the run's sidecar would be in its folder (sidecarKey): from the execution's output, or
+    while it runs, from the receipt Prepare wrote. "" before Prepare finished.
+    """
+    key = _output(execution).get("sidecarKey")
+    if key is None:
+        receipt = _read_json(f"runs/{run_id}/receipt.json", reads) or {}
+        key = (receipt.get("runContext") or {}).get("sidecarKey")
+    return key or ""
 
 
 def _finalized(record: dict) -> dict:
@@ -360,6 +378,7 @@ def run_view(run_id: str, deadline: float, reads: dict) -> dict:
     history = _history(execution["executionArn"], reads)
     record = _read_json(f"runs/{run_id}/outcome.json", reads)
     items = None if record else _read_json(f"runs/{run_id}/items.json", reads)
+    sidecar = "" if record else _sidecar_key(run_id, execution, reads)
     start, stop = _window(execution)
     label = next((m[1] for e in history if (m := _MAP_LABEL.search(_map_run(e)))), None)
     batches = None
@@ -373,18 +392,20 @@ def run_view(run_id: str, deadline: float, reads: dict) -> dict:
     if SPANS:
         specs["trace"] = ([SPANS], start, stop, trace(run_id))
     results = _queries(specs, deadline, reads)
-    return summarize(execution, history, record, items, results, batches)
+    return summarize(execution, history, record, items, results, batches, sidecar)
 
 
-def summarize(execution, history, record, items, results, batches) -> dict:
-    """Level 2's run, everything render.Page.run shows, from what run_view read."""
+def summarize(execution, history, record, items, results, batches, sidecar) -> dict:
+    """
+    Level 2's run, everything render.Page.run shows, from what run_view read; sidecar is its
+    sidecarKey when it has no outcome record.
+    """
     lines = [_line(row) for row in results["lines"]["rows"]]
     events = [line for line in lines if "event" in line]
     first = {}
     for line in events:
         first.setdefault(line["event"], line)
     calls = _calls(results["calls"]["rows"])
-    sidecar = (json.loads(execution.get("input") or "{}").get("object") or {}).get("key", "")
     sidecar_row = None
     if record:
         # The batch's files only: not the sidecar's own row
@@ -516,12 +537,8 @@ def _reason(run: dict, execution: dict, first: dict) -> dict:
 
 def _logged_submitter(first: dict) -> str | None:
     """How the uploader was decided, from the run's lines; None when they do not say."""
-    if "submitter_found" in first:
-        return "SYNAPSE_STS" if first["submitter_found"].get("known") else "OTHER_CREDENTIALS"
-    if "submitter_unknown" in first:
-        return "NO_RECORD"
-    if first.get("batch_prepared", {}).get("rejected"):
-        return "NOT_CHECKED"
+    if "batch_prepared" in first:
+        return "SYNAPSE_SUBMISSION"
     return None
 
 
@@ -640,7 +657,7 @@ def file_view(run_id: str, path: str, trace_id: str | None, deadline: float, rea
     if execution is None:
         return {"runId": run_id, "path": path, "missing": True}
     record = _read_json(f"runs/{run_id}/outcome.json", reads)
-    sidecar = (json.loads(execution.get("input") or "{}").get("object") or {}).get("key", "")
+    sidecar = _sidecar_key(run_id, execution, reads)
     prefix = record["prefix"] if record else sidecar[: sidecar.rfind("/") + 1]
     row = next((r for r in record["rows"] if r["relativePath"] == path), None) if record else None
     item = None

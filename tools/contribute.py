@@ -1,20 +1,23 @@
 """
-Contribute a directory of files to a RAPID provider bucket with Synapse STS credentials:
+Contribute a directory of files to a RAPID provider bucket with Synapse STS credentials, then
+submit its sidecar through Synapse (INTAKE 08):
 
     pip install synapseclient boto3
-    export SYNAPSE_AUTH_TOKEN=<personal access token>
-    python tools/contribute.py --sts-folder syn123 ./my-batch
+    python tools/contribute.py --sts-folder syn123 --submissions-folder syn124 ./my-batch
 
 ./my-batch holds exactly one *_sidecar.json, at its top level, whose url
 (s3://<bucket>/<folder>/) is where the batch goes. Uploads every other file under ./my-batch to
-s3://<bucket>/<folder>/<relative path>, then the sidecar last, under its own name: it tells the
-pipeline the folder is complete, and the folder is indexed into the Synapse project at
-<folder>/. Needs edit and delete access to the STS folder (syn123) of that bucket's project,
-which Synapse requires for read-write STS credentials.
+s3://<bucket>/<folder>/<relative path>, then the sidecar last, through Synapse, to the project's
+submissions folder (syn124): the submission, which the intake executor reads the sidecar from
+(never from the bucket). Prints the sidecar's Synapse ID and version, which the run's
+invocation names (tools/invoke.py). Needs edit and delete access to the STS folder (syn123) of
+that bucket's project, which Synapse requires for read-write STS credentials, and edit access to
+the submissions folder. Logs in with SYNAPSE_AUTH_TOKEN, else ~/.synapseConfig.
 
 Uploads never replace a file: each is created only where no object is (If-None-Match: *), as the
-bucket requires. Run again, the command skips the files already in the bucket and sends the same
-sidecar again, which resumes the batch.
+bucket requires. Run again, the command skips the files already in the bucket and submits the
+same sidecar again, which Synapse keeps as the same version: invoking that version again resumes
+the batch.
 """
 
 import argparse
@@ -26,7 +29,7 @@ from pathlib import Path
 import boto3
 import synapseclient
 from botocore.exceptions import ClientError
-from synapseclient.models import Folder
+from synapseclient.models import File, Folder
 
 SIDECAR_SUFFIX = "_sidecar.json"
 ACL = "bucket-owner-full-control"  # Synapse's STS credentials require it on every write
@@ -35,8 +38,11 @@ MAX_PARTS = 10_000  # S3's limit, which a very large file's parts grow to stay u
 ATTEMPTS = 3  # for a write that conflicts with another in flight (409)
 
 
-def contribute(syn, sts_folder_id: str, local_dir) -> str:
-    """Upload local_dir to its sidecar's url, the sidecar last. Returns the folder's S3 URL."""
+def contribute(syn, sts_folder_id: str, submissions_folder_id: str, local_dir) -> tuple:
+    """
+    Upload local_dir to its sidecar's url, then submit the sidecar. Returns the sidecar's Synapse
+    ID and version.
+    """
     local_dir = Path(local_dir)
 
     # 1. Check up front what the pipeline would otherwise reject only after the whole upload
@@ -88,18 +94,10 @@ def contribute(syn, sts_folder_id: str, local_dir) -> str:
         else:
             print(f"skipped s3://{bucket}/{key}: it is in the bucket, and uploads never replace it")
 
-    # 4. Upload the sidecar last: it tells the pipeline the folder is complete
-    key = f"{prefix}/{sidecar.name}"
-    # One PutObject, which takes up to 5 GB
-    s3.put_object(
-        Bucket=bucket,
-        Key=key,
-        Body=sidecar.read_bytes(),
-        ACL=ACL,
-        ContentType="application/json",
-    )
-    print(f"uploaded s3://{bucket}/{key}; indexing into {prefix}/ has started")
-    return f"s3://{bucket}/{prefix}/"
+    # 4. Submit the sidecar last, through Synapse: it tells the executor the folder is complete
+    submitted = File(path=str(sidecar), parent_id=submissions_folder_id).store(synapse_client=syn)
+    print(f"submitted {sidecar.name} as {submitted.id} version {submitted.version_number}")
+    return submitted.id, submitted.version_number
 
 
 def _create(s3, path: Path, bucket: str, key: str) -> bool:
@@ -152,6 +150,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0].strip())
     parser.add_argument("--sts-folder", required=True, help="the project's STS folder synID")
     parser.add_argument(
+        "--submissions-folder", required=True, help="the project's submissions folder synID"
+    )
+    parser.add_argument(
         "local_dir", help=f"the directory to upload, with one *{SIDECAR_SUFFIX} at its top level"
     )
     args = parser.parse_args()
@@ -159,7 +160,7 @@ def main():
     syn = synapseclient.Synapse()
     # An exported SYNAPSE_AUTH_TOKEN wins: synapseclient would otherwise use ~/.synapseConfig
     syn.login(authToken=os.environ.get("SYNAPSE_AUTH_TOKEN"))
-    contribute(syn, args.sts_folder, args.local_dir)
+    contribute(syn, args.sts_folder, args.submissions_folder, args.local_dir)
 
 
 if __name__ == "__main__":

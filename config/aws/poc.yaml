@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=../../schema/rapid-config.schema.json#/definitions/AwsEnvConfig
+# The executor proof of concept (docs/design/executor-model.md) in the DPE prod account (profile
+# dpe-prod-admin), apart from the CDK sandbox: its own bucket, project and names (rapid-poc-*).
+# Deployed from a laptop, never by CI (docs/develop/deploy.md):
+#   AWS_PROFILE=dpe-prod-admin infra/bootstrap.sh poc
+#   cd infra && AWS_PROFILE=dpe-prod-admin pulumi up --stack poc
+# The repo is public, so every account and Synapse user ID here (and in config/synapse/poc.yaml)
+# is a placeholder: fill in the real ones in your working copy before deploying, and never commit
+# them
+
+# Deploys with credentials for any other account fail. A placeholder: the DPE prod account's ID
+AWS_ACCOUNT: "111111111111"
+
+SYNAPSE:
+  # A placeholder: prod Synapse's account (config/aws/base.yaml has it)
+  aws_account_id: "222222222222"
+
+TELEMETRY:
+  enabled: true
+  redact_attributes: [rapid.file.path]
+
+BUCKETS:
+  # A placeholder: rapid-poc-provider-<the AWS_ACCOUNT>
+  - bucket_name: rapid-poc-provider-111111111111
+    # The tester: the run-as user of the apply and intake executors, and owner.txt's only entry.
+    # A placeholder: the tester's Synapse user ID
+    data_manager_id: "2000001"
+    # Synthetic placeholders: a sidecar's sourceId and contributorId must equal them.
+    # tools/make_fixtures.py takes the same values
+    source_id: example-source-poc
+    contributor_id: example-contributor-poc

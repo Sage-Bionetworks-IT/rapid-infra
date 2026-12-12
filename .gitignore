@@ -174,8 +174,10 @@ temp/
 # npm
 node_modules/
 
-# AWS CDK
-cdk.out
-
-# cdk deploy --outputs-file (the Synapse setup input)
-cdk-outputs.json
+# The Pulumi program's environment, Lambda bundles and the synapseformation wheel (infra/)
+infra/.venv/
+infra/.build/
+infra/wheels/
+# The poc stack's settings, which infra/bootstrap.sh's commands make: its key ARN and encrypted
+# secrets stay out of this public repo
+infra/Pulumi.poc.yaml

@@ -177,21 +177,21 @@
       },
       "Bucket": {
         "title": "Bucket",
-        "description": "A `BUCKETS` entry: a provider's S3 bucket, deployed by its own stack, `{PROJECT_NAME}-{env}-bucket-{bucket_name}`. The bucket's Synapse project is in `config/synapse/{env}.yaml`.",
+        "description": "A `BUCKETS` entry: a provider's S3 bucket, created by the Pulumi program (`infra/`). The bucket's Synapse project is in `config/synapse/{env}.yaml`.",
         "type": "object",
         "properties": {
           "bucket_name": {
             "title": "Bucket name",
-            "description": "The S3 bucket's name, unique across S3. The name follows S3's naming rules without dots, since it also names the bucket's stack. `config/synapse/{env}.yaml` refers to the bucket by this name.",
+            "description": "The S3 bucket's name, unique across S3, following S3's naming rules without dots. `config/synapse/{env}.yaml` refers to the bucket by this name.",
             "type": "string",
             "pattern": "^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$",
             "examples": [
               "rapid-dev-provider-example"
             ]
           },
-          "service_account_id": {
-            "title": "Service account",
-            "description": "The Synapse user ID the pipeline logs in as for this bucket. The account's personal access token is the GitHub secret `SYNAPSE_AUTH_TOKEN_<id>`, and one account can serve many buckets. The account must be certified, is added to `owner.txt`, and sets up the bucket's project, since only a storage location's creator can index files into it.",
+          "data_manager_id": {
+            "title": "Data manager",
+            "description": "The Synapse user ID of the bucket's data manager: the person whose consent the apply and intake executors act on, and as whom every Synapse call for this bucket is made (`runAsPrincipalId`). Written to `owner.txt`, since only a storage location's creator can register file handles in it, and the executors refuse a token for any other user. Never a service account.",
             "type": "string",
             "pattern": "^[0-9]+$",
             "examples": [
@@ -218,12 +218,12 @@
           "synapse_owners": {
             "$ref": "#/components/schemas/Principals",
             "title": "owner.txt",
-            "description": "The principals in the bucket's `owner.txt`, who may create a Synapse storage location on the bucket. The service account is always added. Synapse matches a user, or any team the user is in."
+            "description": "The principals in the bucket's `owner.txt`, who may create a Synapse storage location on the bucket. The data manager is always added. Synapse matches a user, or any team the user is in."
           }
         },
         "required": [
           "bucket_name",
-          "service_account_id",
+          "data_manager_id",
           "source_id",
           "contributor_id"
         ],
@@ -480,18 +480,24 @@
       },
       "Principals": {
         "title": "Principals",
-        "description": "Synapse principals, by kind: teams and users. Team IDs and user IDs share one ID space, so each ID's kind is stated. `tools/setup_synapse_projects.py` checks each ID against Synapse before it changes anything. Synth rejects an ID that a project lists as a team in one place and as a user in another. Either list may be left out.",
+        "description": "Synapse principals, by kind: teams and users. Team IDs and user IDs share one ID space, so each ID's kind is stated. Synth rejects an ID that a project lists as a team in one place and as a user in another, and Synapse's public groups (273948 all signed-in users, 273949 the public): RAPID data is never shared with them. Either list may be left out.",
         "type": "object",
         "properties": {
           "team_ids": {
             "title": "Team IDs",
-            "description": "Synapse team IDs: every member of a team gets what the team is given. The setup script checks each is a team with `POST /teamList`.",
+            "description": "Synapse team IDs: every member of a team gets what the team is given.",
             "type": "array",
             "items": {
               "title": "Team ID",
               "description": "A Synapse team's ID.",
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "not": {
+                "enum": [
+                  273948,
+                  273949
+                ]
+              }
             },
             "uniqueItems": true,
             "default": [],
@@ -503,13 +509,19 @@
           },
           "user_ids": {
             "title": "User IDs",
-            "description": "Synapse user IDs. The setup script checks each is a user with `GET /userGroupHeaders/batch`.",
+            "description": "Synapse user IDs.",
             "type": "array",
             "items": {
               "title": "User ID",
               "description": "A Synapse user's ID.",
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "not": {
+                "enum": [
+                  273948,
+                  273949
+                ]
+              }
             },
             "uniqueItems": true,
             "default": [],
@@ -534,7 +546,7 @@
       },
       "Project": {
         "title": "Project",
-        "description": "A provider's Synapse project, whose only upload destination is its bucket. `tools/setup_synapse_projects.py` sets the project up after every deploy, logged in as the bucket's service account. A project made by hand stores uploads in Synapse's default storage until the setup runs.",
+        "description": "A provider's Synapse project, whose only upload destination is its bucket. The apply executor (`rapid-infra-apply`) sets the project up with synapseformation, acting as the bucket's data manager with the token of one run. A project made by hand stores uploads in Synapse's default storage until an apply runs, and the executor refuses a project its data manager did not create.",
         "type": "object",
         "properties": {
           "name": {
@@ -548,7 +560,7 @@
           },
           "bucket": {
             "title": "Bucket",
-            "description": "The project's bucket, `$ref.BucketName.<bucket_name>`: the `BucketName` output of the stack of the environment's `BUCKETS` entry with that `bucket_name`. The setup script resolves the reference from the deploy's CDK outputs. A bucket has one project.",
+            "description": "The project's bucket, `$ref.BucketName.<bucket_name>`: the environment's `BUCKETS` entry with that `bucket_name`. A bucket has one project.",
             "type": "string",
             "pattern": "^\\$ref\\.BucketName\\.[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$",
             "examples": [
@@ -562,20 +574,27 @@
             "pattern": "^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$",
             "default": "sts"
           },
+          "submissions_folder": {
+            "title": "Submissions folder",
+            "description": "The name of the folder, at the project's root, that a batch's sidecar is uploaded to through Synapse (INTAKE 08's `submissionsFolderId`). The intake executor reads the sidecar from there with the run's token, never from the bucket, and refuses a sidecar in any other folder. The folder has the project's sharing settings.",
+            "type": "string",
+            "pattern": "^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$",
+            "default": "submissions"
+          },
           "project_acl": {
             "$ref": "#/components/schemas/Acl",
             "title": "Project sharing settings",
-            "description": "The project's sharing settings, which the setup script makes Synapse match exactly. `view` lets a principal see the files' metadata. None: only the service account has access."
+            "description": "The project's sharing settings, which the apply executor makes Synapse match exactly (an exclusive ACL). `view` lets a principal see the files' metadata. None: only the data manager has access."
           },
           "sts_acl": {
             "$ref": "#/components/schemas/Acl",
             "title": "STS folder sharing settings",
-            "description": "The `sts` folder's own sharing settings, which the setup script makes Synapse match exactly before it sets the folder's STS location. Only the principals in `sts_acl` get upload (read-write STS) credentials, which Synapse issues only with `edit_delete`. None: only the service account can upload."
+            "description": "The `sts` folder's own sharing settings, which the apply executor makes Synapse match exactly before it sets the folder's STS location. Only the principals in `sts_acl` get upload (read-write STS) credentials, which Synapse issues only with `edit_delete`. None: only the data manager can upload."
           },
           "report_acl": {
             "$ref": "#/components/schemas/Acl",
             "title": "Report folder sharing settings",
-            "description": "Principals who get access to the `intake-reports` folder (its reports) and not to the files a run registers. The setup script gives the folder its own sharing settings, which hold the project's `project_acl` and `report_acl` together: a principal in both gets the higher level. Opening and downloading a report takes `download`. None: the folder has the project's sharing settings."
+            "description": "Principals who get access to the `intake-reports` folder (its reports) and not to the files a run registers. The apply executor gives the folder its own sharing settings, which hold the project's `project_acl` and `report_acl` together: a principal in both gets the higher level. Opening and downloading a report takes `download`. None: the folder has the project's sharing settings."
           },
           "notify": {
             "$ref": "#/components/schemas/Notify",
@@ -721,6 +740,16 @@
             "type": "string",
             "format": "date-time"
           },
+          "taskId": {
+            "title": "Task",
+            "description": "The intake task the run was invoked for, `intake-<bucket>`, whose settings the run uses.",
+            "type": "string"
+          },
+          "taskRunId": {
+            "title": "Task run",
+            "description": "The ID of the task run that invoked the executor.",
+            "type": "string"
+          },
           "bucket": {
             "title": "Bucket",
             "description": "The sidecar's bucket, a `BUCKETS` `bucket_name`.",
@@ -733,18 +762,23 @@
           },
           "sidecarKey": {
             "title": "Sidecar key",
-            "description": "The sidecar's S3 key.",
+            "description": "Where the sidecar would be in its folder: the folder, then the submitted sidecar file's name. The sidecar itself is only in Synapse.",
             "type": "string"
+          },
+          "sidecarEntityId": {
+            "title": "Sidecar entity",
+            "description": "The Synapse ID of the submitted sidecar file, in the project's submissions folder.",
+            "type": "string"
+          },
+          "sidecarEntityVersion": {
+            "title": "Sidecar entity version",
+            "description": "The version of the sidecar file the run read, which the run's provenance activity used.",
+            "type": "integer"
           },
           "sidecarVersionId": {
-            "title": "Sidecar version",
-            "description": "The sidecar's S3 version ID.",
-            "type": "string"
-          },
-          "sidecarRequestId": {
-            "title": "Sidecar upload request",
-            "description": "The S3 request ID of the sidecar's upload, which its CloudTrail record has too: WaitForSubmitter finds the uploader by it.",
-            "type": "string"
+            "title": "Sidecar S3 version",
+            "description": "Always null: the sidecar is not an S3 object.",
+            "type": "null"
           },
           "sourceId": {
             "title": "Source",
@@ -783,14 +817,33 @@
             "type": "string"
           },
           "runAsPrincipalId": {
-            "title": "Service account",
-            "description": "The bucket's `service_account_id`, which every Synapse call is made as.",
+            "title": "Data manager",
+            "description": "The bucket's `data_manager_id`, the user every Synapse call is made as.",
             "type": "string"
           },
-          "patSecretArn": {
-            "title": "PAT secret",
-            "description": "The ARN of the pipeline's secret holding the service account's Synapse personal access token (PAT).",
+          "tokenRef": {
+            "title": "Token reference",
+            "description": "The ARN of the run's own Secrets Manager secret, which holds the token the run acts with. The executor's Invoke function writes it; the cleanup function deletes it when the execution stops. Never the token itself.",
             "type": "string"
+          },
+          "submitter": {
+            "title": "Submitter",
+            "description": "Who submitted the sidecar version: `submittedBy`, that version's `modifiedBy` in Synapse.",
+            "type": "object",
+            "properties": {
+              "submittedBy": {
+                "title": "Submitted by",
+                "description": "The Synapse user ID of who uploaded the sidecar version the run read.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "submittedBy"
+            ],
+            "additionalProperties": false
           },
           "notify": {
             "title": "Notify",
@@ -858,11 +911,14 @@
           "runId",
           "executionArn",
           "startTime",
+          "taskId",
+          "taskRunId",
           "bucket",
           "prefix",
           "sidecarKey",
+          "sidecarEntityId",
+          "sidecarEntityVersion",
           "sidecarVersionId",
-          "sidecarRequestId",
           "sourceId",
           "contributorId",
           "batchId",
@@ -870,7 +926,8 @@
           "sidecarVersion",
           "projectName",
           "runAsPrincipalId",
-          "patSecretArn",
+          "tokenRef",
+          "submitter",
           "notify",
           "annotationKeys",
           "receiptKey",
@@ -933,7 +990,7 @@
           },
           "submittedBy": {
             "title": "Submitted by",
-            "description": "The Synapse user whose STS credentials uploaded the sidecar; null when it is unknown (`submitter` says why).",
+            "description": "The Synapse user who uploaded the sidecar's version; null when it is unknown (`submitter` says why).",
             "type": [
               "string",
               "null"
@@ -941,27 +998,17 @@
           },
           "submitter": {
             "title": "Uploader",
-            "description": "How `submittedBy` was decided, from the CloudTrail record of the sidecar's upload (WaitForSubmitter).",
+            "description": "How `submittedBy` was decided.",
             "oneOf": [
               {
-                "const": "SYNAPSE_STS",
-                "title": "Synapse upload session",
-                "description": "The record names a Synapse STS session: the sidecar came through a Synapse upload session, and `submittedBy` is its user."
-              },
-              {
-                "const": "OTHER_CREDENTIALS",
-                "title": "Other credentials",
-                "description": "The record names no Synapse STS session: the sidecar was not uploaded with Synapse STS credentials, so `submittedBy` is unknown."
-              },
-              {
-                "const": "NO_RECORD",
-                "title": "No record in time",
-                "description": "No CloudTrail record of the upload arrived within `SYNC.submitter_wait_seconds`, so `submittedBy` is unknown."
+                "const": "SYNAPSE_SUBMISSION",
+                "title": "Synapse submission",
+                "description": "`submittedBy` is the user who uploaded the sidecar's version to the project's submissions folder, as Synapse records it (the version's `modifiedBy`)."
               },
               {
                 "const": "NOT_CHECKED",
                 "title": "Not checked",
-                "description": "WaitForSubmitter did not run: the batch was rejected, or a step before it failed."
+                "description": "Prepare did not read the sidecar: a step before it failed."
               }
             ]
           },

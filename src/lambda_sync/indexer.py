@@ -16,7 +16,7 @@ Changes from upstream:
   gets a new file handle, and one whose annotations differ gets them, both without a new version
 - The project and its storage location are resolved once per run, and the location must be an
   external S3 location on this bucket (upstream took the project's first upload location,
-  whatever it pointed at). Both are looked up, never created: tools/setup_synapse_projects.py
+  whatever it pointed at). Both are looked up, never created: the apply executor
   sets them up after each deploy (resolve_storage). Contributors upload with read-write STS
   credentials from a separate, empty "shim" folder whose STS location covers the whole bucket
   (also set up by the script); files are indexed at the project root, mirroring their S3 keys,
@@ -56,7 +56,7 @@ def _status(error: SynapseHTTPError):
 
 def resolve_storage_location(syn: Synapse, project_id: str, bucket: str) -> int:
     """
-    The project's non-STS upload storage location on this bucket that the service account
+    The project's non-STS upload storage location on this bucket that the data manager
     created (the STS one, on the shim folder, is for contributors' credentials).
     Only a storage location's creator may create file handles in it, and only the creator can
     read it here, so a location someone else made on the same bucket does not count.
@@ -68,7 +68,7 @@ def resolve_storage_location(syn: Synapse, project_id: str, bucket: str) -> int:
         except SynapseHTTPError as e:
             if _status(e) != 403:
                 raise
-            continue  # created by someone else, so not usable by the service account
+            continue  # created by someone else, so not usable by the data manager
         if (
             location.storage_type is StorageLocationType.EXTERNAL_S3
             and location.bucket == bucket
@@ -77,31 +77,31 @@ def resolve_storage_location(syn: Synapse, project_id: str, bucket: str) -> int:
             return location.storage_location_id
     raise IndexingError(
         f"Project {project_id} has no upload storage location on s3://{bucket} created by this "
-        "service account. tools/setup_synapse_projects.py sets it up"
+        "data manager. The apply executor sets it up"
     )
 
 
 def resolve_storage(
-    syn: Synapse, project_name: str, bucket: str, service_account_id: str
+    syn: Synapse, project_name: str, bucket: str, data_manager_id: str
 ) -> tuple[str, int]:
     """
     The bucket's Synapse project, by name, and its storage location on the bucket:
     (project_id, storage_location_id). Never creates either: a project made here, before its
     upload destination is set, would store uploads in Synapse's default storage. A missing one,
-    or a project that the service account (service_account_id) did not create, raises
-    IndexingError, which is not retried: tools/setup_synapse_projects.py creates each.
+    or a project that the data manager (data_manager_id) did not create, raises
+    IndexingError, which is not retried: the apply executor creates each.
     """
     project_id = find_entity_id(project_name, None, synapse_client=syn)
     if project_id is None:
         raise IndexingError(
-            f"The service account sees no Synapse project named '{project_name}'. "
-            "tools/setup_synapse_projects.py creates it (CI runs it after every deploy)"
+            f"The data manager sees no Synapse project named '{project_name}'. "
+            "The apply executor creates it: run the project's apply task"
         )
-    if str(Project(id=project_id).get(synapse_client=syn).created_by) != str(service_account_id):
+    if str(Project(id=project_id).get(synapse_client=syn).created_by) != str(data_manager_id):
         raise IndexingError(
-            f"Synapse project {project_id} ('{project_name}') was not created by the service "
-            f"account {service_account_id}: only a project that tools/setup_synapse_projects.py "
-            "created is indexed into"
+            f"Synapse project {project_id} ('{project_name}') was not created by the data "
+            f"manager {data_manager_id}: only a project the apply executor created, as the data "
+            "manager, is indexed into"
         )
     return project_id, resolve_storage_location(syn, project_id, bucket)
 
@@ -250,8 +250,10 @@ def _indexed(message: str, entity: File) -> dict:
     }
 
 
-def create_activity(syn: Synapse, *, name: str, description: str, url: str, url_name: str) -> str:
-    """A new provenance activity (POST /activity) that used the URL; its ID."""
+def create_activity(
+    syn: Synapse, *, name: str, description: str, entity_id: str, version: int
+) -> str:
+    """A new provenance activity (POST /activity) that used the entity's version; its ID."""
     activity = wrap_async_to_sync(
         syn.rest_post_async(
             "/activity",
@@ -261,9 +263,8 @@ def create_activity(syn: Synapse, *, name: str, description: str, url: str, url_
                     "description": description,
                     "used": [
                         {
-                            "concreteType": "org.sagebionetworks.repo.model.provenance.UsedURL",
-                            "name": url_name,
-                            "url": url,
+                            "concreteType": "org.sagebionetworks.repo.model.provenance.UsedEntity",
+                            "reference": {"targetId": entity_id, "targetVersionNumber": version},
                             "wasExecuted": False,
                         }
                     ],

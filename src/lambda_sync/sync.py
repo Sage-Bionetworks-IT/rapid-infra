@@ -4,22 +4,21 @@ and report.py (Finalize logs in with _synapse() too).
 
 resolve_storage  once per execution, before the Map:
     Input:  the run context (prepare.py): {"bucket", "prefix", "sidecarKey", "sourceId",
-            "batchId", "projectName", "runAsPrincipalId", "patSecretArn", "rejected", ...}
+            "batchId", "projectName", "runAsPrincipalId", "tokenRef", "rejected", ...}
     Output: {"projectId", "dataStorageLocationId", "reportFolderId", "activityId"}
     The bucket's project and its storage location on the bucket (indexer.resolve_storage),
     looked up once rather than per file, and the project's intake-reports folder, where
-    Finalize puts the run's report. None of them is created here:
-    tools/setup_synapse_projects.py sets them up after every deploy. If one is missing, or the
-    service account (runAsPrincipalId) did not create the project, it raises IndexingError (not
-    retried).
-    activityId is the run's own new provenance activity, which used the sidecar's https
-    URL; None for a rejected batch.
+    Finalize puts the run's report. None of them is created here: the apply executor sets them
+    up. If one is missing, or the data manager (runAsPrincipalId) did not create the project, it
+    raises IndexingError (not retried).
+    activityId is the run's own new provenance activity, which used the submitted sidecar's
+    version; None for a rejected batch.
 
 handler          one batch of the Distributed Map (SYNC.files_per_batch files of items.json):
     Input:  {"Items": [{"relativePath", "key", "size", "md5", "contentType"?, "annotations",
                         ...}],
              "BatchInput": {"runId", "bucket", "prefix", "projectId", "dataStorageLocationId",
-                            "patSecretArn", "activityId", "sourceId", "batchId",
+                            "tokenRef", "activityId", "sourceId", "batchId",
                             "contributorId", "sidecarId", "sidecarVersion",
                             "submittedBy", "annotationKeys", "traceparent"}}
     Output: {"results": [{"relativePath", "status": "REGISTERED" | "ERROR", "message",
@@ -33,14 +32,13 @@ handler          one batch of the Distributed Map (SYNC.files_per_batch files of
     Lambda timeout, fails the batch: Step Functions retries it (indexing is
     idempotent), then counts it against the map's tolerated failure percentage.
 
-Both log in as the bucket's service account, with the PAT in the secret patSecretArn. Each file
+Both log in as the bucket's data manager, with the run's token in the secret tokenRef. Each file
 is an `index file` span, a child of its batch's span (telemetry.py).
 """
 
 import json
 import logging
 import posixpath
-from urllib.parse import quote
 
 import boto3
 import synapseclient
@@ -72,7 +70,7 @@ _ATTRIBUTION = (
     "submittedBy",
 )
 
-# The project-root folder of batch reports, which tools/setup_synapse_projects.py creates
+# The project-root folder of batch reports, which the apply executor creates
 REPORT_FOLDER = "intake-reports"
 
 # A Synapse call that keeps failing (5xx, 429, connection errors) is retried for about a minute,
@@ -81,15 +79,16 @@ REPORT_FOLDER = "intake-reports"
 synapseclient.client.STANDARD_RETRY_PARAMS["retries"] = 6
 synapseclient.client.STANDARD_RETRY_ASYNC_PARAMS["retry_max_wait_before_failure"] = 60
 
-# One login per PAT secret (service account) per warm container, not per file. A login is
-# dropped after any error with it, so the next file or retry starts clean.
+# One login per run (its token secret) per warm container, not per file: a new run's login
+# replaces the last, so no other run's token stays in memory. A login is dropped after any error
+# with it, so the next file or retry starts clean.
 _clients = {}
 
 
 @telemetry.traced("resolve storage")
 def resolve_storage(event, _context):
     bucket, project_name = event["bucket"], event["projectName"]
-    secret_arn = event["patSecretArn"]
+    secret_arn = event["tokenRef"]
     try:
         syn = _synapse(secret_arn)
         project_id, location_id = resolve_synapse_storage(
@@ -126,22 +125,20 @@ def _report_folder(syn, project_id: str) -> str:
     if folder_id is None:
         raise IndexingError(
             f"Project {project_id} has no '{REPORT_FOLDER}' folder. "
-            "tools/setup_synapse_projects.py creates it (CI runs it after every deploy)"
+            "The apply executor creates it: run the project's apply task"
         )
     return folder_id
 
 
 def _activity(syn, run: dict) -> str:
-    # Synapse rejects an s3:// URL as malformed. The version is the one the run read: a sidecar
-    # sent again later, even a rejected one, is the key's latest version
-    url = f"https://{run['bucket']}.s3.amazonaws.com/{quote(run['sidecarKey'], safe='/')}"
-    url += f"?versionId={quote(run['sidecarVersionId'], safe='')}"
+    # The sidecar version the run read, in the project's submissions folder: a sidecar sent again
+    # later, even a rejected one, is a newer version
     return create_activity(
         syn,
         name=f"intake {run['sourceId']} {run['batchId']}",
         description=f"RAPID intake run {run['runId']}",
-        url=url,
-        url_name=run["sidecarId"],
+        entity_id=run["sidecarEntityId"],
+        version=run["sidecarEntityVersion"],
     )
 
 
@@ -156,7 +153,7 @@ def handler(event, _context):
 
 
 def _sync(batch: dict, item: dict) -> dict:
-    secret_arn = batch["patSecretArn"]
+    secret_arn = batch["tokenRef"]
     # The file that the stage_timeout line names if the Lambda times out
     telemetry.in_flight["key"] = item["key"]
     # Not caught: a login error fails the batch, which Step Functions retries
@@ -218,14 +215,15 @@ def _sync(batch: dict, item: dict) -> dict:
 
 def _synapse(secret_arn: str) -> synapseclient.Synapse:
     if secret_arn not in _clients:
-        pat = secrets.get_secret_value(SecretId=secret_arn)["SecretString"]
+        _clients.clear()
+        token = secrets.get_secret_value(SecretId=secret_arn)["SecretString"]
         # Not synapseclient's cached default client: a call that left out synapse_client would
         # run as whichever account logged in last, instead of failing
         syn = synapseclient.Synapse(
             skip_checks=True, cache_root_dir="/tmp/.synapseCache", silent=True, cache_client=False
         )
         with telemetry.tracer.start_as_current_span("synapse login"):
-            syn.login(authToken=pat, silent=True)
+            syn.login(authToken=token, silent=True)
         _clients[secret_arn] = syn
     return _clients[secret_arn]
 

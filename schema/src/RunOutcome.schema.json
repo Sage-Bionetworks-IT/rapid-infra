@@ -46,32 +46,22 @@
     },
     "submittedBy": {
       "title": "Submitted by",
-      "description": "The Synapse user whose STS credentials uploaded the sidecar; null when it is unknown (`submitter` says why).",
+      "description": "The Synapse user who uploaded the sidecar's version; null when it is unknown (`submitter` says why).",
       "type": ["string", "null"]
     },
     "submitter": {
       "title": "Uploader",
-      "description": "How `submittedBy` was decided, from the CloudTrail record of the sidecar's upload (WaitForSubmitter).",
+      "description": "How `submittedBy` was decided.",
       "oneOf": [
         {
-          "const": "SYNAPSE_STS",
-          "title": "Synapse upload session",
-          "description": "The record names a Synapse STS session: the sidecar came through a Synapse upload session, and `submittedBy` is its user."
-        },
-        {
-          "const": "OTHER_CREDENTIALS",
-          "title": "Other credentials",
-          "description": "The record names no Synapse STS session: the sidecar was not uploaded with Synapse STS credentials, so `submittedBy` is unknown."
-        },
-        {
-          "const": "NO_RECORD",
-          "title": "No record in time",
-          "description": "No CloudTrail record of the upload arrived within `SYNC.submitter_wait_seconds`, so `submittedBy` is unknown."
+          "const": "SYNAPSE_SUBMISSION",
+          "title": "Synapse submission",
+          "description": "`submittedBy` is the user who uploaded the sidecar's version to the project's submissions folder, as Synapse records it (the version's `modifiedBy`)."
         },
         {
           "const": "NOT_CHECKED",
           "title": "Not checked",
-          "description": "WaitForSubmitter did not run: the batch was rejected, or a step before it failed."
+          "description": "Prepare did not read the sidecar: a step before it failed."
         }
       ]
     },

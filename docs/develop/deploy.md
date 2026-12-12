@@ -11,6 +11,18 @@ Each environment is one of [`VALID_ENVS`](https://github.com/Sage-Bionetworks-IT
 | `dev` | `dev` | [`deploy-dev.yaml`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/.github/workflows/deploy-dev.yaml), on every push |
 | `prod` | `prod` | [`deploy-prod.yaml`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/.github/workflows/deploy-prod.yaml), on every push |
 | `sandbox` | none | [`cdk deploy`](https://docs.aws.amazon.com/cdk/v2/guide/cli.html) from a laptop ([Deploy the sandbox](#deploy-the-sandbox)), never by CI |
+| `poc` | none | `pulumi up` from a laptop ([Deploy the executor proof of concept](#deploy-the-executor-proof-of-concept)), never by CI |
+
+## Deploy the executor proof of concept
+
+The [executor design](../design/executor-model.md) replaces the CDK app with a Pulumi program, `infra/`: one stack per environment, its state in the account's `rapid-<env>-pulumi-state-<account>` bucket. The rest of this page describes the CDK app, which runs today.
+
+1. Once per account, `AWS_PROFILE=<profile> infra/bootstrap.sh <env>` makes the state bucket and the Pulumi secrets key, and keeps `aws/spans` 365 days. It prints the `pulumi login`, `pulumi stack init` and `pulumi config set` commands to run next.
+2. Make the program's environment with `uv venv --python 3.13 infra/.venv && uv pip install --python infra/.venv -r requirements.txt pip`. Copy synapseformation's wheel to `infra/wheels/`, for the apply executor's image; without it the stack has no apply executor.
+3. `cd infra && AWS_PROFILE=<profile> pulumi up --stack <env>`. For `poc`, first fill in the placeholder IDs of `config/aws/poc.yaml` and `config/synapse/poc.yaml` in your working copy: the public repo holds none of the real ones.
+4. Start the project's apply task as its data manager: `python tools/invoke.py --env <env> apply-<bucket>`.
+5. Contribute a batch with `tools/contribute.py --sts-folder <sts> --submissions-folder <submissions>`, then start its intake run with `python tools/invoke.py --env <env> intake-<bucket> --sidecar <syn ID> --version <n>`.
+6. `python tools/check_no_token.py --env <env>` checks that the token is in none of the runs' histories, logs, spans, records or Pulumi state.
 
 ## Ship a change
 

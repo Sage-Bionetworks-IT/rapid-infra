@@ -14,7 +14,7 @@ A provider needs one entry in each config file, added in one pull request into t
 # its key does; the Bucket table of docs/reference/schemas.md describes each key in full
 BUCKETS:
   - bucket_name: rapid-dev-provider-example  # the S3 bucket's name, globally unique; it also ends the stack's name
-    service_account_id: "2000003"    # the Synapse user the pipeline runs as for this bucket
+    data_manager_id: "2000003"    # the Synapse user the pipeline runs as for this bucket
     source_id: example-source-dev    # a sidecar's sourceId must equal it
     contributor_id: example-contributor-dev  # a sidecar's contributorId must equal it
     synapse_owners:                  # the principals in owner.txt, plus the service account
@@ -116,20 +116,20 @@ The keys of [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rap
 
 ### Bucket
 
-**Bucket.** A [`BUCKETS`](#awsconfig.buckets) entry: a provider's S3 bucket, deployed by its own stack, [`{PROJECT_NAME}-{env}-bucket-{bucket_name}`](glossary.md#bucket-stack). The bucket's Synapse project is in [`config/synapse/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/config/synapse).
+**Bucket.** A [`BUCKETS`](#awsconfig.buckets) entry: a provider's S3 bucket, created by the Pulumi program (`infra/`). The bucket's Synapse project is in [`config/synapse/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/config/synapse).
 
 | Field | Type | Description |
 |---|---|---|
-| <a id="bucket.bucket_name"></a>`bucket_name` (required) | string<br>matches `^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$` | **Bucket name.** The S3 bucket's name, unique across S3. The name follows S3's naming rules without dots, since it also names the bucket's stack. [`config/synapse/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/config/synapse) refers to the bucket by this name. Example: `"rapid-dev-provider-example"`. |
-| <a id="bucket.service_account_id"></a>`service_account_id` (required) | string<br>matches `^[0-9]+$` | **Service account.** The Synapse user ID the pipeline logs in as for this bucket. Example: `"2000003"`. |
+| <a id="bucket.bucket_name"></a>`bucket_name` (required) | string<br>matches `^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$` | **Bucket name.** The S3 bucket's name, unique across S3, following S3's naming rules without dots. [`config/synapse/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/config/synapse) refers to the bucket by this name. Example: `"rapid-dev-provider-example"`. |
+| <a id="bucket.data_manager_id"></a>`data_manager_id` (required) | string<br>matches `^[0-9]+$` | **Data manager.** The Synapse user ID of the bucket's data manager: the person whose consent the apply and intake executors act on, and as whom every Synapse call for this bucket is made ([`runAsPrincipalId`](#runcontext.runasprincipalid)). Example: `"2000003"`. |
 | <a id="bucket.source_id"></a>`source_id` (required) | string<br>matches `^[A-Za-z0-9 _.+'()-]{1,256}$` | **Source.** The source the bucket is registered for: every [sidecar](glossary.md#sidecar)'s [`sourceId`](https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar) must equal it. Example: `"example-source-dev"`. |
 | <a id="bucket.contributor_id"></a>`contributor_id` (required) | string | **Contributor.** The contributor the bucket is registered for: every sidecar's [`contributorId`](https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar) must equal it. Example: `"example-contributor-dev"`. |
 | <a id="bucket.synapse_owners"></a>`synapse_owners` | [Principals](#principals) | **owner.txt.** The principals in the bucket's [`owner.txt`](glossary.md#owner-txt), who may create a Synapse storage location on the bucket. |
 
 ???+ note "Details"
 
-    [`service_account_id`](#bucket.service_account_id)
-    :   The account's [personal access token](glossary.md#personal-access-token) is the GitHub secret [`SYNAPSE_AUTH_TOKEN_<id>`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/setup_synapse_projects.py), and one account can serve many buckets. The account must be [certified](glossary.md#certified-user), is added to [`owner.txt`](glossary.md#owner-txt), and sets up the bucket's project, since only a [storage location](glossary.md#storage-location)'s creator can index files into it.
+    [`data_manager_id`](#bucket.data_manager_id)
+    :   Written to [`owner.txt`](glossary.md#owner-txt), since only a [storage location](glossary.md#storage-location)'s creator can register file handles in it, and the executors refuse a token for any other user. Never a [service account](glossary.md#service-account).
 
     [`source_id`](#bucket.source_id)
     :   Synth checks the ID matches the pinned RDDC sidecar schema's [`sourceId`](https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar) pattern. The source ID labels every file, and names each batch's report. A batch's [`batchId`](https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar) is unique within its source.
@@ -138,21 +138,20 @@ The keys of [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rap
     :   Synth checks the ID matches the pinned RDDC sidecar schema's [`contributorId`](https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar) pattern. The contributor ID labels every file.
 
     [`synapse_owners`](#bucket.synapse_owners)
-    :   The [service account](glossary.md#service-account) is always added. Synapse matches a user, or any team the user is in.
+    :   The data manager is always added. Synapse matches a user, or any team the user is in.
 
 ### Principals
 
 **Principals.** Synapse principals, by kind: teams and users.
 
 - Team IDs and user IDs share one ID space, so each ID's kind is stated.
-- [`tools/setup_synapse_projects.py`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/setup_synapse_projects.py) checks each ID against Synapse before it changes anything.
-- Synth rejects an ID that a project lists as a team in one place and as a user in another.
+- Synth rejects an ID that a project lists as a team in one place and as a user in another, and Synapse's public groups (273948 all signed-in users, 273949 the public): RAPID data is never shared with them.
 - Either list may be left out.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| <a id="principals.team_ids"></a>`team_ids` | array of integer<br>no duplicates<br>each at least 1 | `[]` | **Team IDs.** Synapse team IDs: every member of a team gets what the team is given. The setup script checks each is a team with [`POST /teamList`](https://rest-docs.synapse.org/rest/POST/teamList.html). Example: `[1000001]`. |
-| <a id="principals.user_ids"></a>`user_ids` | array of integer<br>no duplicates<br>each at least 1 | `[]` | **User IDs.** Synapse user IDs. The setup script checks each is a user with [`GET /userGroupHeaders/batch`](https://rest-docs.synapse.org/rest/GET/userGroupHeaders/batch.html). Example: `[2000001]`. |
+| <a id="principals.team_ids"></a>`team_ids` | array of integer<br>no duplicates<br>each at least 1 | `[]` | **Team IDs.** Synapse team IDs: every member of a team gets what the team is given. Example: `[1000001]`. |
+| <a id="principals.user_ids"></a>`user_ids` | array of integer<br>no duplicates<br>each at least 1 | `[]` | **User IDs.** Synapse user IDs. Example: `[2000001]`. |
 
 Example:
 
@@ -176,32 +175,36 @@ user_ids: [2000001]
 
 **Project.** A provider's Synapse project, whose only upload destination is its bucket.
 
-- [`tools/setup_synapse_projects.py`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/setup_synapse_projects.py) sets the project up after every deploy, logged in as the bucket's [service account](glossary.md#service-account).
-- A project made by hand stores uploads in Synapse's default storage until the setup runs.
+- The apply executor (`rapid-infra-apply`) sets the project up with synapseformation, acting as the bucket's data manager with the token of one run.
+- A project made by hand stores uploads in Synapse's default storage until an apply runs, and the executor refuses a project its data manager did not create.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | <a id="project.name"></a>`name` (required) | string<br>matches `^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$` |  | **Name.** The Synapse project's name, unique in the template. Project names are global in Synapse: renaming one here makes a new project, so rename it in Synapse first. Example: `"RAPID dev provider example"`. |
-| <a id="project.bucket"></a>`bucket` (required) | string |  | **Bucket.** The project's bucket, `$ref.BucketName.<bucket_name>`: the `BucketName` output of the stack of the environment's [`BUCKETS`](#awsconfig.buckets) entry with that [`bucket_name`](#bucket.bucket_name). Example: `"$ref.BucketName.rapid-dev-provider-example"`. |
+| <a id="project.bucket"></a>`bucket` (required) | string |  | **Bucket.** The project's bucket, `$ref.BucketName.<bucket_name>`: the environment's [`BUCKETS`](#awsconfig.buckets) entry with that [`bucket_name`](#bucket.bucket_name). A bucket has one project. Example: `"$ref.BucketName.rapid-dev-provider-example"`. |
 | <a id="project.sts_folder"></a>`sts_folder` | string<br>matches `^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$` | `"sts"` | **STS folder.** The name of the folder that issues [upload credentials](glossary.md#upload-credentials). |
-| <a id="project.project_acl"></a>`project_acl` | [Acl](#acl) |  | **Project sharing settings.** The project's [sharing settings](glossary.md#sharing-settings), which the setup script makes Synapse match exactly. [`view`](#acl.view) lets a principal see the files' metadata. None: only the service account has access. |
-| <a id="project.sts_acl"></a>`sts_acl` | [Acl](#acl) |  | **STS folder sharing settings.** The [`sts`](glossary.md#sts-folder) folder's own sharing settings, which the setup script makes Synapse match exactly before it sets the folder's STS location. |
+| <a id="project.submissions_folder"></a>`submissions_folder` | string<br>matches `^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$` | `"submissions"` | **Submissions folder.** The name of the folder, at the project's root, that a batch's [sidecar](glossary.md#sidecar) is uploaded to through Synapse (INTAKE 08's `submissionsFolderId`). |
+| <a id="project.project_acl"></a>`project_acl` | [Acl](#acl) |  | **Project sharing settings.** The project's sharing settings, which the apply executor makes Synapse match exactly (an exclusive ACL). [`view`](#acl.view) lets a principal see the files' metadata. None: only the data manager has access. |
+| <a id="project.sts_acl"></a>`sts_acl` | [Acl](#acl) |  | **STS folder sharing settings.** The [`sts`](glossary.md#sts-folder) folder's own sharing settings, which the apply executor makes Synapse match exactly before it sets the folder's STS location. |
 | <a id="project.report_acl"></a>`report_acl` | [Acl](#acl) |  | **Report folder sharing settings.** Principals who get access to the [`intake-reports`](glossary.md#intake-reports-folder) folder (its reports) and not to the files a run registers. |
 | <a id="project.notify"></a>`notify` | [Notify](#notify) |  | **Run notifications.** Who is messaged after each run. None: no one. |
 
 ???+ note "Details"
 
     [`bucket`](#project.bucket)
-    :   The setup script resolves the reference from the deploy's CDK outputs. A bucket has one project. Matches `^\$ref\.BucketName\.[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`.
+    :   Matches `^\$ref\.BucketName\.[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`.
 
     [`sts_folder`](#project.sts_folder)
     :   The folder is empty, at the project's root, with an STS [storage location](glossary.md#storage-location) on the whole bucket. The principals that [`sts_acl`](#project.sts_acl) gives [`edit_delete`](#acl.edit_delete) get read-write STS (temporary AWS) credentials from the folder. Files are indexed at the project's root, mirroring S3.
 
+    [`submissions_folder`](#project.submissions_folder)
+    :   The intake executor reads the sidecar from there with the run's token, never from the bucket, and refuses a sidecar in any other folder. The folder has the project's [sharing settings](glossary.md#sharing-settings).
+
     [`sts_acl`](#project.sts_acl)
-    :   Only the principals in `sts_acl` get upload (read-write STS) credentials, which Synapse issues only with [`edit_delete`](#acl.edit_delete). None: only the service account can upload.
+    :   Only the principals in `sts_acl` get upload (read-write STS) credentials, which Synapse issues only with [`edit_delete`](#acl.edit_delete). None: only the data manager can upload.
 
     [`report_acl`](#project.report_acl)
-    :   The setup script gives the folder its own sharing settings, which hold the project's [`project_acl`](#project.project_acl) and `report_acl` together: a principal in both gets the higher level. Opening and downloading a report takes [`download`](#acl.download). None: the folder has the project's sharing settings.
+    :   The apply executor gives the folder its own sharing settings, which hold the project's [`project_acl`](#project.project_acl) and `report_acl` together: a principal in both gets the higher level. Opening and downloading a report takes [`download`](#acl.download). None: the folder has the project's sharing settings.
 
 ### Acl
 
@@ -378,19 +381,24 @@ The records a run writes to the [results bucket](glossary.md#results-bucket) and
 | <a id="runcontext.runid"></a>`runId` (required) | string | **Run ID.** The Step Functions execution's name. |
 | <a id="runcontext.executionarn"></a>`executionArn` (required) | string | **Execution ARN.** The Step Functions execution's ARN. |
 | <a id="runcontext.starttime"></a>`startTime` (required) | string<br>format date-time | **Start time.** When the execution started (ISO 8601), for [Finalize](../how-it-works/run.md#finalize)'s run duration. |
+| <a id="runcontext.taskid"></a>`taskId` (required) | string | **Task.** The intake task the run was invoked for, `intake-<bucket>`, whose settings the run uses. |
+| <a id="runcontext.taskrunid"></a>`taskRunId` (required) | string | **Task run.** The ID of the task run that invoked the executor. |
 | <a id="runcontext.bucket"></a>`bucket` (required) | string | **Bucket.** The sidecar's bucket, a [`BUCKETS`](#awsconfig.buckets) [`bucket_name`](#bucket.bucket_name). |
 | <a id="runcontext.prefix"></a>`prefix` (required) | string | **Batch folder.** The sidecar's folder, which is the batch, ending in `/`; empty for a sidecar at the bucket's root, which is rejected. |
-| <a id="runcontext.sidecarkey"></a>`sidecarKey` (required) | string | **Sidecar key.** The sidecar's S3 key. |
-| <a id="runcontext.sidecarversionid"></a>`sidecarVersionId` (required) | string | **Sidecar version.** The sidecar's S3 version ID. |
-| <a id="runcontext.sidecarrequestid"></a>`sidecarRequestId` (required) | string | **Sidecar upload request.** The S3 request ID of the sidecar's upload, which its [CloudTrail](../how-it-works/run.md#waitforsubmitter) record has too: WaitForSubmitter finds the uploader by it. |
+| <a id="runcontext.sidecarkey"></a>`sidecarKey` (required) | string | **Sidecar key.** Where the sidecar would be in its folder: the folder, then the submitted sidecar file's name. The sidecar itself is only in Synapse. |
+| <a id="runcontext.sidecarentityid"></a>`sidecarEntityId` (required) | string | **Sidecar entity.** The Synapse ID of the submitted sidecar file, in the project's submissions folder. |
+| <a id="runcontext.sidecarentityversion"></a>`sidecarEntityVersion` (required) | integer | **Sidecar entity version.** The version of the sidecar file the run read, which the run's [provenance activity](glossary.md#provenance-activity) used. |
+| <a id="runcontext.sidecarversionid"></a>`sidecarVersionId` (required) | null | **Sidecar S3 version.** Always null: the sidecar is not an S3 object. |
 | <a id="runcontext.sourceid"></a>`sourceId` (required) | string | **Source.** The bucket's [`source_id`](#bucket.source_id). |
 | <a id="runcontext.contributorid"></a>`contributorId` (required) | string | **Contributor.** The bucket's [`contributor_id`](#bucket.contributor_id). |
 | <a id="runcontext.batchid"></a>`batchId` (required) | string | **Batch.** The name of the batch's report: the sidecar's [`batchId`](https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar), or, for a rejected sidecar, a name made from its folder (`_root` for the bucket's root). |
 | <a id="runcontext.sidecarid"></a>`sidecarId` (required) | string or null | **Sidecar.** The sidecar's [`@id`](https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar), which every file the run indexes is annotated with; null for a rejected batch. |
 | <a id="runcontext.sidecarversion"></a>`sidecarVersion` (required) | string or null | **Sidecar version.** The sidecar's RDDC version, which every file the run indexes is annotated with; null for a rejected batch. |
 | <a id="runcontext.projectname"></a>`projectName` (required) | string | **Project.** The name of the bucket's Synapse project. |
-| <a id="runcontext.runasprincipalid"></a>`runAsPrincipalId` (required) | string | **Service account.** The bucket's [`service_account_id`](#bucket.service_account_id), which every Synapse call is made as. |
-| <a id="runcontext.patsecretarn"></a>`patSecretArn` (required) | string | **PAT secret.** The ARN of the pipeline's secret holding the [service account](glossary.md#service-account)'s Synapse [personal access token](glossary.md#personal-access-token) (PAT). |
+| <a id="runcontext.runasprincipalid"></a>`runAsPrincipalId` (required) | string | **Data manager.** The bucket's [`data_manager_id`](#bucket.data_manager_id), the user every Synapse call is made as. |
+| <a id="runcontext.tokenref"></a>`tokenRef` (required) | string | **Token reference.** The ARN of the run's own Secrets Manager secret, which holds the token the run acts with. |
+| <a id="runcontext.submitter"></a>`submitter` (required) | object | **Submitter.** Who submitted the sidecar version: [`submittedBy`](glossary.md#submittedby), that version's `modifiedBy` in Synapse. |
+| <a id="runcontext.submitter.submittedby"></a>`submitter.submittedBy` (required) | string or null | **Submitted by.** The Synapse user ID of who uploaded the sidecar version the run read. |
 | <a id="runcontext.notify"></a>`notify` (required) | map of array of string | **Notify.** The project's [`notify`](#project.notify), every list with its principals' IDs, teams and users alike. |
 | <a id="runcontext.annotationkeys"></a>`annotationKeys` (required) | array of string | **Annotation keys.** The file annotations ([FileAnnotations](#fileannotations)) the run owns, sorted: every one that [`receipt.file_metadata`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/lambda_prepare/receipt.py) can set from a file's sidecar entry and class. |
 | <a id="runcontext.receiptkey"></a>`receiptKey` (required) | string | **Receipt.** The run's receipt in the results bucket: [`runs/<runId>/receipt.json`](glossary.md#receipt), with the run context, the issues and the report rows. |
@@ -402,6 +410,9 @@ The records a run writes to the [results bucket](glossary.md#results-bucket) and
 | <a id="runcontext.traceparent"></a>`traceparent` (required) | string | **Trace parent.** The [W3C traceparent](https://www.w3.org/TR/trace-context/#traceparent-header) of Prepare's span, the root of the run's trace, so that each later state's span is its child; empty when tracing is off. |
 
 ??? note "Details"
+
+    [`tokenRef`](#runcontext.tokenref)
+    :   The executor's Invoke function writes it; the cleanup function deletes it when the execution stops. Never the token itself.
 
     [`annotationKeys`](#runcontext.annotationkeys)
     :   [Sync](../how-it-works/run.md#syncfiles) compares and replaces only these keys, the keys under `ext.` and the run's own attribution annotations.
@@ -423,8 +434,8 @@ The records a run writes to the [results bucket](glossary.md#results-bucket) and
 | <a id="runoutcome.outcome"></a>`outcome` (required) | [Outcome](#outcome) | **Outcome.** The run's outcome, Finalize's `outcome`. |
 | <a id="runoutcome.cause"></a>`cause` (required) | string or null | **Cause.** Why a [`FAILED`](#outcome.failed) run failed, the Fail state's cause. |
 | <a id="runoutcome.rejected"></a>`rejected` (required) | boolean | **Rejected.** Whether the batch was rejected, by [Prepare](../how-it-works/run.md#prepare)'s checks or because another folder holds its [`batchId`](#runoutcome.batchid): then no file was registered, and the sidecar's row has every issue in [`message`](#reportrow.message). |
-| <a id="runoutcome.submittedby"></a>`submittedBy` (required) | string or null | **Submitted by.** The Synapse user whose STS credentials uploaded the sidecar; null when it is unknown ([`submitter`](#runoutcome.submitter) says why). |
-| <a id="runoutcome.submitter"></a>`submitter` (required) | one of [`SYNAPSE_STS`](#runoutcome.submitter.synapse_sts), [`OTHER_CREDENTIALS`](#runoutcome.submitter.other_credentials), [`NO_RECORD`](#runoutcome.submitter.no_record), [`NOT_CHECKED`](#runoutcome.submitter.not_checked) | **Uploader.** How [`submittedBy`](#runoutcome.submittedby) was decided, from the [CloudTrail](../how-it-works/run.md#waitforsubmitter) record of the sidecar's upload (WaitForSubmitter). |
+| <a id="runoutcome.submittedby"></a>`submittedBy` (required) | string or null | **Submitted by.** The Synapse user who uploaded the sidecar's version; null when it is unknown ([`submitter`](#runoutcome.submitter) says why). |
+| <a id="runoutcome.submitter"></a>`submitter` (required) | one of [`SYNAPSE_SUBMISSION`](#runoutcome.submitter.synapse_submission), [`NOT_CHECKED`](#runoutcome.submitter.not_checked) | **Uploader.** How [`submittedBy`](#runoutcome.submittedby) was decided. |
 | <a id="runoutcome.activityid"></a>`activityId` (required) | string or null | **Provenance activity.** The run's own [provenance activity](glossary.md#provenance-activity), which each file the run wrote is linked to. |
 | <a id="runoutcome.published"></a>`published` (required) | object or null | **Published.** What Finalize published to the project; null when it published nothing: the run had no storage (ResolveStorage failed), or publishing failed. |
 | <a id="runoutcome.published.recordsetid"></a>`published.recordSetId` (required) | string | **Report.** The batch's [RecordSet](glossary.md#recordset), [`intake-report <sourceId> <batchId>`](glossary.md#report) in the project's [`intake-reports`](glossary.md#intake-reports-folder) folder. |
@@ -436,10 +447,8 @@ Values of [`submitter`](#runoutcome.submitter):
 
 | Value | Description |
 |---|---|
-| <a id="runoutcome.submitter.synapse_sts"></a>`SYNAPSE_STS` | **Synapse upload session.** The record names a Synapse STS session: the sidecar came through a Synapse upload session, and [`submittedBy`](#runoutcome.submittedby) is its user. |
-| <a id="runoutcome.submitter.other_credentials"></a>`OTHER_CREDENTIALS` | **Other credentials.** The record names no Synapse STS session: the sidecar was not uploaded with Synapse STS credentials, so [`submittedBy`](#runoutcome.submittedby) is unknown. |
-| <a id="runoutcome.submitter.no_record"></a>`NO_RECORD` | **No record in time.** No CloudTrail record of the upload arrived within [`SYNC.submitter_wait_seconds`](#sync.submitter_wait_seconds), so [`submittedBy`](#runoutcome.submittedby) is unknown. |
-| <a id="runoutcome.submitter.not_checked"></a>`NOT_CHECKED` | **Not checked.** WaitForSubmitter did not run: the batch was rejected, or a step before it failed. |
+| <a id="runoutcome.submitter.synapse_submission"></a>`SYNAPSE_SUBMISSION` | **Synapse submission.** [`submittedBy`](#runoutcome.submittedby) is the user who uploaded the sidecar's version to the project's submissions folder, as Synapse records it (the version's `modifiedBy`). |
+| <a id="runoutcome.submitter.not_checked"></a>`NOT_CHECKED` | **Not checked.** Prepare did not read the sidecar: a step before it failed. |
 
 ??? note "Details"
 

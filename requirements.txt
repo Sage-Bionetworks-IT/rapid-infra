@@ -1,5 +1,7 @@
-aws-cdk-lib==2.275.0
-constructs>=10.0.0,<11.0.0
+# The Pulumi program (infra/) and the config it loads
+pulumi==3.280.0
+pulumi-aws==7.56.0
+pulumi-docker-build==0.0.23
 pyyaml>=6.0
 # The config's schemas (src/config_schema.py)
 jsonschema==4.25.1

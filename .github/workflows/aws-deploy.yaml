@@ -1,5 +1,6 @@
-# Reusable: deploy every stack of one environment to its AWS account, then set up each
-# bucket's Synapse project
+# Reusable: deploy one environment's AWS resources (infra/, one Pulumi stack per environment) to
+# its AWS account. No Synapse credential is in CI: each project's Synapse resources are the apply
+# executor's, run as the project's data manager (docs/design/executor-model.md)
 name: aws-deploy
 
 on:
@@ -29,10 +30,8 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    # Runs in the GitHub environment for its SYNAPSE_AUTH_TOKEN_<id> secrets (the callers'
-    # secrets: inherit makes them visible here). The OIDC subject becomes
-    # repo:<org>/<repo>:environment:<env>, which the AWS role trusts (Sage IT's
-    # github-oidc-provider template trusts environment:*).
+    # The OIDC subject becomes repo:<org>/<repo>:environment:<env>, which the AWS role trusts
+    # (Sage IT's github-oidc-provider template trusts environment:*)
     environment: ${{ inputs.environment }}
     permissions:
       id-token: write
@@ -41,106 +40,32 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.environment }}
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.13"
-      - uses: actions/setup-node@v6
-      - run: npm install -g aws-cdk
-      - run: pip install -r requirements.txt
+      - uses: astral-sh/setup-uv@v6
+      - uses: pulumi/actions@v6
+      - run: |
+          uv venv --python 3.13 infra/.venv
+          uv pip install --python infra/.venv -r requirements.txt pip
       - uses: aws-actions/configure-aws-credentials@v5
         with:
           aws-region: ${{ inputs.aws-region }}
           role-to-assume: ${{ inputs.role-to-assume }}
           role-session-name: ${{ inputs.role-session-name }}
           role-duration-seconds: ${{ inputs.role-duration-seconds }}
-      - uses: docker/setup-qemu-action@v3
-        with:
-          platforms: arm64
       # Restores the pinned rddc-sidecar commit and the Prepare Lambda's validator (aarch64),
-      # which the test workflow's synth job caches before this job runs
+      # which pulumi up builds with Docker when the cache misses
       - uses: actions/cache/restore@v4
         id: rddc-sidecar
         with:
           path: ~/.cache/rapid-infra/rddc-sidecar
           key: rddc-sidecar-aarch64-${{ hashFiles('src/rddc_sidecar.py') }}
-      # The outputs (every stack's, changed or not) are the Synapse setup's input
-      - run: >-
-          cdk deploy --context env=${{ inputs.environment }} --all --concurrency 5
-          --require-approval never --outputs-file cdk-outputs.json
+      # The state bucket and key are infra/bootstrap.sh's, run once per account
+      - working-directory: infra
+        run: |
+          account=$(aws sts get-caller-identity --query Account --output text)
+          pulumi login "s3://rapid-${{ inputs.environment }}-pulumi-state-$account/aws"
+          pulumi up --stack ${{ inputs.environment }} --yes --non-interactive --suppress-progress
       - uses: actions/cache/save@v4
         if: always() && steps.rddc-sidecar.outputs.cache-hit != 'true'
         with:
           path: ~/.cache/rapid-infra/rddc-sidecar
           key: ${{ steps.rddc-sidecar.outputs.cache-primary-key }}
-      # The sync Lambdas' Synapse personal access tokens (PATs): each service account's pipeline
-      # secret (output SynapsePatSecretArn<id>) gets the environment's SYNAPSE_AUTH_TOKEN_<id>, so
-      # rotating a PAT is "update the GitHub secret, redeploy". A secret is written only when its
-      # token differs, so a deploy with no new token adds no secret version.
-      - name: Set the pipeline's Synapse PATs
-        env:
-          SECRETS: ${{ toJSON(secrets) }}
-        run: |
-          accounts=$(jq -r '.[] | keys[] | capture("^SynapsePatSecretArn(?<id>[0-9]+)$").id' \
-            cdk-outputs.json)
-          if [ -z "$accounts" ]; then
-            echo "No pipeline stack (no buckets), so no PAT secret to set"
-            exit 0
-          fi
-          for account in $accounts; do
-            arn=$(jq -r --arg key "SynapsePatSecretArn$account" '.[][$key] // empty' \
-              cdk-outputs.json)
-            name="SYNAPSE_AUTH_TOKEN_$account"
-            token=$(jq -r --arg name "$name" '.[$name] // empty' <<< "$SECRETS")
-            if [ -z "$token" ]; then
-              echo "::error::Set the ${{ inputs.environment }} environment's $name"
-              exit 1
-            fi
-            current=$(aws secretsmanager get-secret-value --secret-id "$arn" \
-              --query SecretString --output text)
-            if [ "$current" != "$token" ]; then
-              # The token goes in on stdin: printf is a builtin, so it is in no process's arguments
-              printf '%s' "$token" | aws secretsmanager put-secret-value --secret-id "$arn" \
-                --secret-string file:///dev/stdin > /dev/null
-              echo "Updated $arn"
-            else
-              echo "$arn is up to date"
-            fi
-          done
-      - uses: actions/upload-artifact@v4
-        with:
-          name: cdk-outputs
-          path: cdk-outputs.json
-
-  # Sets up the Synapse template's projects on the buckets the deploy just output (so every
-  # bucket and its owner.txt exist). Idempotent, so it runs every time (a failed run is fixed by
-  # "Re-run failed jobs"). No AWS credentials: it reads the deploy's outputs and only calls
-  # Synapse.
-  synapse-setup:
-    needs: deploy
-    runs-on: ubuntu-latest
-    # Runs in the GitHub environment for its SYNAPSE_AUTH_TOKEN_<id> secrets (the PAT of each
-    # bucket's service_account_id); the callers' secrets: inherit makes them visible here.
-    environment: ${{ inputs.environment }}
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ inputs.environment }}
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.13"
-      - uses: actions/download-artifact@v4
-        with:
-          name: cdk-outputs
-      - run: pip install -r tools/requirements.txt
-      # Every SYNAPSE_AUTH_TOKEN_<id> secret, exported for the script under the same name
-      - run: |
-          eval "$(jq -r 'to_entries[] | select(.key | test("^SYNAPSE_AUTH_TOKEN_[0-9]+$"))
-            | "export \(.key)=\(.value | @sh)"' <<< "$SECRETS")"
-          unset SECRETS
-          python tools/setup_synapse_projects.py \
-            --template config/synapse/${{ inputs.environment }}.yaml \
-            --cdk-outputs cdk-outputs.json
-        env:
-          SECRETS: ${{ toJSON(secrets) }}

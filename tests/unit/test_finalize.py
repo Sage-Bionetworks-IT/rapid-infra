@@ -60,7 +60,7 @@ def _state(**changes):
         "mapResultsPrefix": MAP,
         "sourceId": "src-01",
         "batchId": "fx-01",
-        "patSecretArn": "arn:secret:1234567",
+        "tokenRef": "arn:secret:1234567",
         "rejected": False,
         **changes,
     }
@@ -427,47 +427,16 @@ def _receipt_with_sidecar(s3, *rows):
 
 
 @pytest.mark.parametrize(
-    "recorded, cause",
-    [
-        (True, "the sidecar was not uploaded with Synapse STS credentials"),
-        (False, "CloudTrail's record of the upload did not arrive in time"),
-    ],
-    ids=["another writer", "no record in time"],
-)
-def test_no_submitter_puts_the_sidecars_row_first_with_its_cause(s3, recorded, cause):
-    _receipt_with_sidecar(s3, {"relativePath": "f0", "status": None})
-    _map_run(s3, SUCCEEDED=[_succeeded(_registered("f0"))])
-    state = _state(submitter={"submittedBy": None, "recorded": recorded})
-
-    rows = finalize.report_rows(state)[0]
-
-    assert rows[0] == {
-        **SIDECAR_ROW,
-        "status": "METADATA_MISSING",
-        "missingMetadata": ["submittedBy"],
-        "message": f"`submittedBy` is unknown: {cause}",
-    }
-    assert rows[1:] == [_registered("f0")]
-    assert finalize.handler(state, None) == {"outcome": "SUCCEEDED_WITH_FINDINGS"}
-
-
-@pytest.mark.parametrize(
     "changes, status, counts",
     [
-        (
-            {"submitter": {"submittedBy": None, "recorded": True}},
-            "METADATA_MISSING",
-            {"REGISTERED": 1},
-        ),
         ({"rejected": True}, "ERROR", {"ERROR": 1}),
-        ({"submitter": {"submittedBy": "7000001", "recorded": True}}, None, {"REGISTERED": 1}),
+        ({"submitter": {"submittedBy": "7000001"}}, None, {"REGISTERED": 1}),
     ],
-    ids=["no submitter", "rejected", "no sidecar row"],
+    ids=["rejected", "no sidecar row"],
 )
 def test_the_run_finalized_line_counts_data_files_only(s3, capsys, changes, status, counts):
     file = {"relativePath": "f0", "status": "ERROR" if "rejected" in changes else None}
-    # Prepare writes a rejected batch's sidecar row; Finalize adds one for a run without a
-    # submitter
+    # Prepare writes a rejected batch's sidecar row
     rows = [{**SIDECAR_ROW, "status": "ERROR", "message": "issue"}] if status == "ERROR" else []
     s3.objects[RECEIPT] = json.dumps({"rows": [*rows, file], "sidecarRow": SIDECAR_ROW}).encode()
     _map_run(s3, SUCCEEDED=[_succeeded(_registered("f0"))])
@@ -485,10 +454,11 @@ def test_the_run_finalized_line_counts_data_files_only(s3, capsys, changes, stat
 
 @pytest.mark.parametrize(
     "changes",
-    [{"submitter": {"submittedBy": "7000001", "recorded": True}}, {"rejected": True}],
-    ids=["known", "rejected: not waited for"],
+    [{"submitter": {"submittedBy": "7000001"}}, {"submitter": {"submittedBy": None}}, {}],
+    ids=["known", "unknown", "no submitter"],
 )
-def test_no_sidecar_row_unless_the_wait_found_no_submitter(s3, changes):
+def test_finalize_adds_no_sidecar_row(s3, changes):
+    # Only Prepare writes the sidecar's row, for a rejected batch
     _receipt_with_sidecar(s3, {"relativePath": "f0", "status": "REGISTERED"})
     assert [row["relativePath"] for row in finalize.report_rows(_state(**changes))[0]] == ["f0"]
 
@@ -626,7 +596,7 @@ def test_every_run_records_its_outcome_its_rows_and_what_it_published(s3):
     # The previous activity is Finalize's to delete, not a column of the report
     result = {**_registered("f0", "annotations updated"), "previousActivityId": None}
     _map_run(s3, SUCCEEDED=[_succeeded(result)])
-    submitter = {"submittedBy": "7000001", "recorded": True}
+    submitter = {"submittedBy": "7000001"}
     storage = {**PUBLISHED["storage"], "activityId": "42"}
     state = _state(storage=storage, submitter=submitter)
 
@@ -645,7 +615,7 @@ def test_every_run_records_its_outcome_its_rows_and_what_it_published(s3):
         "cause": None,
         "rejected": False,
         "submittedBy": "7000001",
-        "submitter": "SYNAPSE_STS",
+        "submitter": "SYNAPSE_SUBMISSION",
         "activityId": "42",
         # published also names the batch's Synapse folder
         "published": {**IDS, "batchFolderId": "syn7"},
@@ -680,12 +650,12 @@ def test_a_run_that_published_nothing_records_it_and_why_it_failed(s3, published
 @pytest.mark.parametrize(
     "changes, submitter",
     [
-        ({"submitter": {"submittedBy": "7000001", "recorded": True}}, "SYNAPSE_STS"),
-        ({"submitter": {"submittedBy": None, "recorded": True}}, "OTHER_CREDENTIALS"),
-        ({"submitter": {"submittedBy": None, "recorded": False}}, "NO_RECORD"),
-        ({"rejected": True}, "NOT_CHECKED"),
+        ({"submitter": {"submittedBy": "7000001"}}, "SYNAPSE_SUBMISSION"),
+        ({"submitter": {"submittedBy": "7000001"}, "rejected": True}, "SYNAPSE_SUBMISSION"),
+        ({"submitter": {"submittedBy": None}}, "NOT_CHECKED"),
+        ({}, "NOT_CHECKED"),
     ],
-    ids=["upload session", "other credentials", "no record in time", "rejected: not waited for"],
+    ids=["submission", "rejected submission", "no uploader", "no submitter"],
 )
 def test_the_outcome_says_how_the_uploader_was_decided(s3, changes, submitter):
     _receipt_with_sidecar(s3, {**SIDECAR_ROW, "relativePath": "f0", "status": "REGISTERED"})

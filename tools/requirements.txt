@@ -1,4 +1,4 @@
-# tools/setup_synapse_projects.py (run by aws-deploy.yaml after the deploy)
+# tools/contribute.py and tools/invoke.py
 synapseclient==4.15.0
 pyyaml>=6.0
 # Validates the Synapse template against its schema (src/config_schema.py)

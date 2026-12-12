@@ -63,7 +63,7 @@ def outcome(**changes):
         "cause": None,
         "rejected": False,
         "submittedBy": "7000001",
-        "submitter": "SYNAPSE_STS",
+        "submitter": "SYNAPSE_SUBMISSION",
         "activityId": "42",
         "published": {
             "recordSetId": "syn20",
@@ -82,20 +82,41 @@ def outcome(**changes):
 
 
 def execution(run_id="run-1", status="SUCCEEDED", started=STARTED, stopped=STOPPED, **fields):
-    """A DescribeExecution (and ListExecutions) result; input is the sidecar's S3 event."""
+    """
+    A DescribeExecution (and ListExecutions) result. Its input is the run's invocation, which
+    names no folder; a succeeded execution's output is its state, Prepare's run context and what
+    later states added.
+    """
     found = {
         "executionArn": _arn(run_id),
         "name": run_id,
         "status": status,
         "startDate": started,
         "input": json.dumps(
-            {"bucket": {"name": "provider-a"}, "object": {"key": f"{PREFIX}_sidecar.json"}}
+            {
+                "taskId": "upload-a",
+                "taskRunId": "tr-1",
+                "tokenRef": "arn:secret:run",
+                "traceparent": "",
+                "submission": {"sidecarEntityId": "syn50", "versionNumber": 1},
+            }
         ),
         **fields,
     }
+    if status == "SUCCEEDED":
+        found.setdefault("output", json.dumps(RUN_CONTEXT | {"runId": run_id}))
     if stopped:
         found["stopDate"] = stopped
     return found
+
+
+RUN_CONTEXT = {
+    "runId": "run-1",
+    "bucket": "provider-a",
+    "prefix": PREFIX,
+    "sidecarKey": f"{PREFIX}_sidecar.json",
+    "batchId": "fx-01",
+}
 
 
 def event(kind, seconds, **details):
@@ -169,11 +190,12 @@ class FakeAws:
 
     def get_paginator(self, name):
         pages = {
-            # As ListExecutions does, without each execution's input
+            # As ListExecutions does, without each execution's input and output
             "list_executions": lambda **_: [
                 {
                     "executions": [
-                        {k: v for k, v in e.items() if k != "input"} for e in self.executions
+                        {k: v for k, v in e.items() if k not in ("input", "output")}
+                        for e in self.executions
                     ]
                 }
             ],
@@ -319,7 +341,7 @@ def test_all_runs_lists_each_execution_with_its_run_finalized_numbers(aws):
         "prefix": PREFIX,
         "batchId": "fx-01",
         "rejected": False,
-        "submitter": "SYNAPSE_STS",
+        "submitter": "SYNAPSE_SUBMISSION",
         "Outcome": "SUCCEEDED_WITH_FINDINGS",
         "Files": 5,
         "REGISTERED": 2,
@@ -422,7 +444,7 @@ def test_a_busy_run_is_found_by_its_folder_and_batch(aws):
 
     assert listed({"folder": "src-01/fx-01", "batch": "", "outcome": ""}) == ["run-2", "run-1"]
     assert listed({"folder": "", "batch": "fx-01", "outcome": "BUSY"}) == ["run-2"]
-    # Its folder is from its input, the sidecar's S3 event, which only DescribeExecution returns
+    # Its folder is from its output, Prepare's run context, which only DescribeExecution returns
     text = show()
     assert Parsed(text).titles("td").count("provider-a/src-01/fx-01/") == 2
     assert "Read 2 Step Functions pages" in text
@@ -499,7 +521,7 @@ def test_a_run_with_an_outcome_record_answers_each_question(aws):
     assert {"view": "runs"} in page.calls
     # The findings' next step
     assert render.STATUS_STEP["MISSING"] in text
-    # The uploader, known from its upload session, and the lock the run took over
+    # The uploader, known from its submission, and the lock the run took over
     assert "<dd>7000001</dd>" in text and "took over the lock from run-0" in text
     # Prepare's retry after its timeout, and the Map batch's; the run's own requests' 429s and 5xx
     facts = dict(re.findall(r"<dt[^>]*>([^<]+)</dt><dd>([^<]*)</dd>", text))
@@ -638,34 +660,22 @@ def test_a_run_whose_logs_may_still_be_arriving_says_so(aws, status, stopped, ar
 
 
 def test_the_sidecars_row_is_not_a_file(aws):
-    # The uploader is unknown, so Finalize put the sidecar's row first
-    sidecar = row(
-        "_sidecar.json",
-        "METADATA_MISSING",
-        missingMetadata=["submittedBy"],
-        message="`submittedBy` is unknown: the sidecar was not uploaded with Synapse STS credentials",
-        annotations={},
-    )
-    files = [
-        row("a.csv"),
-        row("c.csv", "UNEXPECTED", message="not in the sidecar"),
-    ]
-    with_record(
-        aws, outcome(submitter="OTHER_CREDENTIALS", submittedBy=None, rows=[sidecar, *files])
-    )
+    # Prepare writes the sidecar's own row only for a sidecar with an issue, which rejects it
+    sidecar = row("_sidecar.json", "ERROR", message="`url` is not s3://b/f/", annotations={})
+    files = [row(p, "ERROR", message=render.REJECTED_FILE) for p in ("a.csv", "b.csv")]
+    with_record(aws, outcome(rejected=True, rows=[sidecar, *files]))
 
     text = show({"view": "run", "runId": "run-1"})
 
-    assert "with findings: 1 UNEXPECTED, the sidecar&#x27;s METADATA_MISSING</p>" in text
     sections = re.findall(r"<section>.*?</section>", text)
     in_synapse = next(s for s in sections if "<h2>What&#x27;s now in Synapse</h2>" in s)
     assert "_sidecar.json" not in in_synapse
     # The sidecar row's finding is listed apart from the files'
-    assert "</span> the sidecar's own row: " + render.SIDECAR_STEP["METADATA_MISSING"] in (
+    assert "</span> the sidecar's own row: " + render.esc(render.SIDECAR_STEP["ERROR"]) in (
         sections[0]
     )
     assert "_sidecar.json" in sections[0]
-    assert "</span> 1 file: " + render.STATUS_STEP["UNEXPECTED"] in sections[0]
+    assert "2 files not registered: the sidecar was rejected." in sections[0]
 
 
 def test_all_runs_counts_data_files_and_marks_the_sidecars_own_finding(aws):
@@ -709,12 +719,7 @@ def test_all_runs_counts_data_files_and_marks_the_sidecars_own_finding(aws):
 
 
 def test_the_uploader_column_says_how_the_uploader_was_decided(aws):
-    submitters = {
-        "SYNAPSE_STS": "known",
-        "OTHER_CREDENTIALS": "other credentials",
-        "NO_RECORD": "unknown",
-        "NOT_CHECKED": "not checked",
-    }
+    submitters = {"SYNAPSE_SUBMISSION": "known", "NOT_CHECKED": "not checked"}
     aws.executions = [execution(f"run-{i}") for i in range(len(submitters))]
     for i, submitter in enumerate(submitters):
         aws.objects[f"runs/run-{i}/outcome.json"] = outcome(runId=f"run-{i}", submitter=submitter)
@@ -731,7 +736,9 @@ def test_the_uploader_column_says_how_the_uploader_was_decided(aws):
 
 
 def test_a_run_that_stopped_before_finalize_shows_what_its_execution_and_logs_have(aws):
+    # An execution that did not succeed has no output: its folder is in Prepare's receipt
     aws.executions = [execution(status="ABORTED", cause="stopped by hand")]
+    aws.objects["runs/run-1/receipt.json"] = {"runContext": RUN_CONTEXT}
     aws.histories[_arn("run-1")] = HISTORY[:9]
     annotations = {"modality": "clinical_fhir", "containsDates": True}
     aws.objects["runs/run-1/items.json"] = [
@@ -744,9 +751,7 @@ def test_a_run_that_stopped_before_finalize_shows_what_its_execution_and_logs_ha
         }
     ]
     aws.rows["lines"] = [
-        log_line(
-            20, {"event": "submitter_found", "runId": "run-1", "known": True, "waitedSeconds": 1}
-        ),
+        log_line(20, {"event": "batch_prepared", "runId": "run-1", "itemCount": 1, "issues": 0}),
         log_line(
             30,
             {
@@ -769,7 +774,12 @@ def test_a_run_that_stopped_before_finalize_shows_what_its_execution_and_logs_ha
     assert "ValueError: boom" in text and "clinical_fhir" in text
     # The Map state the execution stopped in ended ABORTED
     assert re.search(r"SyncFiles</td>.*?ABORTED</td>", text)
-    assert "Synapse upload session</dt><dd>yes</dd>" in text
+    assert "Submitted through Synapse</dt><dd>yes</dd>" in text
+    # The file's row is by its path in the batch folder, which links to the file
+    assert {"view": "file", "runId": "run-1", "path": "a.json"} in Parsed(text).calls
+    aws.rows["file"] = aws.rows["lines"]
+    text = show({"view": "file", "runId": "run-1", "path": "a.json"})
+    assert '<code class="copy">src-01/fx-01/a.json</code>' in text and "ValueError: boom" in text
 
 
 def test_a_file_shows_its_sizes_md5_version_annotations_entity_and_error(aws):

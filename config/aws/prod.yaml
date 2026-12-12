@@ -1,5 +1,5 @@
 # yaml-language-server: $schema=../../schema/rapid-config.schema.json#/definitions/AwsEnvConfig
-# Prod's Synapse service account, for a bucket's service_account_id (see config/aws/dev.yaml):
+# Prod's Synapse service account, for a bucket's data_manager_id (see config/aws/dev.yaml):
 # 3631549 (rapid-prod-infra-service)
 
 ALARM_EMAIL: "aws-rapid-prod@sagebase.org"

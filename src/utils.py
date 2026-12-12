@@ -8,8 +8,8 @@ import yaml
 
 from src import config_schema, rddc_sidecar
 
-# sandbox: a personal test account, deployed from a laptop (config/aws/sandbox.yaml); never by CI
-VALID_ENVS = {"dev", "prod", "sandbox"}
+# sandbox and poc: personal test environments, deployed from a laptop; never by CI
+VALID_ENVS = {"dev", "poc", "prod", "sandbox"}
 
 # https://docs.aws.amazon.com/AmazonS3/latest/userguide/bucketnamingrules.html (the common subset),
 # without dots: the bucket name is in its stack's name, where dots are not allowed (and AWS

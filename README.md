@@ -1,7 +1,7 @@
 # rapid-infra
 
-This is the RAPID infra repo, where we deploy the AWS resources needed for RAPID at scale, with
-the AWS CDK (Python).
+This is the RAPID infra repo, where we deploy the AWS resources needed for RAPID at scale, with a Pulumi program (`infra/`).
+The [executor design](docs/design/executor-model.md) describes how it works with Synapse.
 
 RAPID data ingestion into Synapse is one of the resources deployed here. Each data provider gets
 its own S3 bucket, connected to its own Synapse project. Providers upload a folder of files,
@@ -47,13 +47,7 @@ provider (contribute.py, STS credentials from <project>/sts)
     → receipts and per-file results in the results bucket; a failed execution emails ALARM_EMAIL
 ```
 
-The skeleton follows Sage IT's
-[aws-cdk-ecs-infra-template](https://github.com/Sage-Bionetworks-IT/aws-cdk-ecs-infra-template)
-(config loading, CI workflows, pre-commit, dev container), without its ECS stacks.
-
-AWS CDK projects need each account
-[bootstrapped](https://docs.aws.amazon.com/cdk/v2/guide/getting_started.html#getting_started_bootstrap)
-before deployment; every account in the AWS Organization is bootstrapped when it is created.
+[Deploying](docs/develop/deploy.md#deploy-the-executor-proof-of-concept) bootstraps an account (`infra/bootstrap.sh`) and deploys the program.
 
 ## Stacks
 
@@ -67,57 +61,9 @@ project in `config/synapse/{env}.yaml`.
 
 ### The provider's Synapse project
 
-Never create a provider's Synapse project by hand: until its upload destination is set, a new
-project stores uploads in Synapse's default S3 bucket, where RAPID data must not go. The CDK app
-deploys the AWS resources; the Synapse resources are declared separately, in
-`config/synapse/{env}.yaml`, and set up from the deploy's outputs, the way a Terraform resource
-would take another's output:
-
-```
-config/aws/dev.yaml           BUCKETS: [{bucket_name: rapid-dev-provider-example, ...}]
-  → cdk deploy --all --outputs-file cdk-outputs.json
-      {"rapid-dev-bucket-rapid-dev-provider-example":
-        {"BucketName": "rapid-dev-provider-example", "SynapseServiceAccountId": "..."}}
-config/synapse/dev.yaml       projects: [{name: RAPID dev provider example,
-                                            bucket: $ref.BucketName.rapid-dev-provider-example}]
-  → tools/setup_synapse_projects.py --template config/synapse/dev.yaml --cdk-outputs cdk-outputs.json
-```
-
-After every deploy, CI's `synapse-setup` job (`aws-deploy.yaml`) runs the script with the deploy
-job's outputs (an artifact; the job needs no AWS credentials). The script works on each project
-idempotently, logged in as its bucket's service account (the bucket stack's
-`SynapseServiceAccountId` output), which must be certified. Before it changes anything, it
-checks in Synapse that each of the project's `team_ids` is a team (`POST /teamList`), that each
-of its `user_ids` is a user (`GET /userGroupHeaders/batch`), and that the service account may
-message each `notify` team (`canSendEmail`). Then, for each project, the script:
-
-1. Finds the project by name, or creates it. Renaming it in the template makes a new project,
-   so rename it in Synapse first.
-2. Creates the external S3 storage location on the deployed bucket (`BucketName`) and makes it
-   the project's **only** upload destination (replacing any other, including Synapse's default
-   storage). Synapse checks that the bucket's `owner.txt` lists the service account, and the
-   deploy writes that file, so the script runs after the deploy.
-3. Creates the empty STS "shim" folder (`sts_folder`, default `sts`) and makes the folder's
-   sharing settings match the project's `sts_acl` exactly; the folder keeps its own settings and
-   does not inherit the project's. The script then gives the folder an STS location on the
-   whole bucket. Each principal that `sts_acl` gives `edit_delete` can get read-write STS
-   credentials to upload; with no `sts_acl`, only the service account can get them.
-4. Creates the `intake-reports` folder at the project root, where every batch's
-   [report](#the-report) goes. The folder is kept apart from the data folders. The pipeline
-   finds the folder by name and never creates it. With a `report_acl`, the folder gets its own
-   sharing settings: the project's `project_acl` and `report_acl` together, a principal in both
-   at the higher level. Without one, the folder has the project's, and any of its own are removed.
-5. Makes the project's sharing settings match its `project_acl`, the way CloudFormation makes a
-   stack match its template. Each team or user in the `project_acl` gets exactly its permission
-   level (`view`, `download`, `edit`, `edit_delete` or `admin`, as in Synapse's sharing
-   dialog), and anyone else (shared by hand, public access) is removed. The service account's
-   own access is never changed. Share projects in the template, not in Synapse: changes made by
-   hand are undone.
-
-The job summary lists each project's ID, bucket, upload location, STS folder, the STS folder's
-sharing and `intake-reports` folder. The log also has each sharing change. A project that fails
-(say, its bucket stack is missing from the outputs) does not stop the others; fix the cause,
-then use "Re-run failed jobs".
+Never create a provider's Synapse project by hand: until its upload destination is set, a new project stores uploads in Synapse's default S3 bucket, where RAPID data must not go.
+The Pulumi program deploys the AWS resources, and `config/synapse/{env}.yaml` declares each bucket's Synapse project.
+The apply executor sets the project up as the bucket's data manager: [Deploying](docs/develop/deploy.md#deploy-the-executor-proof-of-concept) gives the steps, and the [executor design](docs/design/executor-model.md) what each creates.
 
 ### Access
 
@@ -160,17 +106,11 @@ Every alarm emails `ALARM_EMAIL` (set in config; confirm the SNS subscription em
 
 When changing the alarms, keep in mind:
 
-- **Lambda alarms are automatic.** `LambdaErrorAlarms` (`src/alarms.py`, applied in `app.py`)
-  adds an `Errors` alarm to every Lambda function in every stack, including functions CDK
-  creates for you. A new function needs no code change.
+- **Lambda alarms are automatic.** `infra/functions.function()`, the only way the program makes a Lambda, adds an `Errors` alarm to each, so a new function needs no code change.
 - **A threshold of 1 is noisy on purpose.** A Sync Lambda error sends an email even when Step
   Functions retries the invocation and the retry succeeds.
-- **New SQS queue? Add an age alarm.** Call `dlq_age_alarm()` (`src/alarms.py`). Vanta wants
-  every queue to have an `ApproximateAgeOfOldestMessage` alarm at 5000 s or less.
-- **Don't add a `label` to an alarm's metric.** CDK then writes the alarm as a metric math
-  alarm, which Vanta doesn't recognize.
-- The alarms' SNS topic lives in the pipeline stack. Bucket stacks import the topic, but the
-  pipeline stack doesn't depend on them, so bucket stacks can still be added and removed freely.
+- **New SQS queue? Add an age alarm.** Call `queue_age_alarm()` (`infra/functions.py`): Vanta wants every queue to have an `ApproximateAgeOfOldestMessage` alarm at 5000 s or less.
+- **Don't add a `label` to an alarm's metric.** Vanta reads only an alarm's top-level metric, and does not recognize a metric math alarm.
 
 ### Data classification tags
 
@@ -182,18 +122,13 @@ letters, digits, spaces and `+ - = . _ : / @`.
 
 Config is split by the system it configures:
 
-- `config/aws/` configures the CDK app. `base.yaml` is always loaded, then deep-merged with the
-  environment's `config/aws/{env}.yaml` (`.yml` or `.json` also work, one file per env). In the
-  merge, the env file wins, nested mappings merge key by key so an env file only lists the keys
-  it changes, and lists are replaced. Synth validates the result against its schema, `AwsConfig`
-  ([Configuration reference](#configuration-reference)), and fails on a bad value, an unknown
-  key or a duplicate bucket name.
-- `config/synapse/{env}.yaml` configures `tools/setup_synapse_projects.py`: one project per
-  bucket, each referring to its bucket's stack. `$ref.<Output>.<bucket_name>` is a CloudFormation
-  output (`BucketName`, `BucketArn`, `SynapseServiceAccountId`) of the stack of that `BUCKETS`
-  `bucket_name`, resolved from the deploy's outputs. A project's `bucket` must be
-  `$ref.BucketName.<bucket_name>`. Synth and the setup script validate the file against its
-  schema, `SynapseTemplate`. A unit test checks every reference names a bucket in the AWS config.
+- `config/aws/` configures the Pulumi program (`infra/`).
+  `base.yaml` is always loaded, then deep-merged with the environment's `config/aws/{env}.yaml` (`.yml` or `.json` also work, one file per env).
+  In the merge, the env file wins, nested mappings merge key by key so an env file only lists the keys it changes, and lists are replaced.
+  The program validates the result against its schema, `AwsConfig` ([Configuration reference](#configuration-reference)), and fails on a bad value, an unknown key or a duplicate bucket name.
+- `config/synapse/{env}.yaml` declares one Synapse project per bucket, which the apply executor sets up (`src/synapse_template.py` compiles each to a synapseformation template).
+  A project's `bucket` must be `$ref.BucketName.<bucket_name>`, naming a `BUCKETS` entry.
+  The program validates the file against its schema, `SynapseTemplate`, and a unit test checks every reference names a bucket in the AWS config.
 
 [Adding a provider](docs/reference/schemas.md#adding-a-provider) shows a provider's annotated entry in
 each file. Its sources are `config/aws/example.yaml` and `config/synapse/example.yaml`, which a
@@ -612,11 +547,9 @@ module docstring lists what differs from s3-synapse-sync.
 
 ## Development
 
-The repo has a [dev container](https://containers.dev/) (`.devcontainer/`) with Python, Node,
-the AWS CLI, the CDK CLI and Docker; open the folder in it from VS Code ("Dev Containers: Open
-Folder in Container...") or in a GitHub Codespace. The tests need a Linux host, since the
-validator they run is a Linux binary: on another OS, run them in the dev container. Outside
-it, `./tools/setup.sh` installs the CDK CLI, creates `.venv` and installs the pre-commit hooks.
+The repo has a [dev container](https://containers.dev/) (`.devcontainer/`) with Python, Node, the AWS CLI and Docker; open the folder in it from VS Code ("Dev Containers: Open Folder in Container...") or in a GitHub Codespace.
+The tests need a Linux host, since the validator they run is a Linux binary: on another OS, run them in the dev container.
+Outside it, `./tools/setup.sh` creates `.venv` and installs the pre-commit hooks.
 To do the same by hand:
 
 ```console
@@ -624,14 +557,12 @@ uv venv --python 3.13 .venv && source .venv/bin/activate   # or python3.13 -m ve
 pip install -r requirements.txt -r requirements-dev.txt
 pre-commit install
 
-python -m pytest tests/ -v               # no AWS; the first run builds the validator with Docker
+python -m pytest tests/ -v               # unit tests, the Pulumi program's with mocks: no AWS; the first run builds the validator with Docker
 python -m pytest tests/ -m "not integration"   # no Docker: leaves out the tests that run the validator
-cdk synth --context env=dev              # needs Docker: bundles the Lambdas for arm64
 pre-commit run --all-files
 ```
 
-The CDK CLI must be at least as new as `aws-cdk-lib` in `requirements.txt`
-(`npx aws-cdk@latest synth ...` works if a global install is older).
+[Deploying](docs/develop/deploy.md#deploy-the-executor-proof-of-concept) makes the Pulumi program's own environment.
 
 ## Deployment
 

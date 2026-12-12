@@ -65,8 +65,8 @@ def env(monkeypatch):
             values = calls["annotations"][entity_id]
             return {"annotations": {k: {"type": "STRING", "value": v} for k, v in values.items()}}
 
-    def fake_resolve(syn, project_name, bucket, service_account_id):
-        calls["resolve"].append((syn.pat, project_name, bucket, service_account_id))
+    def fake_resolve(syn, project_name, bucket, data_manager_id):
+        calls["resolve"].append((syn.pat, project_name, bucket, data_manager_id))
         if bucket == "broken":
             raise RuntimeError("Synapse 503")
         return "syn1", 42
@@ -117,7 +117,7 @@ def _batch(*paths, secret_arn=SECRET_A):
             "batchId": "b-01",
             "projectId": "syn1",
             "dataStorageLocationId": 42,
-            "patSecretArn": secret_arn,
+            "tokenRef": secret_arn,
             "activityId": "act-1",
             "sourceId": "src-01",
             "contributorId": "org-01",
@@ -139,13 +139,15 @@ def _prepared(**changes):
         "bucket": "provider-a",
         "prefix": "src-01/b-01/",
         "sidecarKey": "src-01/b-01/my batch_sidecar.json",
-        "sidecarVersionId": "3HL4kqtJlcpXroDTDmJ+rmSpXd3dIbrHY",
+        "sidecarEntityId": "syn77",
+        "sidecarEntityVersion": 2,
+        "sidecarVersionId": None,
         "sourceId": "src-01",
         "batchId": "b-01",
         "sidecarId": SIDECAR_ID,
         "projectName": "RAPID A",
         "runAsPrincipalId": "1234567",
-        "patSecretArn": SECRET_A,
+        "tokenRef": SECRET_A,
         "rejected": False,
         **changes,
     }
@@ -166,11 +168,9 @@ def test_resolve_storage_creates_the_runs_activity(env):
             {
                 "name": "intake src-01 b-01",
                 "description": "RAPID intake run run-2",
-                # https, with the key URL-quoted but its slashes kept, and the version the run
-                # read
-                "url": "https://provider-a.s3.amazonaws.com/src-01/b-01/my%20batch_sidecar.json"
-                "?versionId=3HL4kqtJlcpXroDTDmJ%2BrmSpXd3dIbrHY",
-                "url_name": SIDECAR_ID,
+                # The submitted sidecar version the run read
+                "entity_id": "syn77",
+                "version": 2,
             },
         )
     ]
@@ -194,7 +194,7 @@ def test_resolve_storage_makes_no_activity_for_a_rejected_batch(env):
 
 @pytest.mark.parametrize("rejected", [False, True])
 def test_resolve_storage_needs_the_intake_reports_folder(env, rejected):
-    # resolve_storage never creates the folder: the setup script does
+    # resolve_storage never creates the folder: the apply executor does
     del env["entities"][("syn1", "intake-reports")]
     with pytest.raises(sync.IndexingError, match="no 'intake-reports' folder"):
         sync.resolve_storage(_prepared(rejected=rejected), None)
@@ -349,11 +349,13 @@ def test_login_reused_while_warm(env, monkeypatch):
     assert names.index("synapse login") < names.index("index file")
 
 
-def test_one_login_per_service_account(env):
-    for secret_arn in (SECRET_A, SECRET_B, SECRET_A, SECRET_B):
+def test_one_login_per_run(env):
+    # Each run has its own token secret: a new one logs in again, replacing the last run's login
+    runs = (SECRET_A, SECRET_A, SECRET_B, SECRET_B, SECRET_A)
+    for secret_arn in runs:
         sync.handler(_batch("1.csv", secret_arn=secret_arn), None)
-    assert env["login"] == [f"pat-{SECRET_A}", f"pat-{SECRET_B}"]
-    assert [pat for pat, _ in env["index"]] == [f"pat-{arn}" for arn in (SECRET_A, SECRET_B) * 2]
+    assert env["login"] == [f"pat-{SECRET_A}", f"pat-{SECRET_B}", f"pat-{SECRET_A}"]
+    assert [pat for pat, _ in env["index"]] == [f"pat-{arn}" for arn in runs]
 
 
 def test_a_files_error_resets_login(env):
@@ -362,12 +364,11 @@ def test_a_files_error_resets_login(env):
     assert [pat for pat, _ in env["index"]] == [f"pat-{SECRET_A}"] * 3
 
 
-def test_error_resets_only_that_accounts_login(env):
+def test_a_new_runs_login_drops_the_last_runs(env):
+    # No other run's token stays in a warm container
     sync.handler(_batch("1.csv", secret_arn=SECRET_A), None)
     sync.handler(_batch("1.csv", secret_arn=SECRET_B), None)
-    sync.handler(_batch("boom.csv", "2.csv", secret_arn=SECRET_A), None)
-    sync.handler(_batch("2.csv", secret_arn=SECRET_B), None)
-    assert env["login"] == [f"pat-{SECRET_A}", f"pat-{SECRET_B}", f"pat-{SECRET_A}"]
+    assert list(sync._clients) == [SECRET_B]
 
 
 def test_a_synapse_call_that_keeps_failing_gives_up_after_about_a_minute(monkeypatch):

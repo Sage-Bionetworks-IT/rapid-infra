@@ -78,7 +78,7 @@ Each term has a short definition and a link to the page that explains it. The RD
 :   The name of a run's Step Functions execution, [`runId`](schemas.md#runcontext.runid). The run's message and every log line about the run carry the run ID.
 
 <a id="service-account"></a>Service account
-:   The Synapse user that the [setup script](../how-it-works/index.md#aws-and-synapse-are-set-up-separately) and the pipeline act as for a bucket, named by the bucket's [`service_account_id`](schemas.md#bucket.service_account_id) ([The service account is the boundary](../how-it-works/access.md#the-service-account-is-the-boundary)).
+:   The Synapse user that the [setup script](../how-it-works/index.md#aws-and-synapse-are-set-up-separately) and the pipeline act as for a bucket, named by the bucket's [`data_manager_id`](schemas.md#bucket.data_manager_id) ([The service account is the boundary](../how-it-works/access.md#the-service-account-is-the-boundary)).
 
 <a id="sharing-settings"></a>Sharing settings
 :   The permission levels that a Synapse project or folder grants to teams and users ([Sharing settings](https://help.synapse.org/synapse-docs/sharing-settings-permissions-and-conditions-for-use)). A project's [`project_acl`](schemas.md#project.project_acl), [`sts_acl`](schemas.md#project.sts_acl) and [`report_acl`](schemas.md#project.report_acl) set a project's sharing settings ([Uploading and reading are separate grants](../how-it-works/access.md#uploading-and-reading-are-separate-grants)).

@@ -1,6 +1,6 @@
 """
 OpenTelemetry traces of the pipeline's Lambdas, to CloudWatch: one source, copied into both
-Lambda bundles by their bundling (src/sync_pipeline_stack.py).
+Lambda bundles by infra/functions.bundle() and into the apply image.
 
 Call setup(stage) once per process. Tracing is on only when OTEL_EXPORTER_OTLP_TRACES_ENDPOINT is
 set, which the stack does with TELEMETRY.enabled, to the region's X-Ray OTLP endpoint. Spans then
@@ -46,6 +46,7 @@ REDACTED = "[REDACTED]"
 SPAN_NAME = "span.name"
 # URL attributes, whose query strings are always removed: a presigned URL's is its signature
 _URL_ATTRIBUTES = {"http.url", "url.full"}
+_URL_QUERY = re.compile(r"(https?://[^\s?#]+)[?#]\S*")
 # Lambda freezes the process once the handler returns: spans not exported by then are not sent
 FLUSH_MILLIS = 5000
 # A stage's stage_timeout line is logged this long before its Lambda times out
@@ -54,6 +55,8 @@ TIMEOUT_WARNING_SECONDS = 10
 # Run context keys (prepare.py) that each stage span records
 _RUN_ATTRIBUTES = {
     "runId": "rapid.run.id",
+    "taskId": "rapid.task.id",
+    "taskRunId": "rapid.task_run.id",
     "executionArn": "rapid.execution.arn",
     "bucket": "rapid.bucket",
     "sourceId": "rapid.source.id",
@@ -222,7 +225,8 @@ def _instrument() -> None:
 def traced(name: str):
     """
     Decorates a Lambda handler to run in the stage span `name`: the child of the span in the
-    event's traceparent (a Map batch's is in its BatchInput), else a new trace's root. The span
+    event's traceparent (a Map batch's is in its BatchInput, a run's first state's in the
+    executor's invocation, which Invoke started the trace of), else a new trace's root. The span
     records the run's IDs from the event, the Lambda request ID (on every log line of the
     invocation), whether it is the process's first invocation, and any error. Spans are flushed
     before the handler returns or raises.
@@ -247,8 +251,9 @@ def traced(name: str):
                 timer.daemon = True
                 timer.start()
             try:
+                parent = carrier if "traceparent" in carrier else event.get("invocation") or {}
                 with tracer.start_as_current_span(
-                    name, context=_propagator.extract(carrier), kind=SpanKind.SERVER
+                    name, context=_propagator.extract(parent), kind=SpanKind.SERVER
                 ) as span:
                     span.set_attributes(
                         {
@@ -278,8 +283,11 @@ def traced(name: str):
 
 
 def error_text(error: Exception) -> str:
-    """An error's type and message, for a log line: at most 500 characters."""
-    return f"{type(error).__name__}: {error}"[:500]
+    """
+    An error's type and message, for a log line: at most 500 characters, every URL's query string
+    removed (a presigned URL's signature, or a token a caller put in a URL).
+    """
+    return _URL_QUERY.sub(r"\1", f"{type(error).__name__}: {error}")[:500]
 
 
 def _log_error(event: str, **fields) -> None:

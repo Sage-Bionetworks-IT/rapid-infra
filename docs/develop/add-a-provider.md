@@ -11,7 +11,7 @@ A provider is one entry in each of two config files, added in one pull request. 
 
 ## 1. Choose the service account
 
-Each bucket names the Synapse user the pipeline acts as for it, its [`service_account_id`](../reference/schemas.md#bucket.service_account_id). Reuse an existing account's ID, or set up a new account:
+Each bucket names the Synapse user the pipeline acts as for it, its [`data_manager_id`](../reference/schemas.md#bucket.data_manager_id). Reuse an existing account's ID, or set up a new account:
 
 1. Create the Synapse user and [certify](../reference/glossary.md#certified-user) it. An uncertified user can create a project, but not the [`sts`](../reference/glossary.md#sts-folder) folder or any file.
 2. Create a [personal access token](../reference/glossary.md#personal-access-token) for the user, with the view, download and modify scopes.
@@ -23,7 +23,7 @@ Each bucket names the Synapse user the pipeline acts as for it, its [`service_ac
 
 1. Copy the example's [`BUCKETS`](../reference/schemas.md#awsconfig.buckets) entry into [`config/aws/{env}.yaml`](../reference/schemas.md#awsconfig).
 2. Set [`bucket_name`](../reference/schemas.md#bucket.bucket_name) to a name no other S3 bucket has.
-3. Set [`service_account_id`](../reference/schemas.md#bucket.service_account_id) to the account of step 1.
+3. Set [`data_manager_id`](../reference/schemas.md#bucket.data_manager_id) to the account of step 1.
 4. Set [`source_id`](../reference/schemas.md#bucket.source_id) and [`contributor_id`](../reference/schemas.md#bucket.contributor_id), the values every sidecar for the bucket must carry.
 5. List under [`synapse_owners`](../reference/schemas.md#bucket.synapse_owners) the principals that may create a [storage location](../reference/glossary.md#storage-location) on the bucket. The bucket's uploaders need not be listed.
 

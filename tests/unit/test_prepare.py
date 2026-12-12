@@ -1,6 +1,7 @@
 import copy
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -18,7 +19,15 @@ import receipt
 import telemetry
 from src import rddc_sidecar
 from src.config_schema import check
-from tests.unit.fakes import FakeS3, client_error
+from tests.unit.fakes import (
+    FakeFile,
+    FakeProject,
+    FakeS3,
+    FakeSynapse,
+    _World,
+    client_error,
+    fake_find_entity_id,
+)
 
 sys.path.insert(0, str(Path(__file__).parents[2] / "tools"))
 import make_fixtures  # noqa: E402
@@ -35,34 +44,40 @@ VISITS = "registry/visits.csv"
 PATIENTS = "fhir/Patient.ndjson"
 README = "docs/README.txt"
 
-SECRET_A = "arn:aws:secretsmanager:us-east-1:111111111111:secret:pipeline/synapse-pat/1234567"
-SOURCES = {
-    BUCKET: {
+SECRET_A = "arn:aws:secretsmanager:us-east-1:111111111111:secret:rapid-dev/run/run-1"
+TASK = f"intake-{BUCKET}"
+# The Synapse user who submits each sidecar
+UPLOADER = "7000001"
+SUBMISSIONS = "submissions"
+TASKS = {
+    TASK: {
+        "kind": "intake",
+        "bucket": BUCKET,
         "project_name": "RAPID A",
+        "run_as": "1234567",
         "source_id": SOURCE,
         "contributor_id": CONTRIBUTOR,
-        "service_account_id": "1234567",
-        "pat_secret_arn": SECRET_A,
+        "notify": {},
+        "submissions_folder": SUBMISSIONS,
     },
-    "provider-b": {
+    "intake-provider-b": {
+        "kind": "intake",
+        "bucket": "provider-b",
         "project_name": "RAPID B",
+        "run_as": "7654321",
         "source_id": "src-02",
         "contributor_id": "org-02",
-        "service_account_id": "7654321",
-        "pat_secret_arn": SECRET_A.replace("1234567", "7654321"),
         "notify": {"contributors": ["7000001"], "failure": ["3412395"], "success": []},
+        "submissions_folder": SUBMISSIONS,
+    },
+    "apply-provider-a": {
+        "kind": "apply",
+        "bucket": BUCKET,
+        "project_name": "RAPID A",
+        "run_as": "1234567",
+        "template": {},
     },
 }
-
-
-class UnreadableBody:
-    closed = False
-
-    def read(self, *args):
-        raise AssertionError("the body was read")
-
-    def close(self):
-        self.closed = True
 
 
 @pytest.fixture(autouse=True)
@@ -88,6 +103,42 @@ def s3(monkeypatch, validator):
     return fake
 
 
+@pytest.fixture(autouse=True)
+def syn(monkeypatch):
+    """
+    Synapse as the apply executor leaves it: each intake task's project, created by its data
+    manager, with its submissions folder.
+    """
+    world = FakeSynapse()
+    for task in TASKS.values():
+        if task["kind"] == "intake":
+            project_id = world.new_id()
+            world.entities[(None, task["project_name"])] = {
+                "id": project_id,
+                "type": "project",
+                "created_by": task["run_as"],
+            }
+            world.entities[(project_id, SUBMISSIONS)] = {"id": world.new_id(), "type": "folder"}
+    _World.current = world
+
+    class FakeSecrets:
+        def get_secret_value(self, SecretId):
+            return {"SecretString": f"token-{SecretId}"}
+
+    monkeypatch.setattr(prepare, "secrets", FakeSecrets())
+    monkeypatch.setattr(prepare.synapseclient, "Synapse", lambda **_: world)
+    monkeypatch.setattr(prepare, "find_entity_id", fake_find_entity_id)
+    monkeypatch.setattr(prepare, "Project", FakeProject)
+    monkeypatch.setattr(prepare, "File", FakeFile)
+    yield world
+    _World.current = None
+
+
+def submissions_folder(project="RAPID A"):
+    world = _World.current
+    return world.entities[(world.entities[(None, project)]["id"], SUBMISSIONS)]["id"]
+
+
 def good(batch_id=BATCH, bucket=BUCKET):
     """make_fixtures' valid batch: (sidecar, {relative path: content})."""
     return make_fixtures.good(bucket, SOURCE, CONTRIBUTOR, batch_id, receipt.SUPPORTED_VERSION)
@@ -97,25 +148,44 @@ def item(sidecar, path):
     return make_fixtures.item((sidecar, None), path)
 
 
-def upload(s3, sidecar, files, prefix=PREFIX, name="_sidecar.json", bucket=BUCKET):
-    """Upload the files, then the sidecar (a dict, or its bytes); returns the sidecar's key."""
+def upload(
+    s3,
+    sidecar,
+    files,
+    prefix=PREFIX,
+    name="_sidecar.json",
+    bucket=BUCKET,
+    project="RAPID A",
+    user=UPLOADER,
+):
+    """
+    Upload the files to S3, then submit the sidecar (a dict, or its bytes) to the project's
+    submissions folder as name; returns the submission.
+    """
     for path, content in files.items():
         s3.put(bucket, prefix + path, content)
-    s3.put(
-        bucket,
-        prefix + name,
-        sidecar if isinstance(sidecar, bytes) else json.dumps(sidecar).encode(),
-    )
-    return prefix + name
+    body = sidecar if isinstance(sidecar, bytes) else json.dumps(sidecar).encode()
+    return _World.current.submit(submissions_folder(project), name, body, user)
 
 
-def run(key=KEY, bucket=BUCKET, execution_arn=ARN):
+def invocation(submission=None, task=TASK, traceparent=""):
+    """Invoke's input to the run: by default, for the last sidecar submitted."""
+    return {
+        "taskId": task,
+        "taskRunId": "taskrun-1",
+        "tokenRef": SECRET_A,
+        "traceparent": traceparent,
+        "submission": submission or _World.current.submissions[-1],
+    }
+
+
+def run(submission=None, task=TASK, execution_arn=ARN, traceparent="", tasks=TASKS):
     event = {
-        "detail": {"bucket": {"name": bucket}, "object": {"key": key}, "request-id": "req-1"},
+        "invocation": invocation(submission, task, traceparent),
         "runId": "run-1",
         "executionArn": execution_arn,
         "startTime": STARTED,
-        "sources": copy.deepcopy(SOURCES),
+        "tasks": copy.deepcopy(tasks),
     }
     return prepare.handler(event, None)
 
@@ -132,9 +202,9 @@ def lock_holder(s3):
     return json.loads(s3.objects[(RESULTS, LOCK)]["body"])["executionArn"]
 
 
-def test_good_batch(s3):
+def test_good_batch(s3, syn):
     sidecar, files = good()
-    upload(s3, sidecar, files)
+    submission = upload(s3, sidecar, files)
 
     context = run()
 
@@ -142,11 +212,15 @@ def test_good_batch(s3):
         "runId": "run-1",
         "executionArn": ARN,
         "startTime": STARTED,
+        "taskId": TASK,
+        "taskRunId": "taskrun-1",
         "bucket": BUCKET,
         "prefix": PREFIX,
+        # Where the sidecar would be in its folder: it is only in Synapse
         "sidecarKey": KEY,
-        "sidecarVersionId": s3.objects[(BUCKET, KEY)]["version"],
-        "sidecarRequestId": "req-1",
+        "sidecarEntityId": submission["sidecarEntityId"],
+        "sidecarEntityVersion": 1,
+        "sidecarVersionId": None,
         "sourceId": SOURCE,
         "contributorId": CONTRIBUTOR,
         "batchId": BATCH,
@@ -154,7 +228,9 @@ def test_good_batch(s3):
         "sidecarVersion": "0.1.0",
         "projectName": "RAPID A",
         "runAsPrincipalId": "1234567",
-        "patSecretArn": SECRET_A,
+        "tokenRef": SECRET_A,
+        # The submitted version's uploader
+        "submitter": {"submittedBy": UPLOADER},
         "notify": {},
         "annotationKeys": receipt.ANNOTATION_KEYS,
         "receiptKey": "runs/run-1/receipt.json",
@@ -185,13 +261,12 @@ def test_good_batch(s3):
     assert saved["rddcSidecarSha"] == rddc_sidecar.SHA
     assert saved["rddcModelRef"] == rddc_sidecar.model_ref()
     assert saved["issues"] == []
-    # The sidecar's row is not in rows: the report has it only when the batch is rejected or its
-    # uploader is unknown
+    # The sidecar's row is not in rows: the report has it only when the batch is rejected
     assert saved["sidecarRow"] == receipt.row(
         batchId=BATCH,
         relativePath="_sidecar.json",
         observedSize=len(json.dumps(sidecar).encode()),
-        s3VersionId=s3.objects[(BUCKET, KEY)]["version"],
+        s3VersionId=None,
     )
     # Every file qualifies (status None) for the Map to set REGISTERED or ERROR. A sidecar
     # without issues has no row.
@@ -210,6 +285,10 @@ def test_good_batch(s3):
     # The report's columns, in order, then the annotations (more columns)
     assert list(rows(s3)[VISITS]) == [*receipt._COLUMNS, "annotations"]
     assert lock_holder(s3) == ARN
+    # Logged in with the token in the run's secret; the sidecar was read through Synapse, and
+    # only the folder's listing from S3
+    assert syn.logins == [f"token-{SECRET_A}"]
+    assert s3.listed == [("list_object_versions", PREFIX)]
 
 
 def test_the_run_context_and_rows_follow_their_schemas(s3):
@@ -220,17 +299,19 @@ def test_the_run_context_and_rows_follow_their_schemas(s3):
         check("ReportRow", row)
 
 
-def test_the_run_is_its_own_trace_rooted_at_prepare(s3, monkeypatch):
+def test_the_runs_trace_continues_invokes(s3, monkeypatch):
     exporter, provider = InMemorySpanExporter(), TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(exporter))
     monkeypatch.setattr(telemetry, "tracer", provider.get_tracer("test"))
     sidecar, files = good()
     upload(s3, sidecar, files)
+    invoke = f"00-{'1' * 32}-{'2' * 16}-01"
 
-    context = run()
+    context = run(traceparent=invoke)
 
     (span,) = [s for s in exporter.get_finished_spans() if s.name == "prepare"]
-    assert span.parent is None
+    # A child of Invoke's span, which the invocation names
+    assert (f"{span.parent.trace_id:032x}", f"{span.parent.span_id:016x}") == ("1" * 32, "2" * 16)
     # Every later state's span is a child of this one
     assert context["traceparent"] == (
         f"00-{span.context.trace_id:032x}-{span.context.span_id:016x}"
@@ -560,13 +641,15 @@ def test_a_value_of_the_wrong_type_rejects_the_batch(s3):
     assert written(s3, "items.json") == []
 
 
-def test_settings_come_from_the_events_bucket(s3):
+def test_settings_come_from_the_invocations_task(s3):
     sidecar, files = good(bucket="provider-b")
-    upload(s3, sidecar, files, bucket="provider-b")
-    context = run(bucket="provider-b")
+    upload(s3, sidecar, files, bucket="provider-b", project="RAPID B")
+    context = run(task="intake-provider-b")
+    assert (context["bucket"], context["prefix"]) == ("provider-b", PREFIX)
     assert context["projectName"] == "RAPID B"
-    assert context["patSecretArn"] == SOURCES["provider-b"]["pat_secret_arn"]
-    assert context["notify"] == SOURCES["provider-b"]["notify"]
+    assert context["runAsPrincipalId"] == "7654321"
+    assert context["tokenRef"] == SECRET_A
+    assert context["notify"] == TASKS["intake-provider-b"]["notify"]
     # provider-b's source is src-02: the sidecar is for src-01
     assert context["sourceId"] == "src-02"
     assert context["rejected"] is True
@@ -578,20 +661,123 @@ def test_project_comes_from_config_not_sidecar(s3):
     assert run()["projectName"] == "RAPID A"
 
 
-def test_url_encoded_key_falls_back_to_decoded(s3):
-    upload(s3, b"{}", {}, prefix=f"{SOURCE}/my batch/")
-    context = run(key=f"{SOURCE}/my+batch/_sidecar.json")
-    assert context["prefix"] == f"{SOURCE}/my batch/"
-    assert context["sidecarKey"] == f"{SOURCE}/my batch/_sidecar.json"
+@pytest.mark.parametrize(
+    "url, prefix",
+    [
+        (f"s3://{BUCKET}/{PREFIX}", PREFIX),
+        # check_sidecar rejects a url that is not the folder exactly
+        (f"s3://{BUCKET}/{PREFIX}".rstrip("/"), PREFIX),
+        (f"s3://{BUCKET}/my batch/", "my batch/"),
+        # Not a folder of the task's bucket: the bucket's root, which folder_issues rejects
+        (f"s3://{BUCKET}/", ""),
+        (f"s3://provider-b/{PREFIX}", ""),
+        (f"s3://{BUCKET}", ""),
+        (f"https://{BUCKET}.s3.amazonaws.com/{PREFIX}", ""),
+        (None, ""),
+        (5, ""),
+    ],
+)
+def test_the_batch_folder_is_the_sidecars_url_in_the_tasks_bucket(url, prefix):
+    assert prepare._folder({"url": url}, BUCKET) == prefix
+
+
+def test_an_unreadable_sidecar_names_no_folder():
+    assert prepare._folder(None, BUCKET) == prepare._folder([1, 2], BUCKET) == ""
+
+
+def test_the_sidecar_is_never_read_from_s3(s3, monkeypatch):
+    sidecar, files = good()
+    upload(s3, sidecar, files)
+    # Where the sidecar would be in its folder, as a batch sent the way it was before the
+    # executor: the object is not read, and is a second sidecar in the folder
+    s3.put(BUCKET, KEY, b"not the submitted sidecar")
+    get_object = s3.get_object
+
+    def no_provider_read(**kwargs):
+        assert kwargs["Bucket"] != BUCKET, f"read {kwargs['Bucket']}/{kwargs['Key']}"
+        return get_object(**kwargs)
+
+    monkeypatch.setattr(s3, "get_object", no_provider_read)
+
+    context = run()
+
+    # Not assert_rejected(): the object and the sidecar's own row share the path _sidecar.json
+    assert (context["rejected"], context["itemCount"]) == (True, 0)
+    assert written(s3, "receipt.json")["issues"] == [
+        "another sidecar is in this folder or below it: `_sidecar.json`"
+    ]
+
+
+def _move(world, entity_id, parent_id, name=None):
+    """Move the entity (in the fake Synapse) under parent_id, optionally renaming it."""
+    ((key, entity),) = [(k, e) for k, e in world.entities.items() if e["id"] == entity_id]
+    del world.entities[key]
+    world.entities[(parent_id, name or key[1])] = entity
 
 
 @pytest.mark.parametrize(
-    "key, bucket, message",
-    [(KEY, "unknown", "no Synapse project"), (f"{PREFIX}other.json", BUCKET, "not a")],
+    "change, message",
+    [
+        (lambda world, tasks, s: tasks.pop(TASK), f"{TASK} is not an upload task"),
+        (
+            lambda world, tasks, s: tasks.update({TASK: tasks["apply-provider-a"]}),
+            f"{TASK} is not an upload task",
+        ),
+        (
+            lambda world, tasks, s: world.entities.pop((None, "RAPID A")),
+            "The project 'RAPID A' is missing or was not created by the data manager",
+        ),
+        # A project of the same name that someone else made: the apply executor never set it up
+        (
+            lambda world, tasks, s: world.entities[(None, "RAPID A")].update(created_by="7000003"),
+            "The project 'RAPID A' is missing or was not created by the data manager",
+        ),
+        (
+            lambda world, tasks, s: _move(world, submissions_folder(), "syn1", "other"),
+            "is not in the project's 'submissions' folder",
+        ),
+        # Another project's submission, whatever the invocation names
+        (
+            lambda world, tasks, s: _move(
+                world, s["sidecarEntityId"], submissions_folder("RAPID B")
+            ),
+            "is not in the project's 'submissions' folder",
+        ),
+        (
+            lambda world, tasks, s: _move(
+                world, s["sidecarEntityId"], world.entities[(None, "RAPID A")]["id"]
+            ),
+            "is not in the project's 'submissions' folder",
+        ),
+        (
+            lambda world, tasks, s: _move(
+                world, s["sidecarEntityId"], submissions_folder(), "sidecar.json"
+            ),
+            re.escape("'sidecar.json' is not a *_sidecar.json"),
+        ),
+    ],
+    ids=[
+        "no task",
+        "an apply task",
+        "no project",
+        "someone else's project",
+        "no submissions folder",
+        "another project's submission",
+        "outside the submissions folder",
+        "not a sidecar",
+    ],
 )
-def test_events_for_no_configured_sidecar_raise(s3, key, bucket, message):
+def test_a_submission_that_is_not_the_tasks_sidecar_raises(s3, syn, change, message):
+    sidecar, files = good()
+    submission = upload(s3, sidecar, files)
+    tasks = copy.deepcopy(TASKS)
+    change(syn, tasks, submission)
+
     with pytest.raises(prepare.InvalidSidecarError, match=message):
-        run(key=key, bucket=bucket)
+        run(submission, tasks=tasks)
+
+    # Nothing is locked or written
+    assert not [k for b, k in s3.objects if b == RESULTS]
 
 
 def assert_rejected(s3, context, *messages):
@@ -616,36 +802,36 @@ def test_unreadable_sidecar_is_rejected(s3, body):
     context = run()
 
     assert_rejected(s3, context, "not")
-    # With no sidecar to compare the files with, each would qualify, so each is marked not
-    # registered
-    assert {p: r["status"] for p, r in rows(s3).items() if p in files} == dict.fromkeys(
-        files, "ERROR"
-    )
-    assert rows(s3)[VISITS]["message"] == prepare.REJECTED
-    assert context["batchId"] == f"_{SOURCE}_{BATCH}"  # named after the folder
+    # With no url, it names no folder: the bucket's root, which is neither listed nor compared
+    assert (context["prefix"], context["sidecarKey"]) == ("", "_sidecar.json")
+    assert context["batchId"] == "_root"
+    assert s3.listed == []
+    assert list(rows(s3)) == ["_sidecar.json"]
 
 
-def test_root_level_sidecar_is_rejected_and_the_bucket_is_not_listed(s3):
+@pytest.mark.parametrize(
+    "url, issues",
+    [
+        (f"s3://{BUCKET}/", []),
+        # Another bucket's folder is not one of the task's bucket
+        (f"s3://provider-b/{PREFIX}", [f"`url` `s3://provider-b/{PREFIX}` is not the sidecar's"]),
+    ],
+)
+def test_root_level_sidecar_is_rejected_and_the_bucket_is_not_listed(s3, url, issues):
     sidecar, files = good()
     s3.put(BUCKET, "README.txt", b"not part of any batch")
-    key = upload(s3, sidecar, files, prefix="", name="x_sidecar.json")
+    upload(s3, {**sidecar, "url": url}, files, name="x_sidecar.json")
 
-    context = run(key=key)
+    context = run()
 
     assert_rejected(
-        s3, context, "the sidecar is at the bucket's root `s3://provider-a/`: a batch is", "`url`"
+        s3, context, "the sidecar is at the bucket's root `s3://provider-a/`: a batch is", *issues
     )
-    assert context["prefix"] == ""
+    assert (context["prefix"], context["sidecarKey"]) == ("", "x_sidecar.json")
     assert context["batchId"] == "_root"  # not the sidecar's batchId
     assert s3.listed == []
     assert list(rows(s3)) == ["x_sidecar.json"]
     assert json.loads(s3.objects[(RESULTS, f"locks/{BUCKET}/lock.json")]["body"])
-
-
-def test_root_level_unreadable_sidecar_is_named_root(s3):
-    context = run(key=upload(s3, b"not json", {}, prefix="", name="x_sidecar.json"))
-    assert context["rejected"] is True
-    assert context["batchId"] == "_root"
 
 
 @pytest.mark.parametrize(
@@ -668,9 +854,14 @@ def test_root_level_unreadable_sidecar_is_named_root(s3):
         ),
         ({"interaction": None}, "`interaction` `None` is not supported"),
         (
-            {"url": f"s3://{BUCKET}/{SOURCE}/fx-02/"},
-            f"`url` `s3://{BUCKET}/{SOURCE}/fx-02/` is not the sidecar's folder "
+            {"url": f"s3://{BUCKET}/{SOURCE}/{BATCH}"},
+            f"`url` `s3://{BUCKET}/{SOURCE}/{BATCH}` is not the sidecar's folder "
             f"`s3://{BUCKET}/{PREFIX}`",
+        ),
+        # The folder is the url's: another batch's folder is not this batchId's
+        (
+            {"url": f"s3://{BUCKET}/{SOURCE}/fx-02/"},
+            f"the sidecar is in `s3://{BUCKET}/{SOURCE}/fx-02/`, not `s3://{BUCKET}/{PREFIX}`",
         ),
         ({"sourceId": "src-09"}, f"`sourceId` `src-09` is not the bucket's `{SOURCE}`"),
         (
@@ -684,7 +875,9 @@ def test_root_level_unreadable_sidecar_is_named_root(s3):
 )
 def test_each_sidecar_check_rejects(s3, changes, message):
     sidecar, files = good()
-    upload(s3, {**sidecar, **changes}, files)
+    doc = {**sidecar, **changes}
+    # The files are in the folder the sidecar names
+    upload(s3, doc, files, prefix=prepare._folder(doc, BUCKET))
 
     context = run()
 
@@ -698,8 +891,9 @@ def test_a_batch_outside_its_source_and_batch_folder_is_rejected(s3):
     prefix = "site-a/2026-12/"
     upload(s3, {**sidecar, "url": f"s3://{BUCKET}/{prefix}"}, files, prefix=prefix)
 
-    context = run(key=f"{prefix}_sidecar.json")
+    context = run()
 
+    assert context["prefix"] == prefix
     assert_rejected(
         s3,
         context,
@@ -711,11 +905,16 @@ def test_a_batch_outside_its_source_and_batch_folder_is_rejected(s3):
 def test_the_same_sidecar_sent_again_resumes_its_batch(s3):
     # A run failed partway, and the contributor sends the same sidecar to finish the batch
     sidecar, files = good()
-    upload(s3, sidecar, files)
-    upload(s3, sidecar, {})
+    first = upload(s3, sidecar, files)
+    # by someone else, too
+    again = upload(s3, sidecar, {}, user="7000123")
 
     context = run()
 
+    # Synapse keeps the same bytes as the same version, uploaded by whoever sent it first
+    assert again == first
+    assert context["sidecarEntityVersion"] == 1
+    assert context["submitter"] == {"submittedBy": UPLOADER}
     assert context["rejected"] is False
     assert context["itemCount"] == len(files)
 
@@ -724,10 +923,16 @@ def test_a_sidecar_changed_since_it_was_first_received_is_rejected(s3):
     # RDDC: once received, a sidecar cannot be edited; a corrected batch is a new batch
     sidecar, files = good()
     upload(s3, sidecar, files)
-    upload(s3, {**sidecar, "description": "corrected after upload"}, {})
+    # The first submission's run, which records the folder's first sidecar
+    assert run()["rejected"] is False
+    changed = upload(s3, {**sidecar, "description": "corrected after upload"}, {}, user="7000123")
 
     context = run()
 
+    assert changed["versionNumber"] == 2
+    assert context["sidecarEntityVersion"] == 2
+    # Who sent this version
+    assert context["submitter"] == {"submittedBy": "7000123"}
     assert_rejected(
         s3,
         context,
@@ -757,7 +962,7 @@ def test_a_folder_segment_that_cannot_name_a_synapse_folder_rejects(s3):
     prefix = "site:a/2026-12/"
     upload(s3, {**sidecar, "url": f"s3://{BUCKET}/{prefix}"}, files, prefix=prefix)
 
-    context = run(key=f"{prefix}_sidecar.json")
+    context = run()
 
     assert_rejected(
         s3, context, f"the folder `s3://{BUCKET}/{prefix}` has `site:a`, which cannot name a"
@@ -826,7 +1031,7 @@ def test_every_issue_is_reported_at_once(s3, caplog):
         interaction="withdraw",
         noticeRef="notice-0001",
         sourceId="src-09",
-        url=f"s3://{BUCKET}/elsewhere/",
+        url=f"s3://{BUCKET}/{PREFIX}".rstrip("/"),
     )
     del sidecar["contributorContact"]
     upload(s3, sidecar, files)
@@ -1031,15 +1236,12 @@ def test_lock_held_by_a_running_execution_is_busy_and_nothing_else_is_done(s3, e
     caplog.set_level("INFO")
     sidecar, files = good()
     upload(s3, sidecar, files)
-    body = UnreadableBody()
-    s3.objects[(BUCKET, KEY)]["body"] = body
     s3.put(RESULTS, LOCK, json.dumps({"executionArn": OTHER}).encode())
     executions[OTHER] = "RUNNING"
 
     context = run()
 
     assert context["busy"] is True
-    assert body.closed
     assert lock_holder(s3) == OTHER
     assert not [k for b, k in s3.objects if b == RESULTS and k.startswith("runs/")]
     assert s3.listed == []
@@ -1112,10 +1314,10 @@ def test_fixture_batches_get_the_outcomes_expected_md_names(s3, name):
         prefix = f"{SOURCE}/{BATCH}-{name}/"
     body = sidecar.encode() if isinstance(sidecar, str) else sidecar
     if name == "reject-sidecar-changed":
-        # Uploaded after `good`, whose sidecar is in the same folder
-        upload(s3, good()[0], {})
+        # Submitted, and run, after `good`'s sidecar, as a new version of it
+        run(upload(s3, good()[0], {}))
 
-    context = run(key=upload(s3, body, files, prefix=prefix))
+    context = run(upload(s3, body, files, prefix=prefix))
 
     rejected = name.startswith("reject-") or name in SCHEMA_FINDINGS
     assert context["rejected"] is rejected
@@ -1126,12 +1328,15 @@ def test_fixture_batches_get_the_outcomes_expected_md_names(s3, name):
 # The RDDC team's own fixture batches (the pinned rddc-sidecar's fixtures/), each drafted by its
 # generator as a contributor would: generate, then optionally confirm, then upload
 RDDC_BUCKET = "rddc-deposit-ta2"
-RDDC_SOURCE = {
+RDDC_TASK = {
+    "kind": "intake",
+    "bucket": RDDC_BUCKET,
     "project_name": "RAPID TA2",
+    "run_as": "1234567",
     "source_id": "src-ta2-01",
     "contributor_id": "ta2-site-a",
-    "service_account_id": "1234567",
-    "pat_secret_arn": SECRET_A,
+    "notify": {},
+    "submissions_folder": SUBMISSIONS,
 }
 
 
@@ -1170,18 +1375,19 @@ def generated(tmp_path, batch, confirm=False, batch_id=None):
 
 
 def run_generated(s3, sidecar, files):
+    world = _World.current
+    if (None, "RAPID TA2") not in world.entities:
+        project_id = world.new_id()
+        world.entities[(None, "RAPID TA2")] = {
+            "id": project_id,
+            "type": "project",
+            "created_by": "1234567",
+        }
+        world.entities[(project_id, SUBMISSIONS)] = {"id": world.new_id(), "type": "folder"}
     prefix = sidecar["url"].removeprefix(f"s3://{RDDC_BUCKET}/")
-    key = upload(s3, sidecar, files, prefix=prefix, bucket=RDDC_BUCKET)
-    event = {
-        "detail": {"bucket": {"name": RDDC_BUCKET}, "object": {"key": key}, "request-id": "req-1"},
-        "runId": "run-1",
-        "executionArn": ARN,
-        "startTime": STARTED,
-        "sources": {RDDC_BUCKET: copy.deepcopy(RDDC_SOURCE)},
-    }
-    return prepare.handler(event, None), {
-        r["relativePath"]: r for r in written(s3, "receipt.json")["rows"]
-    }
+    submission = upload(s3, sidecar, files, prefix=prefix, bucket=RDDC_BUCKET, project="RAPID TA2")
+    context = run(submission, task="intake-rddc", tasks={"intake-rddc": RDDC_TASK})
+    return context, {r["relativePath"]: r for r in written(s3, "receipt.json")["rows"]}
 
 
 def test_a_generated_omop_batch_qualifies_with_each_tables_metadata(s3, tmp_path):
@@ -1206,9 +1412,14 @@ def test_a_generated_fhir_bulk_export_qualifies_with_each_resources_metadata(s3,
     assert patients[0]["annotations"]["modality"] == "clinical_fhir"
 
 
-def test_a_generated_batch_with_unconfirmed_inferences_is_rejected_until_confirmed(s3, tmp_path):
+def test_a_generated_batch_with_unconfirmed_inferences_is_rejected(s3, tmp_path):
     context, _ = run_generated(s3, *generated(tmp_path / "draft", "synthea_mixed"))
     assert_rejected(s3, context, "confirmation.unconfirmed_inferred at `/distribution/")
+
+
+def test_a_generated_batch_with_unconfirmed_inferences_qualifies_once_confirmed(s3, tmp_path):
+    context, _ = run_generated(s3, *generated(tmp_path / "draft", "synthea_mixed"))
+    assert context["rejected"] is True
 
     # A received sidecar cannot change: the confirmed batch goes up as a new batch
     confirmed = generated(tmp_path / "confirmed", "synthea_mixed", True, "b-synthea_mixed-2")

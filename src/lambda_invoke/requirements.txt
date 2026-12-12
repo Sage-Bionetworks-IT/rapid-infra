@@ -1,0 +1,5 @@
+# Bundled into the Invoke and Cleanup Lambdas. Traces (src/telemetry.py), at the versions the
+# other bundles pin
+opentelemetry-sdk==1.46.1
+opentelemetry-exporter-otlp-proto-http==1.46.1
+opentelemetry-instrumentation-botocore==0.67b1

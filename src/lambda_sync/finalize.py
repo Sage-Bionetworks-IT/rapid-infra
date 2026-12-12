@@ -1,16 +1,16 @@
 """
-Last step of every sync execution that Prepare did not turn away as busy: it builds the report
+Last step of every intake execution that Prepare did not turn away as busy: it builds the report
 rows, publishes the report to Synapse (report.py), records the run's outcome in outcome.json, and
 releases the batch's lock.
 
-Input:  the execution's state: Prepare's run context, "storage" (ResolveStorage's result)
-        unless that failed, "submitter" (WaitForSubmitter's: {"submittedBy", "recorded"}) if
-        that ran, and "error" ({"Error", "Cause"}) when a later step failed and was caught.
+Input:  the execution's state: Prepare's run context (its "submitter": {"submittedBy"}, the
+        sidecar version's uploader in Synapse), "storage" (ResolveStorage's result) unless that
+        failed, and "error" ({"Error", "Cause"}) when a later step failed and was caught.
 Output: {"outcome": "SUCCEEDED" | "SUCCEEDED_WITH_FINDINGS" | "FAILED"}, and a FAILED run's
         "cause" (failure_cause), the Fail state's cause
 
 Every run that has storage, rejected and failed runs included, publishes its report, logged in
-as the bucket's service account (the PAT in patSecretArn). It also deletes each provenance
+as the bucket's data manager (the run's token in tokenRef). It also deletes each provenance
 activity that no file links to: the run's own, and any earlier activity that the run's in-place
 updates left without a file. A run without storage (ResolveStorage failed) has no project to
 report to, so it is FAILED. An error while publishing is logged and fails the run, and the lock
@@ -57,11 +57,6 @@ ENVIRONMENT = os.environ["ENVIRONMENT"]
 NOT_PROCESSED = {"status": "ERROR", "message": "not processed"}
 # A file of a rejected batch, as prepare.REJECTED marks it
 REJECTED = {"status": "ERROR", "message": "not registered: the sidecar was rejected"}
-# Why no submittedBy is known, by whether WaitForSubmitter found the upload's CloudTrail record
-NO_SUBMITTER = {
-    True: "`submittedBy` is unknown: the sidecar was not uploaded with Synapse STS credentials",
-    False: "`submittedBy` is unknown: CloudTrail's record of the upload did not arrive in time",
-}
 # An outcome.json row's keys: the report's columns, then the row's annotations and a failed
 # file's error, which the report leaves out
 ROW_KEYS = [*report.COLUMNS, "annotations", "error"]
@@ -184,10 +179,7 @@ def report_rows(event: dict) -> tuple[list, list]:
     (rows, the failed batches' errors from map_results()). The rows are the receipt's, each one
     that qualified (status None) completed with its file's Map result: REGISTERED or ERROR,
     its message, fileHandleId and entityId, and a failed file's error. A file without a result
-    (its batch never ran, or the Map did not) is ERROR "not processed". When WaitForSubmitter found no uploader, a
-    METADATA_MISSING row for the sidecar, missing submittedBy, comes first, with the reason
-    (NO_SUBMITTER) as its message: WaitForSubmitter runs only for a batch that was not rejected,
-    so Prepare wrote no row for the sidecar.
+    (its batch never ran, or the Map did not) is ERROR "not processed".
     """
     saved = json.loads(_read(event["receiptKey"]))
     rows = saved["rows"]
@@ -195,16 +187,6 @@ def report_rows(event: dict) -> tuple[list, list]:
     for row in rows:
         if row["status"] is None:
             row.update(results.get(row["relativePath"], NOT_PROCESSED))
-    if "submitter" in event and event["submitter"]["submittedBy"] is None:
-        rows.insert(
-            0,
-            {
-                **saved["sidecarRow"],
-                "status": "METADATA_MISSING",
-                "missingMetadata": ["submittedBy"],
-                "message": NO_SUBMITTER[event["submitter"]["recorded"]],
-            },
-        )
     return rows, failed_batches
 
 
@@ -214,7 +196,7 @@ def _publish(event: dict, rows: list, *, failed: bool) -> tuple[dict | None, str
     was published, with the batch's Synapse folder, None), or (None, the error's text) if any of
     it failed; the error is logged.
     """
-    secret_arn = event["patSecretArn"]
+    secret_arn = event["tokenRef"]
     try:
         syn = _synapse(secret_arn)
         # The run's own activity, and each one this run's in-place updates moved a version off
@@ -309,11 +291,9 @@ def _read(key: str) -> bytes:
 
 def submitter(event: dict) -> str:
     """How the run's submittedBy was decided: RunOutcome's submitter."""
-    if "submitter" not in event:
-        return "NOT_CHECKED"
-    if event["submitter"]["submittedBy"]:
-        return "SYNAPSE_STS"
-    return "OTHER_CREDENTIALS" if event["submitter"]["recorded"] else "NO_RECORD"
+    if (event.get("submitter") or {}).get("submittedBy"):
+        return "SYNAPSE_SUBMISSION"
+    return "NOT_CHECKED"
 
 
 def write_outcome(event: dict, rows: list, result: dict, published: dict | None) -> None:

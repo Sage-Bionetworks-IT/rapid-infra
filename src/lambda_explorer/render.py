@@ -23,7 +23,7 @@ from datetime import datetime
 from pathlib import Path
 
 HERE = Path(__file__).parent
-# The schema and web/ are beside this file in the Lambda's bundle (src/sync_pipeline_stack.py);
+# The schema and web/ are beside this file in the Lambda's bundle (infra/executor.py);
 # in the repo, they are in schema/ and src/web/
 BUNDLED = (HERE / "web").is_dir()
 WEB = HERE / "web" if BUNDLED else HERE.parent / "web"
@@ -109,10 +109,7 @@ STATUS_STEP = {
     "ORPHANED": "Neither S3 nor the sidecar has the file: it stays in Synapse until removed there.",
 }
 # What clears a finding on the sidecar's own row
-SIDECAR_STEP = {
-    "METADATA_MISSING": "Upload the sidecar again, through a Synapse upload session.",
-    "ERROR": "Fix every issue in the sidecar row's message.",
-}
+SIDECAR_STEP = {"ERROR": "Fix every issue in the sidecar row's message."}
 # The most rows a table lists; the report has every row
 MAX_ROWS = 100
 MAX_RUNS = 200
@@ -308,9 +305,6 @@ _EVENT_TEXT = {
     "batch_prepared": lambda e: f"{e.get('itemCount')} files to register, {e.get('issues')} issues"
     + (f"; rejected: {e['issueText'][0]}" if e.get("issueText") else ""),
     "storage_location": lambda e: f"project {e.get('projectId')}, activity {e.get('activityId')}",
-    "submitter_found": lambda e: f"waited {e.get('waitedSeconds')} s"
-    + ("" if e.get("known") else ", not uploaded with Synapse STS credentials"),
-    "submitter_unknown": lambda e: "no CloudTrail record of the upload came in time",
     "batch_busy": lambda e: f"held by {e.get('holder')}",
     "lock_taken_over": lambda e: f"took over the lock from {e.get('holder')}",
     "stage_failed": lambda e: f"{e.get('stage')}: {e.get('error')}",
@@ -526,12 +520,7 @@ class Page:
 
     def _run_rows(self, runs: list) -> list:
         """Level 1's rows: the first MAX_RUNS runs."""
-        uploader = {
-            "SYNAPSE_STS": "known",
-            "OTHER_CREDENTIALS": "other credentials",
-            "NO_RECORD": "unknown",
-            "NOT_CHECKED": "not checked",
-        }
+        uploader = {"SYNAPSE_SUBMISSION": "known", "NOT_CHECKED": "not checked"}
         waiting = cell("details pending", PENDING, cls="who")
         rows = []
         for run in runs[:MAX_RUNS]:
@@ -822,7 +811,7 @@ class Page:
         submitter, submitted_by = run["submitter"], run["submittedBy"]
         if submitted_by:
             who = esc(submitted_by)
-        elif submitter == "SYNAPSE_STS":
+        elif submitter == "SYNAPSE_SUBMISSION":
             who = "known, but recorded only in an outcome record: this run has none"
         elif submitter:
             who = f"unknown: {esc(value_tip('RunOutcome', submitter, 'submitter'))}"
@@ -831,11 +820,11 @@ class Page:
         lock = next(
             (e for e in run["events"] if e["event"] in ("lock_taken_over", "batch_busy")), None
         )
-        session = {None: "–", "SYNAPSE_STS": "yes"}.get(submitter, "no")
+        session = {None: "–", "SYNAPSE_SUBMISSION": "yes"}.get(submitter, "no")
         body = self.facts(
             [
                 (title("RunOutcome", "submittedBy"), tip("RunOutcome", "submittedBy"), who),
-                ("Synapse upload session", tip("RunOutcome", "submitter"), session),
+                ("Submitted through Synapse", tip("RunOutcome", "submitter"), session),
                 (
                     "Lock",
                     "The batch folder's lock: one run of a batch at a time",

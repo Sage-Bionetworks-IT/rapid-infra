@@ -1,19 +1,19 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Bucket",
-  "description": "A `BUCKETS` entry: a provider's S3 bucket, deployed by its own stack, `{PROJECT_NAME}-{env}-bucket-{bucket_name}`. The bucket's Synapse project is in `config/synapse/{env}.yaml`.",
+  "description": "A `BUCKETS` entry: a provider's S3 bucket, created by the Pulumi program (`infra/`). The bucket's Synapse project is in `config/synapse/{env}.yaml`.",
   "type": "object",
   "properties": {
     "bucket_name": {
       "title": "Bucket name",
-      "description": "The S3 bucket's name, unique across S3. The name follows S3's naming rules without dots, since it also names the bucket's stack. `config/synapse/{env}.yaml` refers to the bucket by this name.",
+      "description": "The S3 bucket's name, unique across S3, following S3's naming rules without dots. `config/synapse/{env}.yaml` refers to the bucket by this name.",
       "type": "string",
       "pattern": "^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$",
       "examples": ["rapid-dev-provider-example"]
     },
-    "service_account_id": {
-      "title": "Service account",
-      "description": "The Synapse user ID the pipeline logs in as for this bucket. The account's personal access token is the GitHub secret `SYNAPSE_AUTH_TOKEN_<id>`, and one account can serve many buckets. The account must be certified, is added to `owner.txt`, and sets up the bucket's project, since only a storage location's creator can index files into it.",
+    "data_manager_id": {
+      "title": "Data manager",
+      "description": "The Synapse user ID of the bucket's data manager: the person whose consent the apply and intake executors act on, and as whom every Synapse call for this bucket is made (`runAsPrincipalId`). Written to `owner.txt`, since only a storage location's creator can register file handles in it, and the executors refuse a token for any other user. Never a service account.",
       "type": "string",
       "pattern": "^[0-9]+$",
       "examples": ["2000003"]
@@ -34,9 +34,9 @@
     "synapse_owners": {
       "$ref": "#/definitions/Principals",
       "title": "owner.txt",
-      "description": "The principals in the bucket's `owner.txt`, who may create a Synapse storage location on the bucket. The service account is always added. Synapse matches a user, or any team the user is in."
+      "description": "The principals in the bucket's `owner.txt`, who may create a Synapse storage location on the bucket. The data manager is always added. Synapse matches a user, or any team the user is in."
     }
   },
-  "required": ["bucket_name", "service_account_id", "source_id", "contributor_id"],
+  "required": ["bucket_name", "data_manager_id", "source_id", "contributor_id"],
   "additionalProperties": false
 }

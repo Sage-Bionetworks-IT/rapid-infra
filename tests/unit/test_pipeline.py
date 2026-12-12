@@ -1,9 +1,9 @@
 """
-Batches through the whole pipeline: the state machine definition that SyncPipelineStack
-synthesizes, walked in process, each Task state running its Lambda function's real handler (the
-template's Handler). One fake S3 holds the provider and results buckets, and one fake Synapse is
-what every stage reads and writes. The batches are tools/make_fixtures.py's, and Prepare checks
-each with the pinned RDDC validator.
+Batches through the whole intake executor: the rapid-intake state machine's definition
+(infra/executor.py), walked in process, each Task state running its Lambda function's real
+handler. One fake S3 holds the provider and results buckets, and one fake Synapse is what every
+stage reads and writes, the submitted sidecars included. The batches are tools/make_fixtures.py's,
+and Prepare checks each with the pinned RDDC validator.
 """
 
 import csv
@@ -18,19 +18,17 @@ import uuid
 from copy import deepcopy
 from pathlib import Path
 
-import aws_cdk as cdk
 import pytest
-from aws_cdk.assertions import Template
 from synapseclient.models import StorageLocationType
 
+import executor
 import finalize
 import indexer
 import prepare
 import receipt
 import report
-import submitter
 import sync
-from src.sync_pipeline_stack import SyncPipelineStack
+from src.synapse_template import compile_tasks
 from tests.unit.fakes import (
     FakeFile,
     FakeFolder,
@@ -47,13 +45,15 @@ from tests.unit.fakes import (
 sys.path.insert(0, str(Path(__file__).parents[2] / "tools"))
 import make_fixtures  # noqa: E402
 
-ROOT = Path(__file__).parents[2]
 BUCKET, SOURCE, CONTRIBUTOR, BATCH = "rapid-test-a", "src-01", "org-01", "fx-01"
 PREFIX = f"{SOURCE}/{BATCH}/"
-SERVICE_ACCOUNT, PROJECT, PROJECT_ID = "1234567", "RAPID A", "syn1"
+DATA_MANAGER, PROJECT, PROJECT_ID = "1234567", "RAPID A", "syn1"
 NOTIFY = {"contributors": ["7000001"], "failure": ["3412395"], "success": ["3412396"]}
-# The Synapse user whose STS credentials upload each sidecar, and the account they are in
-UPLOADER, SYNAPSE_ACCOUNT = "7000009", "325565585839"
+TASK = f"intake-{BUCKET}"
+# The Synapse user who submits each sidecar
+UPLOADER = "7000009"
+# The run's token secret, which Invoke writes
+TOKEN_REF = "arn:aws:secretsmanager:us-east-1:111111111111:secret:rapid-dev/run/run"
 RESULTS = os.environ["RESULTS_BUCKET"]
 LOCK = f"locks/{BUCKET}/{PREFIX}lock.json"
 STARTED = "2026-12-10T12:00:00.000Z"
@@ -67,11 +67,10 @@ SYNC = {
     "finalize_memory_mb": 2560,
     "run_timeout_hours": 6,
     "runs_retention_days": 30,
-    "submitter_wait_seconds": 120,
-    "trail_retention_days": 60,
 }
 
 PATIENTS, VISITS, README = "fhir/Patient.ndjson", "registry/visits.csv", "docs/README.txt"
+SUBMISSIONS = "submissions"
 LABS = "registry/labs.csv"
 # The content of `files-missing`'s labs.csv, which the batch leaves out
 LABS_CONTENT = b"subject_id,result\nS0001,7.1\n"
@@ -97,50 +96,38 @@ def folder(name):
 @pytest.fixture(scope="module")
 def definition():
     """
-    The synthesized state machine's definition, in which each Lambda function's ARN is the
-    function's handler ("prepare.handler") and the results bucket's name is RESULTS_BUCKET, as
-    the handlers have it in these tests.
+    The rapid-intake state machine's definition, in which each Lambda function's ARN is its
+    handler ("prepare.handler") and the results bucket's name is RESULTS_BUCKET, as the handlers
+    have it in these tests. Its tasks are compiled from a Synapse template with the bucket's
+    project, as the Pulumi program does.
     """
-    context = json.loads((ROOT / "cdk.json").read_text())["context"]
-    app = cdk.App(context={**context, "aws:cdk:bundling-stacks": []})
-    stack = SyncPipelineStack(
-        app,
-        "pipeline",
-        buckets=[
+    template = {
+        "projects": [
             {
-                "bucket_name": BUCKET,
-                "service_account_id": SERVICE_ACCOUNT,
-                "source_id": SOURCE,
-                "contributor_id": CONTRIBUTOR,
+                "name": PROJECT,
+                "bucket": f"$ref.BucketName.{BUCKET}",
+                "notify": {f: {"user_ids": [int(i) for i in ids]} for f, ids in NOTIFY.items()},
             }
-        ],
-        projects={BUCKET: {"project_name": PROJECT, "notify": NOTIFY}},
-        sync_config=SYNC,
-        synapse_aws_account_id=SYNAPSE_ACCOUNT,
-        alarm_email="alerts@example.org",
-        project_name="rapid",
-        env_name="dev",
-    )
-    resources = Template.from_stack(stack).to_json()["Resources"]
-    names = {"AWS::Partition": "aws"}
-    for logical_id, resource in resources.items():
-        if resource["Type"] == "AWS::Lambda::Function":
-            properties = resource["Properties"]
-            names[logical_id] = properties["Handler"]
-            results = properties.get("Environment", {}).get("Variables", {}).get("RESULTS_BUCKET")
-            if results:
-                names[results["Ref"]] = RESULTS
-
-    def text(value):
-        if isinstance(value, str):
-            return value
-        if "Fn::Join" in value:
-            return "".join(map(text, value["Fn::Join"][1]))
-        logical_id = value["Fn::GetAtt"][0] if "Fn::GetAtt" in value else value["Ref"]
-        return names.get(logical_id, logical_id)
-
-    (machine,) = [r for r in resources.values() if r["Type"] == "AWS::StepFunctions::StateMachine"]
-    return json.loads(text(machine["Properties"]["DefinitionString"]))
+        ]
+    }
+    buckets = [
+        {
+            "bucket_name": BUCKET,
+            "data_manager_id": DATA_MANAGER,
+            "source_id": SOURCE,
+            "contributor_id": CONTRIBUTOR,
+        }
+    ]
+    tasks = {k: v for k, v in compile_tasks(template, buckets).items() if v["kind"] == "intake"}
+    arns = {
+        "prepare": "prepare.handler",
+        "resolve": "sync.resolve_storage",
+        "sync": "sync.handler",
+        "finalize": "finalize.handler",
+        "bucket": RESULTS,
+    }
+    # As the Pulumi program serializes it
+    return json.loads(json.dumps(executor.intake_definition(arns, SYNC, tasks)))
 
 
 class StatesError(Exception):
@@ -239,7 +226,7 @@ class Pipeline:
         self.statuses = {}  # execution ARN → status
         # The names of Task states (a Map's too) whose Lambda raises instead of running
         self.failing = set()
-        self._runs, self._requests = itertools.count(1), itertools.count(1)
+        self._runs = itertools.count(1)
 
     def describe_execution(self, executionArn):
         if executionArn not in self.statuses:
@@ -248,54 +235,39 @@ class Pipeline:
 
     def upload(self, name, sidecar=None, files=None, uploader=UPLOADER):
         """
-        Upload a batch as a contributor (the Synapse user uploader) does with Synapse STS
-        credentials: its files, then its sidecar (by default the fixture's own), whose CloudTrail
-        record the recorder (submitter.record) then gets. Returns S3's "Object Created" event
-        detail, which starts an execution.
+        Upload a batch as a contributor (the Synapse user uploader) does with tools/contribute.py:
+        its files to S3, then its sidecar (by default the fixture's own) submitted, as
+        _sidecar.json, to the project's submissions folder. Returns the submission, which the
+        run's invocation names.
         """
         default_sidecar, default_files = BATCHES[name]
         sidecar = default_sidecar if sidecar is None else sidecar
         prefix = folder(name)
         for path, content in (default_files if files is None else files).items():
             self.s3.put(BUCKET, prefix + path, content)
-        key = prefix + receipt.SIDECAR_SUFFIX
         body = sidecar if isinstance(sidecar, str) else json.dumps(sidecar)
-        self.s3.put(BUCKET, key, body.encode())
-        request_id = f"REQUEST{next(self._requests)}"
-        session = f"sts-{uploader}-syn7000002"
-        submitter.record(
-            {
-                "detail": {
-                    "requestID": request_id,
-                    "eventTime": "2026-12-10T12:00:00Z",
-                    "eventName": "PutObject",
-                    "userIdentity": {
-                        "type": "AssumedRole",
-                        "principalId": f"AROAEXAMPLE:{session}",
-                        "arn": f"arn:aws:sts::{SYNAPSE_ACCOUNT}:assumed-role/Synapse/{session}",
-                    },
-                    "requestParameters": {"bucketName": BUCKET, "key": key},
-                }
-            },
-            None,
-        )
-        version = self.s3.objects[(BUCKET, key)]
-        return {
-            "bucket": {"name": BUCKET},
-            "object": {"key": key, "size": version["size"], "version-id": version["version"]},
-            "request-id": request_id,
-            "reason": "PutObject",
-        }
+        submissions = self.syn.entity(SUBMISSIONS)["id"]
+        return self.syn.submit(submissions, receipt.SIDECAR_SUFFIX, body.encode(), uploader)
 
-    def run(self, detail):
-        """An execution started with the event detail: its runId, status, the states it entered."""
+    def run(self, submission):
+        """
+        An execution started, as Invoke starts it, for the submission: its runId, status, the
+        states it entered.
+        """
         run_id = f"run-{next(self._runs)}"
-        arn = f"arn:aws:states:us-east-1:111111111111:execution:SyncStateMachine:{run_id}"
+        arn = f"arn:aws:states:us-east-1:111111111111:execution:rapid-dev-intake:{run_id}"
         context = {"Execution": {"Id": arn, "Name": run_id, "StartTime": STARTED}}
         execution = {"runId": run_id, "states": [], "status": "SUCCEEDED", "cause": None}
+        invocation = {
+            "taskId": TASK,
+            "taskRunId": f"taskrun-{run_id}",
+            "tokenRef": TOKEN_REF,
+            "traceparent": "",
+            "submission": submission,
+        }
         self.statuses[arn] = "RUNNING"
         try:
-            self._walk(self.definition, detail, context, execution["states"])
+            self._walk(self.definition, invocation, context, execution["states"])
         except StatesError as e:
             execution.update(status="FAILED", error=e.error, cause=e.cause)
         self.statuses[arn] = execution["status"]
@@ -446,9 +418,6 @@ class PipelineSynapse(FakeSynapse):
         self.record_sets = {}  # ID → the kwargs each version was stored with
         self.messages = []  # the body of each POST /message
 
-    def login(self, authToken, silent):
-        pass
-
     async def rest_post_async(self, uri, body=None, endpoint=None, retry_policy=None):
         if uri != "/message":
             return await super().rest_post_async(uri, body=body, endpoint=endpoint)
@@ -510,26 +479,31 @@ def pipeline(definition, monkeypatch, validator):
     """The pipeline, each Lambda module's AWS and Synapse clients patched to the fakes."""
     s3, syn = FakeS3(), PipelineSynapse()
     _World.current = syn
-    # What tools/setup_synapse_projects.py sets up: the service account's project, its only
-    # upload location (on the bucket, not STS), and the project's intake-reports folder
+    # What the apply executor sets up: the data manager's project, its only upload location (on
+    # the bucket, not STS), and the project's intake-reports and submissions folders
     syn.entities[(None, PROJECT)] = {
         "id": PROJECT_ID,
         "type": "project",
-        "created_by": SERVICE_ACCOUNT,
+        "created_by": DATA_MANAGER,
     }
     syn.upload_locations = [42]
     syn.locations[42] = {"bucket": BUCKET, "type": StorageLocationType.EXTERNAL_S3, "sts": False}
     syn.readable.add(42)
     syn.entities[(PROJECT_ID, sync.REPORT_FOLDER)] = {"id": syn.new_id(), "type": "folder"}
+    syn.entities[(PROJECT_ID, SUBMISSIONS)] = {"id": syn.new_id(), "type": "folder"}
     pipeline = Pipeline(definition, s3, syn)
 
-    for module in (prepare, submitter, finalize):
+    for module in (prepare, finalize):
         monkeypatch.setattr(module, "s3", s3)
     monkeypatch.setattr(prepare, "sfn", pipeline)
-    monkeypatch.setattr(sync, "secrets", FakeSecrets())
+    for module in (prepare, sync):
+        monkeypatch.setattr(module, "secrets", FakeSecrets())
+    # Prepare's client and sync's (Finalize's too) are both synapseclient.Synapse
     monkeypatch.setattr(sync.synapseclient, "Synapse", lambda **_: syn)
-    for module in (indexer, sync, report):
+    for module in (prepare, indexer, sync, report):
         monkeypatch.setattr(module, "find_entity_id", fake_find_entity_id)
+    monkeypatch.setattr(prepare, "Project", FakeProject)
+    monkeypatch.setattr(prepare, "File", FakeFile)
     for name, fake in [
         ("Project", FakeProject),
         ("StorageLocation", FakeStorageLocation),
@@ -543,10 +517,6 @@ def pipeline(definition, monkeypatch, validator):
         ("multipart_upload_string_async", fake_upload),
     ]:
         monkeypatch.setattr(report, name, fake)
-    # Each upload's CloudTrail record is written before its run starts: WaitForSubmitter finds
-    # it at once
-    monkeypatch.setenv("SUBMITTER_WAIT_SECONDS", "0")
-    monkeypatch.setenv("SYNAPSE_AWS_ACCOUNT_ID", SYNAPSE_ACCOUNT)
     sync._clients.clear()
     indexer.folder_ids.clear()
     yield pipeline
@@ -575,8 +545,9 @@ def locks(pipeline):
 
 def test_a_new_batch_registers_every_file_and_publishes_its_report(pipeline):
     sidecar, files = BATCHES["good"]
+    submission = pipeline.upload("good")
 
-    execution = pipeline.run(pipeline.upload("good"))
+    execution = pipeline.run(submission)
 
     assert execution["status"] == "SUCCEEDED"
     assert execution["states"] == [
@@ -584,7 +555,6 @@ def test_a_new_batch_registers_every_file_and_publishes_its_report(pipeline):
         "CheckBusy",
         "ResolveStorage",
         "CheckRejected",
-        "WaitForSubmitter",
         "SyncFiles",
         "Finalize",
         "CheckOutcome",
@@ -596,10 +566,14 @@ def test_a_new_batch_registers_every_file_and_publishes_its_report(pipeline):
 
     syn = pipeline.syn
     activity_id = outcome["activityId"]
-    version = pipeline.s3.objects[(BUCKET, PREFIX + "_sidecar.json")]["version"]
-    assert syn.activities[activity_id]["used"][0]["url"] == (
-        f"https://{BUCKET}.s3.amazonaws.com/{PREFIX}_sidecar.json?versionId={version}"
-    )
+    # The run's provenance used the sidecar version it read, in the submissions folder
+    assert syn.activities[activity_id]["used"][0]["reference"] == {
+        "targetId": submission["sidecarEntityId"],
+        "targetVersionNumber": submission["versionNumber"],
+    }
+    # Every stage logged in with the run's token; Prepare never read the bucket
+    assert set(syn.logins) == {f"pat-{TOKEN_REF}"}
+    assert not [k for b, k in pipeline.s3.objects if b == BUCKET and k.endswith("_sidecar.json")]
     attribution = {
         "sourceId": SOURCE,
         "batchId": BATCH,
@@ -678,22 +652,26 @@ def test_a_rejected_sidecar_over_a_registered_batch_leaves_its_report_and_files(
     assert all(len(syn.record_sets[k]) == n for k, n in report_versions.items())
     # Each file keeps its ID, versions and annotations
     assert {path: syn.entity(PREFIX + path) for path in registered} == before
-    # and its provenance still names the sidecar its run read, now an earlier version of the key
-    url = syn.activities[first["activityId"]]["used"][0]["url"]
-    key, _, version = url.removeprefix(f"https://{BUCKET}.s3.amazonaws.com/").partition(
-        "?versionId="
-    )
-    read = pipeline.s3.get_object(Bucket=BUCKET, Key=key, VersionId=version)
-    assert json.loads(read["Body"].read()) == BATCHES["good"][0]
+    # and its provenance still names the sidecar its run read, now an earlier version of the
+    # submitted file
+    reference = syn.activities[first["activityId"]]["used"][0]["reference"]
+    entity = syn.by_id(reference["targetId"])
+    assert entity["versions"] == reference["targetVersionNumber"] + 1
+    read = syn.handles[entity["history"][reference["targetVersionNumber"]]["handle_id"]]
+    assert json.loads(read["body"]) == BATCHES["good"][0]
 
 
 def test_a_batch_resumed_by_someone_else_keeps_its_first_uploader(pipeline):
-    pipeline.run(pipeline.upload("good"))
+    first = pipeline.upload("good")
+    pipeline.run(first)
 
-    # Another user sends the same sidecar again, e.g. to resume the batch after a failure
-    resumed = pipeline.outcome(pipeline.run(pipeline.upload("good", files={}, uploader="7000123")))
+    # Another user sends the same sidecar again, e.g. to resume the batch after a failure:
+    # Synapse keeps the same bytes as the same version, whose uploader is the first
+    again = pipeline.upload("good", files={}, uploader="7000123")
+    resumed = pipeline.outcome(pipeline.run(again))
 
-    assert resumed["submittedBy"] == "7000123"  # who sent the sidecar that started this run
+    assert again == first
+    assert resumed["submittedBy"] == UPLOADER
     assert results(resumed) == {path: ("REGISTERED", "unchanged") for path in BATCHES["good"][1]}
     assert {
         pipeline.syn.entity(PREFIX + path)["annotations"]["submittedBy"][0]
@@ -768,8 +746,11 @@ def test_a_rejected_batch_registers_nothing_and_its_report_says_why(
     syn = pipeline.syn
     report_versions = {k: len(v) for k, v in syn.record_sets.items()}
     syn.messages.clear()
-    # A rejected sidecar's report is named after its folder
+    # A rejected sidecar's report is named after its folder: an unreadable one names none, so
+    # its folder is the bucket's root
     batch_id = "_" + folder(name).rstrip("/").replace("/", "_")
+    if name == "reject-invalid-json":
+        batch_id = "_root"
 
     execution = pipeline.run(pipeline.upload(name))
 
@@ -806,14 +787,14 @@ def test_a_rejected_batch_registers_nothing_and_its_report_says_why(
 
 def test_a_run_while_another_holds_the_batch_lock_is_turned_away(pipeline, monkeypatch):
     turned_away = []
-    wait = submitter.wait
+    resolve_storage = sync.resolve_storage
 
-    def upload_again_then_wait(event, context):
+    def invoke_again_then_resolve(event, context):
         assert locks(pipeline) == [LOCK]
         turned_away.append(pipeline.run(pipeline.upload("good")))
-        return wait(event, context)
+        return resolve_storage(event, context)
 
-    monkeypatch.setattr(submitter, "wait", upload_again_then_wait)
+    monkeypatch.setattr(sync, "resolve_storage", invoke_again_then_resolve)
 
     first = pipeline.run(pipeline.upload("good"))
 
@@ -832,7 +813,6 @@ def test_a_run_while_another_holds_the_batch_lock_is_turned_away(pipeline, monke
     [
         # No storage: Finalize has no project to report to
         ("ResolveStorage", False),
-        ("WaitForSubmitter", True),
         # A batch of the Map: the Map fails
         ("SyncFile", True),
     ],
@@ -860,3 +840,17 @@ def test_a_caught_error_still_reaches_finalize_which_records_it_and_releases_the
         assert outcome["published"] is None
         assert syn.record_sets == {}
     assert locks(pipeline) == []
+
+
+def test_a_submission_outside_the_submissions_folder_fails_the_run_at_prepare(pipeline):
+    # A file elsewhere in the project, which an invocation could name
+    syn = pipeline.syn
+    submission = syn.submit(PROJECT_ID, receipt.SIDECAR_SUFFIX, b"{}", UPLOADER)
+
+    execution = pipeline.run(submission)
+
+    # Not caught: there is no batch to report on, and nothing is locked or written
+    assert (execution["status"], execution["error"]) == ("FAILED", "InvalidSidecarError")
+    assert execution["states"] == ["Prepare"]
+    assert not [k for b, k in pipeline.s3.objects if b == RESULTS]
+    assert syn.record_sets == {} and syn.messages == []

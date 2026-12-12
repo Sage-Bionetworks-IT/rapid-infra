@@ -15,7 +15,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from opentelemetry.trace import StatusCode
 
 import telemetry
-from src.dashboard import SYNAPSE_STATUSES
+from dashboard import SYNAPSE_STATUSES
 
 ENDPOINT = "https://xray.us-east-1.amazonaws.com/v1/traces"
 

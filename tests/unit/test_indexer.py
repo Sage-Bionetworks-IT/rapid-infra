@@ -255,14 +255,14 @@ def test_a_file_whose_link_failed_is_linked_by_the_next_run(syn):
     assert _index(syn)["message"] == "unchanged"
 
 
-def test_create_activity_uses_the_url():
+def test_create_activity_uses_the_sidecar_version():
     world = FakeSynapse()
     activity_id = indexer.create_activity(
         world,
         name="intake src-01 b-01",
         description="RAPID intake run run-1",
-        url="https://provider-a.s3.amazonaws.com/src-01/b-01/_sidecar.json",
-        url_name="urn:uuid:5f0c6a1e-2b7d-4c39-9a51-0d2e8f4b7c10",
+        entity_id="syn77",
+        version=2,
     )
     assert world.activities[activity_id] == {
         "id": activity_id,
@@ -270,9 +270,8 @@ def test_create_activity_uses_the_url():
         "description": "RAPID intake run run-1",
         "used": [
             {
-                "concreteType": "org.sagebionetworks.repo.model.provenance.UsedURL",
-                "name": "urn:uuid:5f0c6a1e-2b7d-4c39-9a51-0d2e8f4b7c10",
-                "url": "https://provider-a.s3.amazonaws.com/src-01/b-01/_sidecar.json",
+                "concreteType": "org.sagebionetworks.repo.model.provenance.UsedEntity",
+                "reference": {"targetId": "syn77", "targetVersionNumber": 2},
                 "wasExecuted": False,
             }
         ],
@@ -412,38 +411,38 @@ def test_resolve_storage_location_missing(syn, locations):
         indexer.resolve_storage_location(syn, "syn1", "provider-a")
 
 
-SERVICE_ACCOUNT = "1234567"
-PROJECT = {"id": "syn1", "type": "project", "created_by": SERVICE_ACCOUNT}
+DATA_MANAGER = "1234567"
+PROJECT = {"id": "syn1", "type": "project", "created_by": DATA_MANAGER}
 
 
 def test_resolve_storage_finds_project_by_name_and_its_location(syn):
     syn.entities[(None, "RAPID A")] = PROJECT
     syn.upload_locations = [9]
     _add_location(syn, 9, "provider-a")
-    assert indexer.resolve_storage(syn, "RAPID A", "provider-a", SERVICE_ACCOUNT) == ("syn1", 9)
+    assert indexer.resolve_storage(syn, "RAPID A", "provider-a", DATA_MANAGER) == ("syn1", 9)
 
 
-def test_resolve_storage_takes_only_a_project_the_service_account_created(syn):
-    # A project made by hand and shared with the service account, which the setup script never
+def test_resolve_storage_takes_only_a_project_the_data_manager_created(syn):
+    # A project made by hand and shared with the data manager, which the apply executor never
     # set up
     syn.entities[(None, "RAPID A")] = {**PROJECT, "created_by": "7000003"}
     syn.upload_locations = [9]
     _add_location(syn, 9, "provider-a")
-    with pytest.raises(indexer.IndexingError, match="not created by the service account 1234567"):
-        indexer.resolve_storage(syn, "RAPID A", "provider-a", SERVICE_ACCOUNT)
+    with pytest.raises(indexer.IndexingError, match="not created by the data manager 1234567"):
+        indexer.resolve_storage(syn, "RAPID A", "provider-a", DATA_MANAGER)
 
 
 def test_resolve_storage_never_creates_the_project(syn):
-    with pytest.raises(indexer.IndexingError, match="setup_synapse_projects.py"):
-        indexer.resolve_storage(syn, "RAPID A", "provider-a", SERVICE_ACCOUNT)
+    with pytest.raises(indexer.IndexingError, match="The apply executor creates it: run the"):
+        indexer.resolve_storage(syn, "RAPID A", "provider-a", DATA_MANAGER)
     assert syn.entities == {}
 
 
 @pytest.mark.parametrize("locations", [None, [1]])
 def test_resolve_storage_never_creates_the_location(syn, locations):
-    # No setting yet, or Synapse default storage (1): the setup script has not run
+    # No setting yet, or Synapse default storage (1): the apply executor has not run
     syn.entities[(None, "RAPID A")] = PROJECT
     syn.upload_locations = locations
-    with pytest.raises(indexer.IndexingError, match="setup_synapse_projects.py"):
-        indexer.resolve_storage(syn, "RAPID A", "provider-a", SERVICE_ACCOUNT)
+    with pytest.raises(indexer.IndexingError, match="The apply executor sets it up"):
+        indexer.resolve_storage(syn, "RAPID A", "provider-a", DATA_MANAGER)
     assert syn.upload_locations == locations and syn.locations == {}

@@ -8,7 +8,7 @@ The data stays in the provider's bucket, and Synapse holds files that point at i
 | [Sharing matches config, and nothing else](#sharing-matches-config) | The [setup script](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/setup_synapse_projects.py) removes every principal that config does not list, except the [service account](../reference/glossary.md#service-account). | [`project_acl`](../reference/schemas.md#project.project_acl), [`sts_acl`](../reference/schemas.md#project.sts_acl) and [`report_acl`](../reference/schemas.md#project.report_acl) |
 | [An upload never reads, deletes or replaces a data file](#what-the-bucket-allows-an-upload) | Three deny statements of the [bucket policy](#what-the-bucket-allows-an-upload) | the [bucket stack](../reference/glossary.md#bucket-stack) |
 | [A sidecar sent again cannot change its batch](#a-sidecar-may-be-sent-again) | [Prepare](run.md#prepare) compares the [sidecar](../reference/glossary.md#sidecar) with the first version S3 kept. | the [bucket stack](../reference/glossary.md#bucket-stack), which turns on versioning |
-| [The pipeline writes only to its service account's projects](#the-service-account-is-the-boundary) | The setup script and the pipeline act only on projects that the bucket's service account created. | [`service_account_id`](../reference/schemas.md#bucket.service_account_id) |
+| [The pipeline writes only to its service account's projects](#the-service-account-is-the-boundary) | The setup script and the pipeline act only on projects that the bucket's service account created. | [`data_manager_id`](../reference/schemas.md#bucket.data_manager_id) |
 | [The pipeline never reads a data file](#the-pipelines-own-access) | No function's role allows the read. | the [pipeline stack](../reference/glossary.md#pipeline-stack) |
 
 ## Uploading and reading are separate grants
@@ -69,7 +69,7 @@ A sidecar is exempt from [`DenyStsOverwrite`](https://github.com/Sage-Bionetwork
 
 ## The service account is the boundary
 
-Each bucket names the Synapse user that the pipeline acts as for it, its [`service_account_id`](../reference/schemas.md#bucket.service_account_id).
+Each bucket names the Synapse user that the pipeline acts as for it, its [`data_manager_id`](../reference/schemas.md#bucket.data_manager_id).
 
 - **Certified.** The account must be a [certified](../reference/glossary.md#certified-user) Synapse user, since an uncertified user can create a project but not the [`sts`](../reference/glossary.md#sts-folder) folder or any file.
 - **The creator of the project.** The [setup script](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/setup_synapse_projects.py) creates each project, its storage locations and its folders as the [service account](../reference/glossary.md#service-account), and the pipeline logs in as the same account.

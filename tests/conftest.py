@@ -1,9 +1,7 @@
-import json
 import os
 import sys
 from pathlib import Path
 
-import aws_cdk as cdk
 import pytest
 
 # Lambda handlers import their siblings and telemetry.py (which bundling copies in from src/) as
@@ -13,7 +11,11 @@ for _dir in (
     ROOT / "src" / "lambda_prepare",
     ROOT / "src" / "lambda_sync",
     ROOT / "src" / "lambda_explorer",
+    ROOT / "src" / "lambda_invoke",
+    ROOT / "src" / "lambda_apply",
     ROOT / "src",
+    # The Pulumi program's modules (dashboard.py, executor.py), which import as it runs them
+    ROOT / "infra",
 ):
     if str(_dir) not in sys.path:
         sys.path.insert(0, str(_dir))
@@ -36,6 +38,9 @@ os.environ.update(
     RUN_LOG_GROUPS="prepare-logs,sync-logs,finalize-logs",
     STATE_MACHINE_LOG_GROUP="machine-logs",
     SPANS_LOG_GROUP="aws/spans",
+    # Read by the Invoke function
+    SECRET_PREFIX="rapid-dev/run",
+    TOKEN_KEY_ARN="arn:aws:kms:us-east-1:111111111111:key/token",
 )
 os.environ.pop("AWS_PROFILE", None)
 
@@ -68,13 +73,3 @@ def pytest_collection_modifyitems(items):
     for item in items:
         if "validator" in getattr(item, "fixturenames", ()):
             item.add_marker(pytest.mark.integration)
-
-
-@pytest.fixture
-def app():
-    """
-    A CDK app with cdk.json's feature flags, as `cdk synth` uses, that skips asset bundling
-    (no Docker, no pip) for template assertions.
-    """
-    context = json.loads((ROOT / "cdk.json").read_text())["context"]
-    return cdk.App(context={**context, "aws:cdk:bundling-stacks": []})

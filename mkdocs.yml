@@ -28,6 +28,7 @@ nav:
       - Adding a provider: develop/add-a-provider.md
       - Changing the configuration: develop/change-config.md
       - Deploying: develop/deploy.md
+      - "Design: rapid-infra as a Synapse executor": design/executor-model.md
   - Reference:
       - reference/index.md
       - Configuration and records: reference/schemas.md

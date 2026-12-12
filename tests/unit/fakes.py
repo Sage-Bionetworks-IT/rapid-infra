@@ -9,6 +9,7 @@ import hashlib
 import io
 import itertools
 import json
+import os
 from types import SimpleNamespace
 
 from botocore.exceptions import ClientError
@@ -113,7 +114,8 @@ def _http_error(status):
 class FakeSynapse:
     """
     In-memory Synapse behind the fake synapseclient.models classes below, which tests patch in:
-    entities by (parent, name), file handles, the project's upload setting and storage locations.
+    entities by (parent, name), file handles, the project's upload setting and storage locations,
+    and the files users submit (submit()), each version with its bytes and uploader.
     The fakes' methods are keyword-only, like the real ones (whose tracing wrapper rejects
     positional arguments). FakeSynapse is also the `syn` passed to indexer, for its REST calls.
     Projects and storage locations can only be read: the indexer must never create them.
@@ -134,7 +136,38 @@ class FakeSynapse:
         self._activity_ids = itertools.count(1)
         self.links = []  # (entity ID, activity ID): PUT generatedBy
         self.generated_by = {}  # (entity ID, version) -> activity ID
+        self.logins = []  # each login's auth token
+        self.submissions = []  # each submit()'s {"sidecarEntityId", "versionNumber"}
         self._next = 100
+
+    def login(self, authToken, silent):
+        self.logins.append(authToken)
+
+    def submit(self, parent_id, name, body, user):
+        """
+        The user's File(path=<name>, parent_id=parent_id).store() of body, as Synapse keeps it: a
+        new version unless body has the current version's MD5, whose version and uploader stay
+        as they were. Returns the submission, {"sidecarEntityId", "versionNumber"}.
+        """
+        md5 = hashlib.md5(body).hexdigest()
+        entity = self.entities.get((parent_id, name))
+        if entity is None or self.handles[entity["handle_id"]]["contentMd5"] != md5:
+            handle_id = str(len(self.handles) + 1)
+            self.handles[handle_id] = {
+                "contentMd5": md5,
+                "contentSize": len(body),
+                "contentType": "application/json",
+                "body": body,
+            }
+            if entity is None:
+                entity = {"id": self.new_id(), "type": "file", "versions": 0, "history": {}}
+                self.entities[(parent_id, name)] = entity
+            entity["versions"] += 1
+            entity["handle_id"] = handle_id
+            entity["history"][entity["versions"]] = {"handle_id": handle_id, "modified_by": user}
+        submission = {"sidecarEntityId": entity["id"], "versionNumber": entity["versions"]}
+        self.submissions.append(submission)
+        return submission
 
     def new_id(self):
         self._next += 1
@@ -267,22 +300,37 @@ class FakeFile:
         create_or_update=True,
         download_file=True,
         annotations=None,
+        version_number=None,
+        path=None,
     ):
-        assert download_file is False or id is None, "indexer must never download"
+        # Only Prepare downloads (the sidecar), into the directory it names
+        assert download_file is False or id is None or path, "indexer must never download"
         self.id, self.parent_id, self.name = id, parent_id, name
         self.data_file_handle_id, self.synapse_store = data_file_handle_id, synapse_store
-        self.create_or_update, self.file_handle, self.version_number = create_or_update, None, None
+        self.create_or_update, self.file_handle = create_or_update, None
+        self.version_number, self.download_file, self.path = version_number, download_file, path
         self.annotations, self.force_version = annotations or {}, True
 
     def get(self, *, synapse_client):
         w = client(synapse_client)
         entity = w.by_id(self.id)
+        ((self.parent_id, self.name),) = [k for k, e in w.entities.items() if e is entity]
         if entity["type"] != "file":
             # As synapseclient's File.get() of another entity type: no file handle
             self.data_file_handle_id = self.file_handle = None
             return self
-        self.data_file_handle_id, self.version_number = entity["handle_id"], entity["versions"]
-        handle = w.handles[entity["handle_id"]]
+        handle_id, version = entity["handle_id"], entity["versions"]
+        if "history" in entity:
+            # A submitted file: the version asked for, else the latest, and its uploader
+            version = self.version_number or version
+            handle_id = entity["history"][version]["handle_id"]
+            self.modified_by = entity["history"][version]["modified_by"]
+        self.data_file_handle_id, self.version_number = handle_id, version
+        handle = w.handles[handle_id]
+        if self.download_file and self.path:
+            self.path = os.path.join(self.path, self.name)
+            with open(self.path, "wb") as f:
+                f.write(handle["body"])
         self.file_handle = SimpleNamespace(
             content_md5=handle["contentMd5"],
             content_size=handle["contentSize"],

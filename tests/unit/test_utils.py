@@ -29,13 +29,13 @@ VALID = {
     "BUCKETS": [
         {
             "bucket_name": "rapid-test-a",
-            "service_account_id": "1234567",
+            "data_manager_id": "1234567",
             "source_id": "src-01",
             "contributor_id": "org-01",
         },
         {
             "bucket_name": "rapid-test-b",
-            "service_account_id": "1234567",
+            "data_manager_id": "1234567",
             "source_id": "src.02_x",
             "contributor_id": "org-02",
         },
@@ -243,7 +243,7 @@ def test_missing_project_name_rejected():
             {"BUCKETS__0__synapse_owners": {"user_ids": ["jdoe"]}},
             r"BUCKETS\[0\].synapse_owners.user_ids\[0\]: 'jdoe' is not of type 'integer'",
         ),
-        ({"BUCKETS__1__service_account_id": "TODO"}, r"BUCKETS\[1\].service_account_id: "),
+        ({"BUCKETS__1__data_manager_id": "TODO"}, r"BUCKETS\[1\].data_manager_id: "),
         ({"AWS_ACCOUNT": "dnt-dev"}, "AWS_ACCOUNT: "),
         # A misspelled key
         ({"SYNC__max_concurency": 5}, r"SYNC: .* \('max_concurency' was unexpected\)"),
@@ -306,6 +306,6 @@ def test_missing_source_or_contributor_rejected(field):
 
 def test_missing_service_account_rejected():
     config = copy.deepcopy(VALID)
-    del config["BUCKETS"][1]["service_account_id"]
-    with pytest.raises(ValueError, match=r"BUCKETS\[1\]: 'service_account_id' is a required"):
+    del config["BUCKETS"][1]["data_manager_id"]
+    with pytest.raises(ValueError, match=r"BUCKETS\[1\]: 'data_manager_id' is a required"):
         validate_config(config)

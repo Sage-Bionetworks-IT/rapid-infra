@@ -20,8 +20,8 @@ TOKEN = {
 class FakeS3:
     """
     A provider bucket as upload credentials see it: an object is created only with
-    If-None-Match: * (DenyStsOverwrite), except a sidecar, and S3 answers 412 where the key
-    exists, or 409 to a write that conflicts with another in flight.
+    If-None-Match: * (DenyStsOverwrite), and S3 answers 412 where the key exists, or 409 to a
+    write that conflicts with another in flight.
     """
 
     def __init__(self):
@@ -32,7 +32,7 @@ class FakeS3:
         self.conflicts = 0  # the number of writes to answer 409
 
     def _create(self, operation, bucket, key, body, acl, if_none_match):
-        if acl != contribute.ACL or (if_none_match is None and not key.endswith("_sidecar.json")):
+        if acl != contribute.ACL or if_none_match is None:
             raise client_error("AccessDenied", operation)
         if self.conflicts:
             self.conflicts -= 1
@@ -42,10 +42,9 @@ class FakeS3:
         self.objects[key] = body
         self.uploads.append((bucket, key, {"operation": operation, "ACL": acl}))
 
-    def put_object(self, Bucket, Key, Body, ACL=None, IfNoneMatch=None, ContentType=None):
+    def put_object(self, Bucket, Key, Body, ACL=None, IfNoneMatch=None):
         body = Body if isinstance(Body, bytes) else Body.read()
         self._create("PutObject", Bucket, Key, body, ACL, IfNoneMatch)
-        self.uploads[-1][2]["ContentType"] = ContentType
 
     def create_multipart_upload(self, Bucket, Key, ACL=None):
         upload_id = f"upload-{len(self.parts) + 1}"
@@ -65,21 +64,39 @@ class FakeS3:
         self.aborted.append(Key)
 
 
+SYN = object()  # the logged-in client every Synapse call must be made with
+
+
 @pytest.fixture
 def s3(monkeypatch):
-    s3, folders = FakeS3(), []
+    s3, folders, submitted = FakeS3(), [], []
 
     class FakeFolder:
         def __init__(self, id):
             folders.append(id)
 
         def get_sts_storage_token(self, permission, output_format, synapse_client):
-            assert permission == "read_write"
+            assert permission == "read_write" and synapse_client is SYN
             return TOKEN
 
+    class FakeFile:
+        """A File stored by path: Synapse names it after the path's file."""
+
+        def __init__(self, path, parent_id):
+            self.path, self.parent_id = Path(path), parent_id
+
+        def store(self, *, synapse_client):
+            assert synapse_client is SYN
+            # What was uploaded to the bucket when the sidecar was submitted
+            uploaded = [key for _, key, _ in s3.uploads]
+            submitted.append((self.parent_id, self.path.name, self.path.read_bytes(), uploaded))
+            self.id, self.version_number = "syn900", len(submitted)
+            return self
+
     monkeypatch.setattr(contribute, "Folder", FakeFolder)
+    monkeypatch.setattr(contribute, "File", FakeFile)
     monkeypatch.setattr(contribute.boto3, "client", lambda *a, **kw: s3)
-    s3.folders = folders
+    s3.folders, s3.submitted = folders, submitted
     return s3
 
 
@@ -99,17 +116,16 @@ def batch(tmp_path):
     return tmp_path
 
 
-def test_uploads_every_file_then_the_sidecar_last_under_its_name(s3, batch):
-    url = contribute.contribute(None, "syn123", batch)
+def test_uploads_every_file_then_submits_the_sidecar_last_under_its_name(s3, batch):
+    submission = contribute.contribute(SYN, "syn123", "syn124", batch)
     assert s3.folders == ["syn123"]
-    assert [key for _, key, _ in s3.uploads] == [
-        "src-1/batch1/a.txt",
-        "src-1/batch1/nested/b.txt",
-        "src-1/batch1/batch1_sidecar.json",
-    ]
+    files = ["src-1/batch1/a.txt", "src-1/batch1/nested/b.txt"]
+    assert [key for _, key, _ in s3.uploads] == files
     assert all(b == "provider-a" and x["ACL"] == contribute.ACL for b, _, x in s3.uploads)
-    assert s3.uploads[-1][2]["ContentType"] == "application/json"
-    assert url == URL
+    # The sidecar goes to the submissions folder through Synapse, after every file, never to S3
+    ((parent, name, _, uploaded),) = s3.submitted
+    assert (parent, name, uploaded) == ("syn124", "batch1_sidecar.json", files)
+    assert submission == ("syn900", 1)
 
 
 def test_leaves_out_what_the_rddc_generator_does_not_describe(s3, batch):
@@ -118,33 +134,29 @@ def test_leaves_out_what_the_rddc_generator_does_not_describe(s3, batch):
     (batch / ".DS_Store").write_text("x")
     (batch / "nested" / ".hidden").mkdir()
     (batch / "nested" / ".hidden" / "c.txt").write_text("c")
-    contribute.contribute(None, "syn123", batch)
-    assert [key for _, key, _ in s3.uploads] == [
-        "src-1/batch1/a.txt",
-        "src-1/batch1/nested/b.txt",
-        "src-1/batch1/batch1_sidecar.json",
-    ]
+    contribute.contribute(SYN, "syn123", "syn124", batch)
+    assert [key for _, key, _ in s3.uploads] == ["src-1/batch1/a.txt", "src-1/batch1/nested/b.txt"]
+    assert [name for _, name, _, _ in s3.submitted] == ["batch1_sidecar.json"]
 
 
 def test_each_file_and_the_sidecar_arrive_with_their_bytes(s3, batch):
-    contribute.contribute(None, "syn123", batch)
-    assert s3.objects == {
-        "src-1/batch1/a.txt": b"a",
-        "src-1/batch1/nested/b.txt": b"b",
-        "src-1/batch1/batch1_sidecar.json": (batch / "batch1_sidecar.json").read_bytes(),
-    }
+    contribute.contribute(SYN, "syn123", "syn124", batch)
+    assert s3.objects == {"src-1/batch1/a.txt": b"a", "src-1/batch1/nested/b.txt": b"b"}
+    assert [body for _, _, body, _ in s3.submitted] == [
+        (batch / "batch1_sidecar.json").read_bytes()
+    ]
 
 
-def test_run_again_it_skips_the_files_in_the_bucket_and_sends_the_same_sidecar(s3, batch, capsys):
+def test_run_again_it_skips_the_files_in_the_bucket_and_submits_the_same_sidecar(s3, batch, capsys):
     # The contributor runs the command again after a failure: what is in the bucket stays, and
     # the same sidecar resumes the batch
     s3.objects["src-1/batch1/a.txt"] = b"a, as uploaded earlier"
-    contribute.contribute(None, "syn123", batch)
+    contribute.contribute(SYN, "syn123", "syn124", batch)
 
     assert s3.objects["src-1/batch1/a.txt"] == b"a, as uploaded earlier"
-    assert [key for _, key, _ in s3.uploads] == [
-        "src-1/batch1/nested/b.txt",
-        "src-1/batch1/batch1_sidecar.json",
+    assert [key for _, key, _ in s3.uploads] == ["src-1/batch1/nested/b.txt"]
+    assert [(p, n, b) for p, n, b, _ in s3.submitted] == [
+        ("syn124", "batch1_sidecar.json", (batch / "batch1_sidecar.json").read_bytes())
     ]
     assert (
         "skipped s3://provider-a/src-1/batch1/a.txt: it is in the bucket" in capsys.readouterr().out
@@ -154,7 +166,7 @@ def test_run_again_it_skips_the_files_in_the_bucket_and_sends_the_same_sidecar(s
 def test_a_large_file_goes_up_in_parts_and_is_created_only_where_none_is(s3, batch, monkeypatch):
     monkeypatch.setattr(contribute, "PART_SIZE", 4)
     (batch / "large.bin").write_bytes(b"0123456789")
-    contribute.contribute(None, "syn123", batch)
+    contribute.contribute(SYN, "syn123", "syn124", batch)
 
     assert s3.objects["src-1/batch1/large.bin"] == b"0123456789"
     (parts,) = [p for p in s3.parts.values() if len(p) > 1]
@@ -167,7 +179,7 @@ def test_a_large_file_in_the_bucket_is_skipped_and_its_parts_abandoned(s3, batch
     monkeypatch.setattr(contribute, "PART_SIZE", 4)
     (batch / "large.bin").write_bytes(b"0123456789")
     s3.objects["src-1/batch1/large.bin"] = b"earlier"
-    contribute.contribute(None, "syn123", batch)
+    contribute.contribute(SYN, "syn123", "syn124", batch)
 
     assert s3.objects["src-1/batch1/large.bin"] == b"earlier"
     assert s3.aborted == ["src-1/batch1/large.bin"]
@@ -175,7 +187,7 @@ def test_a_large_file_in_the_bucket_is_skipped_and_its_parts_abandoned(s3, batch
 
 def test_a_write_that_conflicts_with_another_is_tried_again(s3, batch):
     s3.conflicts = 1
-    contribute.contribute(None, "syn123", batch)
+    contribute.contribute(SYN, "syn123", "syn124", batch)
     assert s3.objects["src-1/batch1/a.txt"] == b"a"
 
 
@@ -193,15 +205,15 @@ def test_needs_exactly_one_sidecar_at_the_top(s3, batch, sidecars, found):
     for name in sidecars:
         (batch / name).write_text(_sidecar())
     with pytest.raises(ValueError, match=f"exactly one \\*_sidecar.json.*found: {found}$"):
-        contribute.contribute(None, "syn123", batch)
-    assert s3.folders == [] and s3.uploads == []
+        contribute.contribute(SYN, "syn123", "syn124", batch)
+    assert s3.folders == [] and s3.uploads == [] and s3.submitted == []
 
 
 def test_sidecar_must_be_a_json_object(s3, batch):
     (batch / "batch1_sidecar.json").write_text("[]")
     with pytest.raises(ValueError, match="JSON object"):
-        contribute.contribute(None, "syn123", batch)
-    assert s3.uploads == []
+        contribute.contribute(SYN, "syn123", "syn124", batch)
+    assert s3.uploads == [] and s3.submitted == []
 
 
 @pytest.mark.parametrize(
@@ -216,28 +228,32 @@ def test_sidecar_must_be_a_json_object(s3, batch):
 def test_url_must_be_an_s3_folder(s3, batch, url):
     (batch / "batch1_sidecar.json").write_text(_sidecar(url=url))
     with pytest.raises(ValueError, match="url must be"):
-        contribute.contribute(None, "syn123", batch)
-    assert s3.folders == [] and s3.uploads == []
+        contribute.contribute(SYN, "syn123", "syn124", batch)
+    assert s3.folders == [] and s3.uploads == [] and s3.submitted == []
 
 
 def test_url_bucket_must_be_the_sts_tokens(s3, batch):
     (batch / "batch1_sidecar.json").write_text(_sidecar(url="s3://provider-b/src-1/batch1/"))
     with pytest.raises(ValueError, match="bucket provider-b.*credentials for provider-a"):
-        contribute.contribute(None, "syn123", batch)
-    assert s3.uploads == []
+        contribute.contribute(SYN, "syn123", "syn124", batch)
+    assert s3.uploads == [] and s3.submitted == []
 
 
 @pytest.mark.parametrize("token", ["a-pat", None], ids=["exported", "not set: ~/.synapseConfig"])
 def test_logs_in_with_an_exported_token_before_the_config_file(monkeypatch, token):
-    logins = []
+    logins, calls = [], []
 
     class FakeSynapse:
         def login(self, **kwargs):
             logins.append(kwargs)
 
     monkeypatch.setattr(contribute.synapseclient, "Synapse", FakeSynapse)
-    monkeypatch.setattr(contribute, "contribute", lambda *args: None)
-    monkeypatch.setattr(sys, "argv", ["contribute.py", "--sts-folder", "syn1", "./batch"])
+    monkeypatch.setattr(contribute, "contribute", lambda *args: calls.append(args[1:]))
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["contribute.py", "--sts-folder", "syn1", "--submissions-folder", "syn2", "./batch"],
+    )
     if token:
         monkeypatch.setenv("SYNAPSE_AUTH_TOKEN", token)
     else:
@@ -246,3 +262,4 @@ def test_logs_in_with_an_exported_token_before_the_config_file(monkeypatch, toke
     contribute.main()
 
     assert logins == [{"authToken": token}]
+    assert calls == [("syn1", "syn2", "./batch")]

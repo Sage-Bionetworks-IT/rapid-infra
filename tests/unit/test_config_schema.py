@@ -11,7 +11,7 @@ import receipt
 import report
 import sync
 from src.config_schema import bundle
-from src.dashboard import OUTCOMES, STATUSES
+from dashboard import OUTCOMES, STATUSES
 from src.synapse_template import NOTIFY_LISTS, PERMISSIONS, find_refs, load_template
 from src.utils import load_context_config
 

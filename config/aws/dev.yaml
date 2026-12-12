@@ -13,7 +13,7 @@ BUCKETS:
     # this bucket's project (tools/setup_synapse_projects.py logs in as it), since only a storage
     # location's creator can index into it. Its personal access token (PAT) is the GitHub secret
     # SYNAPSE_AUTH_TOKEN_<id>.
-    service_account_id: "3631461"  # rapid-dev-infra-service
+    data_manager_id: "3631461"  # rapid-dev-infra-service
     # The source this bucket is registered for (a placeholder here). Every sidecar's sourceId
     # must equal it; it labels every file and names each batch's report. Each batch's S3 folder
     # is <source_id>/<batchId>/, the RDDC batch location
