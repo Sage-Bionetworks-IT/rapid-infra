@@ -145,6 +145,7 @@ def test_good_batch(s3):
         "notify": {},
         "receiptKey": "runs/run-1/receipt.json",
         "itemsKey": "runs/run-1/items.json",
+        "mapResultsPrefix": "runs/run-1/map",
         "itemCount": 3,
         "rejected": False,
         "busy": False,

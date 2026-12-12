@@ -94,6 +94,11 @@
       "description": "The files to register, in the results bucket: `runs/<runId>/items.json`; empty when the batch is rejected.",
       "type": "string"
     },
+    "mapResultsPrefix": {
+      "title": "Map results",
+      "description": "Where the Distributed Map writes its results, for Finalize: `runs/<runId>/map` in the results bucket.",
+      "type": "string"
+    },
     "itemCount": {
       "title": "Item count",
       "description": "How many files are listed for registering.",
@@ -128,6 +133,7 @@
     "notify",
     "receiptKey",
     "itemsKey",
+    "mapResultsPrefix",
     "itemCount",
     "rejected",
     "busy"
