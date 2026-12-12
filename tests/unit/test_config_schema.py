@@ -8,9 +8,10 @@ import yaml
 from jsonschema import Draft7Validator
 
 import receipt
+import report
 import sync
 from src.config_schema import bundle
-from src.synapse_template import PERMISSIONS, find_refs, load_template
+from src.synapse_template import NOTIFY_LISTS, PERMISSIONS, find_refs, load_template
 from src.utils import load_context_config
 
 sys.path.insert(0, str(Path(__file__).parents[2] / "tools"))
@@ -94,7 +95,7 @@ def test_the_acl_levels_are_the_permissions():
 
 
 def test_the_report_rows_columns_are_the_receipts():
-    assert list(DEFINITIONS["ReportRow"]["properties"]) == receipt._COLUMNS
+    assert list(DEFINITIONS["ReportRow"]["properties"]) == receipt._COLUMNS == report.COLUMNS
 
 
 def test_the_file_annotations_are_the_runs():
@@ -103,3 +104,11 @@ def test_the_file_annotations_are_the_runs():
     fields = {name for found in receipt._FIELDS.values() for name in found}
     owned = {*receipt.ANNOTATION_KEYS, *sync._ATTRIBUTION}
     assert owned - fields <= documented <= owned
+
+
+def test_the_notify_lists_are_the_templates():
+    assert list(DEFINITIONS["Notify"]["properties"]) == list(NOTIFY_LISTS)
+
+
+def test_the_outcomes_are_the_reports():
+    assert [value["const"] for value in DEFINITIONS["Outcome"]["oneOf"]] == list(report.RECIPIENTS)

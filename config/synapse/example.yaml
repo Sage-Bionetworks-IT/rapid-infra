@@ -9,3 +9,10 @@ projects:
       edit:                          # view, download, edit, edit_delete or admin
         team_ids: [1000001]          # Synapse team IDs
         user_ids: [2000001]          # Synapse user IDs
+    notify:                          # optional: messaged after each run, at most 50
+      contributors:                  # distinct IDs in all
+        user_ids: [2000001]
+      failure:
+        team_ids: [1000005]
+      success:
+        user_ids: [2000002]

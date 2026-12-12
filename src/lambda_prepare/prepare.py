@@ -6,13 +6,14 @@ Input (the state machine's payload):
     {"detail": <the EventBridge event's detail: {"bucket": {"name"}, "object": {"key"}, ...}>,
      "runId", "executionArn",
      "sources": {<bucket>: {"project_name", "source_id", "contributor_id",
-                            "service_account_id", "pat_secret_arn"}}}
+                            "service_account_id", "pat_secret_arn",
+                            "notify": {"contributors", "failure", "success"}}}}
 Output, the run context:
     {"runId", "executionArn", "bucket", "prefix", "sidecarKey",
-     "sidecarVersionId", "sourceId", "contributorId", "batchId", "sidecarId", "sidecarVersion",
-     "projectName", "runAsPrincipalId", "patSecretArn", "notify",
-     "annotationKeys", "receiptKey", "itemsKey", "mapResultsPrefix", "itemCount", "rejected",
-     "busy"}
+     "sidecarVersionId", "sourceId", "contributorId", "batchId", "sidecarId",
+     "sidecarVersion", "projectName", "runAsPrincipalId", "patSecretArn",
+     "notify", "annotationKeys", "receiptKey", "itemsKey", "mapResultsPrefix", "itemCount",
+     "rejected", "busy"}
 
 1. Open the sidecar (its key, size and version; not yet its content) and take its folder's lock.
    If a running execution holds it, return busy: true and do nothing else.

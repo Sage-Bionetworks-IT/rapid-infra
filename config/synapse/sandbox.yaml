@@ -5,3 +5,8 @@ projects:
     project_acl:
       edit:
         team_ids: [3629180]
+    # Optional: the Synapse teams and users messaged after each run (at most 50 in all)
+    notify:
+      contributors: {}
+      failure: {}
+      success: {}

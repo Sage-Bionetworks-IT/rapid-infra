@@ -16,7 +16,7 @@
     {
       "const": "FAILED",
       "title": "Failed",
-      "description": "A step failed, or a file is `ERROR` in a batch that was not rejected. The execution fails, which emails `ALARM_EMAIL`."
+      "description": "A step failed, a file is `ERROR` in a batch that was not rejected, or the report could not be published. The execution fails, which emails `ALARM_EMAIL`."
     }
   ]
 }

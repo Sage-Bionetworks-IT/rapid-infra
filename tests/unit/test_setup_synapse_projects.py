@@ -1,4 +1,5 @@
 import importlib.util
+import inspect
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -6,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 import yaml
 from synapseclient.core.exceptions import SynapseHTTPError
+from synapseclient.models import StorageLocation
 
 ROOT = Path(__file__).parents[2]
 _spec = importlib.util.spec_from_file_location("setup", ROOT / "tools/setup_synapse_projects.py")
@@ -40,7 +42,8 @@ class FakeSynapse:
         self.token_users = {}  # PAT -> the user it logs in as (absent: self.user)
         self.logins = []  # the PATs logged in with
         self.uncertified = set()
-        self.teams = {3629180}  # Synapse's teams; every other ID in a test is a user
+        self.teams = {3629180, 3412395}  # Synapse's teams; every other ID in a test is a user
+        self.unmessageable = set()  # teams the user may not message
         self._next = 100
 
     def login(self, *, authToken, silent):
@@ -49,6 +52,9 @@ class FakeSynapse:
 
     def restGET(self, uri):
         path, _, ids = uri.partition("?ids=")
+        if path.endswith("/membershipStatus"):
+            team = int(path.split("/")[2])
+            return {"canSendEmail": team not in self.unmessageable}
         if path == "/userGroupHeaders/batch":
             headers = [
                 {"ownerId": i, "isIndividual": int(i) not in self.teams} for i in ids.split(",")
@@ -155,8 +161,10 @@ class FakeFolder:
 
 
 class FakeStorageLocation:
-    def __init__(self, *, storage_type, bucket, sts_enabled=None):
-        self.bucket, self.sts = bucket, bool(sts_enabled)
+    def __init__(self, **kwargs):
+        # The fakes take only arguments the real models' constructors take
+        inspect.signature(StorageLocation).bind(**kwargs)
+        self.bucket, self.sts = kwargs["bucket"], bool(kwargs["sts_enabled"])
 
     def store(self, *, synapse_client):
         # Synapse returns the user's existing identical location
@@ -213,6 +221,7 @@ def test_creates_the_project_on_the_deployed_bucket_with_the_sts_shim(syn):
     location_id = syn.locations[("rapid-test-a", False)]
     sts_location_id = syn.locations[("rapid-test-a", True)]
     sts_folder_id = syn.folders[(project_id, "sts")]
+    report_folder_id = syn.folders[(project_id, "intake-reports")]
     assert result == {
         "name": "RAPID A",
         "project_id": project_id,
@@ -220,15 +229,26 @@ def test_creates_the_project_on_the_deployed_bucket_with_the_sts_shim(syn):
         "storage_location_id": location_id,
         "sts_folder_id": sts_folder_id,
         "sts_location_id": sts_location_id,
+        "report_folder_id": report_folder_id,
     }
     assert syn.settings[project_id] == [location_id]
     assert syn.settings[sts_folder_id] == [sts_location_id]
     assert syn.children(sts_folder_id) == {}
+    # The reports folder has the project's upload setting: nothing is uploaded through it
+    assert report_folder_id not in syn.settings
+
+
+def test_finds_an_existing_intake_reports_folder(syn):
+    project_id = syn.create_project("RAPID A")
+    report_folder_id = syn.create_folder("intake-reports", project_id)
+    result = setup.setup_project(syn, SERVICE_ACCOUNT, PROJECT, BUCKET)
+    assert result["report_folder_id"] == report_folder_id
+    assert set(syn.children(project_id)) == {"sts", "intake-reports"}
 
 
 def test_custom_sts_folder_name(syn):
     setup.setup_project(syn, SERVICE_ACCOUNT, {**PROJECT, "sts_folder": "contribute"}, BUCKET)
-    assert set(syn.children(syn.projects["RAPID A"])) == {"contribute"}
+    assert set(syn.children(syn.projects["RAPID A"])) == {"contribute", "intake-reports"}
 
 
 def test_non_empty_sts_folder_is_a_setup_error(syn):
@@ -300,6 +320,16 @@ def test_acl_must_not_list_the_service_account(syn):
     with pytest.raises(setup.SetupError, match="lists the service account"):
         setup.setup_project(syn, SERVICE_ACCOUNT, project, BUCKET)
     assert syn.acl_writes == 0
+
+
+def test_a_notify_team_the_service_account_cannot_message_is_a_setup_error(syn):
+    syn.unmessageable.add(3412395)
+    project = {**PROJECT, "notify": {"failure": {"team_ids": [3412395]}}}
+    with pytest.raises(
+        setup.SetupError, match="notify.failure: the service account 1234567 may not message"
+    ):
+        setup.setup_project(syn, SERVICE_ACCOUNT, project, BUCKET)
+    assert syn.projects == {}
 
 
 def test_principals_of_the_wrong_kind_are_a_setup_error_before_any_change(syn):
@@ -421,6 +451,7 @@ def test_main_sets_up_every_project_and_writes_the_job_summary(syn, monkeypatch,
     }
     assert "`rapid-test-a`" in summary.read_text()
     assert "`rapid-test-b`" in summary.read_text()
+    assert syn.folders[(syn.projects["RAPID A"], "intake-reports")] in summary.read_text()
     # Both buckets have the same service account: one login
     assert syn.logins == [f"pat-{SERVICE_ACCOUNT}"]
 

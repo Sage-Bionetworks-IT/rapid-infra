@@ -1,13 +1,15 @@
 """
-The sync execution's Synapse steps: two handlers in the sync bundle, which also holds finalize.py.
+The sync execution's Synapse steps: two handlers in the sync bundle, which also holds finalize.py
+and report.py (Finalize logs in with _synapse() too).
 
 resolve_storage  once per execution, before the Map:
-    Input:  the run context (prepare.py): {"bucket", "prefix", "sidecarKey",
-            "projectName", "patSecretArn", "rejected", ...}
-    Output: {"projectId", "dataStorageLocationId", "activityId"}
+    Input:  the run context (prepare.py): {"bucket", "prefix", "sidecarKey", "sourceId",
+            "batchId", "projectName", "patSecretArn", "rejected", ...}
+    Output: {"projectId", "dataStorageLocationId", "reportFolderId", "activityId"}
     The bucket's project and its storage location on the bucket (indexer.resolve_storage),
-    looked up once rather than per file. Never created here: tools/setup_synapse_projects.py
-    sets them up after every deploy; missing, it raises IndexingError (not retried).
+    looked up once rather than per file, and the project's intake-reports folder, where
+    Finalize puts the run's report. Never created here: tools/setup_synapse_projects.py sets
+    them up after every deploy; missing, it raises IndexingError (not retried).
     activityId is the run's own new provenance activity, which used the sidecar's https
     URL; None for a rejected batch.
 
@@ -37,8 +39,9 @@ from urllib.parse import quote
 
 import boto3
 import synapseclient
+from synapseclient.operations import find_entity_id
 
-from indexer import create_activity, folder_ids, index_file
+from indexer import IndexingError, create_activity, folder_ids, index_file
 from indexer import resolve_storage as resolve_synapse_storage
 
 logger = logging.getLogger()
@@ -59,9 +62,12 @@ _ATTRIBUTION = (
     "submittedBy",
 )
 
+# The project-root folder of batch reports, which tools/setup_synapse_projects.py creates
+REPORT_FOLDER = "intake-reports"
+
 # A Synapse call that keeps failing (5xx, 429, connection errors) is retried for about a minute,
 # not synapseclient's 20-30 minutes, so it fails that file rather than its batch's whole Lambda.
-# A call's own retry_policy still overrides these.
+# A call's own retry_policy (report.py's MESSAGE_RETRY) still overrides these.
 synapseclient.client.STANDARD_RETRY_PARAMS["retries"] = 6
 synapseclient.client.STANDARD_RETRY_ASYNC_PARAMS["retry_max_wait_before_failure"] = 60
 
@@ -76,6 +82,7 @@ def resolve_storage(event, _context):
     try:
         syn = _synapse(secret_arn)
         project_id, location_id = resolve_synapse_storage(syn, project_name, bucket)
+        report_folder_id = _report_folder(syn, project_id)
         activity_id = None if event["rejected"] else _activity(syn, event)
     except Exception:
         _clients.pop(secret_arn, None)
@@ -83,6 +90,7 @@ def resolve_storage(event, _context):
     result = {
         "projectId": project_id,
         "dataStorageLocationId": location_id,
+        "reportFolderId": report_folder_id,
         "activityId": activity_id,
     }
     logger.info(
@@ -91,6 +99,16 @@ def resolve_storage(event, _context):
         )
     )
     return result
+
+
+def _report_folder(syn, project_id: str) -> str:
+    folder_id = find_entity_id(REPORT_FOLDER, project_id, synapse_client=syn)
+    if folder_id is None:
+        raise IndexingError(
+            f"Project {project_id} has no '{REPORT_FOLDER}' folder. "
+            "tools/setup_synapse_projects.py creates it (CI runs it after every deploy)"
+        )
+    return folder_id
 
 
 def _activity(syn, run: dict) -> str:

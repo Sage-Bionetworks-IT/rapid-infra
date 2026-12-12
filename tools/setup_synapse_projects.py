@@ -9,7 +9,8 @@ that gives the service account.
 Never create a provider's project by hand: until its upload destination is set, a new project
 stores uploads in Synapse's default S3 bucket, where RAPID data must not go. For each project,
 idempotently, as its bucket's service account, once verify_principals() has checked in Synapse
-that each of its team IDs is a team and each user ID a user, before any change:
+that each of its team IDs is a team and each user ID a user, and that the service account may
+message each notify team, before any change:
 
 1. The project, found by name or created (the service account becomes its administrator).
    Renaming it in the template makes a new project: rename it in Synapse first.
@@ -19,10 +20,12 @@ that each of its team IDs is a team and each user ID a user, before any change:
 3. The STS "shim" folder (the project's sts_folder, default "sts"): empty, with an STS location
    on the whole bucket, from which contributors with edit and delete access get read-write STS
    credentials.
-4. Its sharing settings, made to match the project's project_acl, as CloudFormation does a stack's
+4. The intake-reports folder (REPORT_FOLDER) at the project root, where each batch's report
+   goes, apart from the data. The pipeline finds it by name, and never creates it.
+5. The project's sharing settings, made to match the project's project_acl, as CloudFormation does a stack's
    resources: each principal in it gets exactly its permission level, and every other principal
    (anyone shared by hand, public access) is removed, except the service account.
-5. apply_project_template(): placeholder for the rest of the project setup.
+6. apply_project_template(): placeholder for the rest of the project setup.
 
 Each project is set up as the service account in its bucket stack's SynapseServiceAccountId
 output (the bucket's service_account_id), logged in with the personal access token (PAT) in
@@ -63,6 +66,10 @@ from src.synapse_template import (  # noqa: E402
 )
 
 logger = logging.getLogger(__name__)
+
+# Each project's folder of batch reports; ResolveStorage (src/lambda_sync/sync.py) finds it by
+# this name
+REPORT_FOLDER = "intake-reports"
 
 
 class SetupError(Exception):
@@ -167,7 +174,7 @@ def setup_project(syn, current_user: str, project: dict, bucket: dict) -> dict:
             f"{bucket['SynapseServiceAccountId']} in s3://{bucket_name}'s owner.txt: the sync "
             "could not use the storage location"
         )
-    verify_principals(syn, project)
+    verify_principals(syn, project, current_user)
     try:
         project_id = ensure_project(syn, name)
         # Straight after creation: nothing can be uploaded to the project before this
@@ -175,6 +182,8 @@ def setup_project(syn, current_user: str, project: dict, bucket: dict) -> dict:
         sts_folder_id = find_entity_id(sts_folder, project_id, synapse_client=syn)
         sts_folder_id = sts_folder_id or _create_folder(syn, sts_folder, project_id)
         sts_location_id = ensure_only_location(syn, Folder(id=sts_folder_id), bucket_name, sts=True)
+        report_folder_id = find_entity_id(REPORT_FOLDER, project_id, synapse_client=syn)
+        report_folder_id = report_folder_id or _create_folder(syn, REPORT_FOLDER, project_id)
         acl_changes = ensure_acl(
             syn, Project(id=project_id), project.get("project_acl", {}), current_user
         )
@@ -189,7 +198,7 @@ def setup_project(syn, current_user: str, project: dict, bucket: dict) -> dict:
             ) from e
         raise
     logger.info(
-        "✓ %s: %s on s3://%s, upload location %s; STS folder %s %s (location %s)",
+        "✓ %s: %s on s3://%s, upload location %s; STS folder %s %s (location %s); %s %s",
         name,
         project_id,
         bucket_name,
@@ -197,6 +206,8 @@ def setup_project(syn, current_user: str, project: dict, bucket: dict) -> dict:
         sts_folder,
         sts_folder_id,
         sts_location_id,
+        REPORT_FOLDER,
+        report_folder_id,
     )
     for change in acl_changes:
         logger.info("  sharing %s", change)
@@ -207,14 +218,17 @@ def setup_project(syn, current_user: str, project: dict, bucket: dict) -> dict:
         "storage_location_id": location_id,
         "sts_folder_id": sts_folder_id,
         "sts_location_id": sts_location_id,
+        "report_folder_id": report_folder_id,
     }
 
 
-def verify_principals(syn, project: dict) -> None:
+def verify_principals(syn, project: dict, current_user: str) -> None:
     """
     Check in Synapse that each of the project's team IDs is a team (POST /teamList) and each
     user ID a user (GET /userGroupHeaders/batch), as the template states them: synth cannot
-    tell, since teams and users share one ID space. Raises one SetupError naming every mismatch.
+    tell, since teams and users share one ID space. Also checks that the service account may
+    message each notify team (canSendEmail): Synapse would skip a team it may not message, and
+    email only the sender. Raises one SetupError naming every problem.
     """
     where = {}
     for at, kind, principal in principals(project):
@@ -228,6 +242,13 @@ def verify_principals(syn, project: dict) -> None:
         problems += [
             f"{where['team', t]}: {t} is not a Synapse team" for t in teams if t not in known
         ]
+        for team in sorted(t for t in known if where["team", t].startswith("notify.")):
+            status = syn.restGET(f"/team/{team}/member/{current_user}/membershipStatus")
+            if not status["canSendEmail"]:
+                problems.append(
+                    f"{where['team', team]}: the service account {current_user} may not "
+                    f"message team {team}"
+                )
     if users:
         found = syn.restGET(f"/userGroupHeaders/batch?ids={','.join(map(str, users))}")["children"]
         known = {int(header["ownerId"]) for header in found if header["isIndividual"]}
@@ -343,15 +364,15 @@ def _report(template: str, results: list, failures: list) -> None:
     lines = [
         f"### Synapse projects ({template})",
         "",
-        "| Project | ID | Bucket | Upload location | STS folder |",
-        "|---|---|---|---|---|",
+        f"| Project | ID | Bucket | Upload location | STS folder | {REPORT_FOLDER} |",
+        "|---|---|---|---|---|---|",
     ]
     lines += [
         f"| {r['name']} | {r['project_id']} | `{r['bucket']}` | {r['storage_location_id']} "
-        f"| {r['sts_folder_id']} (location {r['sts_location_id']}) |"
+        f"| {r['sts_folder_id']} (location {r['sts_location_id']}) | {r['report_folder_id']} |"
         for r in results
     ]
-    lines += [f"| {p['name']} | ✗ {e} | | | |" for p, e in failures]
+    lines += [f"| {p['name']} | ✗ {e} | | | | |" for p, e in failures]
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a") as f:
