@@ -380,8 +380,9 @@ class SyncPipelineStack(cdk.Stack):
             payload_response_only=True,
             result_path="$.storage",
         )
-        # The first matching retrier applies: missing setup (no project, or no location on the
-        # bucket) fails at once; anything else (Synapse 5xx, throttling) is retried
+        # The first matching retrier applies: missing setup (no project, a project the service
+        # account did not create, no intake-reports folder, or no location on the bucket) fails at
+        # once; anything else (Synapse 5xx, throttling) is retried
         resolve_storage.add_retry(errors=["IndexingError"], max_attempts=0)
         resolve_storage.add_retry(
             errors=["States.TaskFailed"],
@@ -559,7 +560,7 @@ class SyncPipelineStack(cdk.Stack):
 
         # -------------------
         # Who uploaded each sidecar: a trail of sidecar writes only → EventBridge rule →
-        # the recorder (submitter.record) → submitters/<bucket>/<key>/<versionId>.json, which
+        # the recorder (submitter.record) → submitters/<bucket>/<key>/<requestID>.json, which
         # WaitForSubmitter reads
         # -------------------
         self.trail_bucket = s3.Bucket(

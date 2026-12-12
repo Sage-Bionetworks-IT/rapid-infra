@@ -4,6 +4,12 @@ from aws_cdk import aws_s3 as s3
 from aws_cdk import custom_resources as cr
 from constructs import Construct
 
+# aws:userid of a Synapse STS session: "<role ID>:<session name>", the session name being
+# sts-<user ID>-<entity ID> (Synapse's StsManagerImpl). The pattern matches only the session
+# name because Synapse creates its temporary-credentials role per release, under a generated name
+# and ID
+STS_SESSION_USERID = "*:sts-*"
+
 
 class SynapseBucketStack(cdk.Stack):
     """
@@ -12,19 +18,31 @@ class SynapseBucketStack(cdk.Stack):
 
     The CDK form of s3-synapse-sync's s3-synapse-sync-bucket.j2, minus its Lambda notification
     wiring: the bucket sends every event to EventBridge, and the sync pipeline's rule picks out
-    sidecar uploads. That also removes the template's two-pass deploy.
+    sidecar uploads, so the stack deploys in one pass where the template needs two.
 
     - Bucket policy: Synapse's AWS account may list the bucket and read/write objects, as
       Synapse needs for uploads/downloads through Synapse clients
+    - Synapse STS sessions (upload credentials, which Synapse issues for the whole
+      bucket with read, list, write and delete) get only what uploading needs:
+      - DenyStsRead: no s3:GetObject* on any object. STS sessions never read data; Synapse's own
+        sessions (downloads, workers) are not STS sessions, so they are unaffected
+      - DenyStsDelete: no s3:DeleteObject* on any object
+      - DenyStsOverwrite: an object is created only with If-None-Match: *, so no upload replaces
+        an object, except a sidecar sent again to resume its batch
+    - Versioned, so every version of every object is kept
+    - Synapse's whole AWS account, STS sessions included:
+      - DenySynapseOwnerFileWrite: no s3:PutObject* or s3:DeleteObject* on a key ending in
+        owner.txt, at the root or under any prefix. Synapse never needs to write or delete an
+        owner.txt; this stack writes the root one as this account
     - owner.txt at the root, listing the Synapse users/teams allowed to create a storage
       location on the bucket (always including the bucket's service account)
     - CORS for browser uploads from synapse.org
     - The bucket is retained when the stack is deleted
     - `data_store_tags` (config DATA_STORE_TAGS) on the bucket, e.g. Vanta's data classification
 
-    Its Synapse project (config/synapse/{env}.yaml) is set up from this stack's outputs by
-    tools/setup_synapse_projects.py, which CI runs after every deploy: never create it by hand,
-    since a new project uploads to Synapse's default storage.
+    The bucket's Synapse project (config/synapse/{env}.yaml) is set up from this stack's outputs
+    by tools/setup_synapse_projects.py, which CI runs after every deploy. Never create the project
+    by hand: a new project uploads to Synapse's default storage.
     """
 
     def __init__(
@@ -92,6 +110,67 @@ class SynapseBucketStack(cdk.Stack):
                 principals=[synapse],
                 actions=["s3:*Object*", "s3:*MultipartUpload*"],
                 resources=[self.bucket.arn_for_objects("*")],
+            )
+        )
+
+        sts_sessions = {
+            "StringEquals": {"aws:PrincipalAccount": synapse_aws_account_id},
+            "StringLike": {"aws:userid": STS_SESSION_USERID},
+        }
+        # s3:GetObject* also covers HeadObject
+        self.bucket.add_to_resource_policy(
+            iam.PolicyStatement(
+                sid="DenyStsRead",
+                effect=iam.Effect.DENY,
+                principals=[iam.AnyPrincipal()],
+                actions=["s3:GetObject*"],
+                resources=[self.bucket.arn_for_objects("*")],
+                conditions=sts_sessions,
+            )
+        )
+        # Covers DeleteObjectVersion, which Synapse's session policy does not grant anyway, and
+        # the delete marker a DeleteObject would add to a versioned bucket. AbortMultipartUpload
+        # deletes no object and stays allowed
+        self.bucket.add_to_resource_policy(
+            iam.PolicyStatement(
+                sid="DenyStsDelete",
+                effect=iam.Effect.DENY,
+                principals=[iam.AnyPrincipal()],
+                actions=["s3:DeleteObject*"],
+                resources=[self.bucket.arn_for_objects("*")],
+                conditions=sts_sessions,
+            )
+        )
+        # Every write that creates an object (PutObject, CompleteMultipartUpload, CopyObject)
+        # must send If-None-Match: *, so S3 refuses it where the key exists (412).
+        # CreateMultipartUpload and UploadPart take no such header and are exempt. A sidecar may
+        # be sent again to resume its batch; Prepare rejects one whose bytes changed
+        # (https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes-enforce.html)
+        self.bucket.add_to_resource_policy(
+            iam.PolicyStatement(
+                sid="DenyStsOverwrite",
+                effect=iam.Effect.DENY,
+                principals=[iam.AnyPrincipal()],
+                actions=["s3:PutObject"],
+                not_resources=[self.bucket.arn_for_objects("*_sidecar.json")],
+                conditions={
+                    **sts_sessions,
+                    "Null": {"s3:if-none-match": "true"},
+                    "Bool": {"s3:ObjectCreationOperation": "true"},
+                },
+            )
+        )
+        synapse_account = {"StringEquals": {"aws:PrincipalAccount": synapse_aws_account_id}}
+        # Synapse never needs to write or delete an owner.txt. s3:PutObject also authorizes
+        # multipart uploads and copies to the key.
+        self.bucket.add_to_resource_policy(
+            iam.PolicyStatement(
+                sid="DenySynapseOwnerFileWrite",
+                effect=iam.Effect.DENY,
+                principals=[iam.AnyPrincipal()],
+                actions=["s3:PutObject*", "s3:DeleteObject*"],
+                resources=[self.bucket.arn_for_objects("*owner.txt")],
+                conditions=synapse_account,
             )
         )
 

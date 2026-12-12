@@ -9,10 +9,11 @@ then a sidecar into the same folder (any file whose name ends in `_sidecar.json`
 sidecar's arrival indexes every file in the folder into the provider's Synapse project, as
 Synapse files that point at the S3 objects (no data is copied).
 
-Providers upload with **read-write STS credentials** that Synapse issues from an empty `sts`
-"shim" folder in their project ([Synapse STS](https://docs.synapse.org/synapse-docs/compute-directly-on-data-in-synapse-or-s3)),
-so they need a Synapse account with edit and delete access to it (Synapse requires DELETE for
-read-write STS credentials), not AWS credentials.
+Providers upload with **read-write STS credentials** (AWS Security Token Service), not AWS
+account credentials. Synapse issues them from an empty `sts` "shim" folder in the provider's
+project ([Synapse STS](https://docs.synapse.org/synapse-docs/compute-directly-on-data-in-synapse-or-s3)),
+to each principal that the project's `sts_acl` gives `edit_delete` on that folder; Synapse
+requires DELETE for read-write STS credentials ([Access](#access)).
 `tools/contribute.py` does the whole contribution in one command.
 
 ```
@@ -58,7 +59,7 @@ before deployment; every account in the AWS Organization is bootstrapped when it
 
 | Stack | Purpose |
 |---|---|
-| `rapid-{env}-bucket-{bucket_name}` | One per `BUCKETS` entry: the provider's bucket, with Synapse's AWS account and the provider's ARNs in its bucket policy, `owner.txt`, CORS, EventBridge notifications and `DATA_STORE_TAGS`. Retained on stack deletion. Its Synapse project is set up after the deploy (below) |
+| `rapid-{env}-bucket-{bucket_name}` | One per `BUCKETS` entry: the provider's bucket, with Synapse's AWS account and the provider's ARNs in its bucket policy (which narrows Synapse STS sessions, [Access](#access)), `owner.txt`, CORS, EventBridge notifications and `DATA_STORE_TAGS`. Retained on stack deletion. Its Synapse project is set up after the deploy (below) |
 | `rapid-{env}-pipeline` | The sidecar rule, state machine, Prepare, Sync and Finalize Lambdas, a Synapse PAT secret per service account, results bucket, the sidecar trail (CloudTrail) with its log bucket and the uploader recorder, and alarms. Shared by all buckets |
 
 Adding a provider is a config change: a `BUCKETS` entry in `config/aws/{env}.yaml` and its
@@ -94,26 +95,55 @@ message each `notify` team (`canSendEmail`). Then, for each project, the script:
    so rename it in Synapse first.
 2. Creates the external S3 storage location on the deployed bucket (`BucketName`) and makes it
    the project's **only** upload destination (replacing any other, including Synapse's default
-   storage). Synapse checks the bucket's `owner.txt` for the service account, which is why this
-   runs after the deploy.
-3. Creates the empty STS "shim" folder (`sts_folder`, default `sts`), with an STS location on the
-   whole bucket: contributors with edit and delete access on it get read-write STS credentials to
-   upload.
+   storage). Synapse checks that the bucket's `owner.txt` lists the service account, and the
+   deploy writes that file, so the script runs after the deploy.
+3. Creates the empty STS "shim" folder (`sts_folder`, default `sts`) and makes the folder's
+   sharing settings match the project's `sts_acl` exactly; the folder keeps its own settings and
+   does not inherit the project's. The script then gives the folder an STS location on the
+   whole bucket. Each principal that `sts_acl` gives `edit_delete` can get read-write STS
+   credentials to upload; with no `sts_acl`, only the service account can get them.
 4. Creates the `intake-reports` folder at the project root, where every batch's
    [report](#the-report) goes. The folder is kept apart from the data folders. The pipeline
-   finds the folder by name and never creates it.
-5. Makes the project's sharing settings match its `project_acl`, the way CloudFormation makes a stack
-   match its template. Each team or user in the `project_acl` gets exactly its permission level (`view`,
-   `download`, `edit`, `edit_delete` or `admin`, as in Synapse's sharing dialog), and anyone else
-   (shared by hand, public access) is removed. The service account's own access is never
-   changed. Share projects in the template, not in Synapse: changes made by hand are undone.
-6. `apply_project_template()`: a placeholder for the rest of the project setup (teams, folder
-   permissions, folder structures),
-   along the lines of [htan2_project_setup](https://github.com/ncihtan/htan2_project_setup).
+   finds the folder by name and never creates it. With a `report_acl`, the folder gets its own
+   sharing settings: the project's `project_acl` and `report_acl` together, a principal in both
+   at the higher level. Without one, the folder has the project's, and any of its own are removed.
+5. Makes the project's sharing settings match its `project_acl`, the way CloudFormation makes a
+   stack match its template. Each team or user in the `project_acl` gets exactly its permission
+   level (`view`, `download`, `edit`, `edit_delete` or `admin`, as in Synapse's sharing
+   dialog), and anyone else (shared by hand, public access) is removed. The service account's
+   own access is never changed. Share projects in the template, not in Synapse: changes made by
+   hand are undone.
 
-The job summary lists each project's ID, bucket, upload location, STS folder and
-`intake-reports` folder. A project that fails (say, its bucket stack is missing from the
-outputs) does not stop the others; fix it and use "Re-run failed jobs".
+The job summary lists each project's ID, bucket, upload location, STS folder, the STS folder's
+sharing and `intake-reports` folder. The log also has each sharing change. A project that fails
+(say, its bucket stack is missing from the outputs) does not stop the others; fix the cause,
+then use "Re-run failed jobs".
+
+### Access
+
+- Projects are created only by the setup script, never by hand
+  ([The provider's Synapse project](#the-providers-synapse-project)). A project of the
+  template's name that the service account did not create is neither set up nor indexed into.
+- `view` on the project (`project_acl`) shows its files' metadata and its reports' names. Opening
+  or downloading a report takes `download`, from the project's `project_acl` or its `report_acl`,
+  which shares the `intake-reports` folder and not the files.
+- Upload credentials come only from the `sts` folder, whose sharing settings are its own: the
+  project's `sts_acl` and the service account. Only the principals in `sts_acl` get upload
+  (read-write STS) credentials, which Synapse issues only with `edit_delete`; with no `sts_acl`,
+  only the service account does.
+- Synapse issues upload credentials for the whole bucket, with read, list, write and delete. So
+  the bucket policy gives Synapse STS sessions (Synapse's AWS account, `aws:userid` `*:sts-*`)
+  only what uploading needs: `DenyStsRead` denies them `s3:GetObject*` on every object. All of
+  Synapse's account is denied `s3:PutObject*` and `s3:DeleteObject*` on every key ending in
+  `owner.txt` (`DenySynapseOwnerFileWrite`: Synapse never needs to write or delete an
+  `owner.txt`; the deploy writes the root one).
+- STS sessions cannot delete or replace an object. `DenyStsDelete` denies them
+  `s3:DeleteObject*`. `DenyStsOverwrite` denies them any write that creates an object
+  (`PutObject`, `CompleteMultipartUpload`, `CopyObject`) without `If-None-Match: *`, with which
+  S3 refuses a key that exists (412). A sidecar is exempt, so that the same sidecar can be sent
+  again to resume its batch; Prepare rejects a sidecar whose bytes differ from its first
+  version's.
+- Provider buckets are versioned, so S3 keeps every version of every object.
 
 ### Alarms
 
@@ -237,13 +267,17 @@ To upload with other tools, get the credentials yourself
 note:
 
 - **Every write needs the `bucket-owner-full-control` ACL** (`aws s3 cp … --acl
-  bucket-owner-full-control`, boto3 `ExtraArgs={"ACL": "bucket-owner-full-control"}`, rclone
-  `acl = bucket-owner-full-control`). Synapse's STS policy requires it; it is a no-op on our
-  buckets, which own every object (`BucketOwnerEnforced`), but writes without it are denied.
-  No bucket setting can supply it.
-- Credentials last 12 hours and cover the **whole bucket**: anywhere can be written, and an
-  overwrite or delete of an already-indexed file leaves Synapse pointing at changed or missing
-  data.
+  bucket-owner-full-control`, boto3 `ACL="bucket-owner-full-control"`). Synapse's STS policy
+  requires it; it is a no-op on our buckets, which own every object (`BucketOwnerEnforced`),
+  but writes without it are denied. No bucket setting can supply it.
+- **Every write of a file needs `If-None-Match: *`** (boto3 `put_object(…, IfNoneMatch="*")`,
+  or `complete_multipart_upload(…, IfNoneMatch="*")` for a multipart upload), with which S3
+  refuses a key that exists (412); a write without it is denied. boto3's `upload_file` cannot
+  send it. AWS CLI v2's `aws s3 cp … --no-overwrite` sends it, and skips a key that exists
+  without saying so. The sidecar is the one key that may be written without it.
+- Credentials last 12 hours and cover the **whole bucket**: they create any key but an
+  `owner.txt`, only where no object is, and delete nothing. They cannot read any object
+  ([Access](#access)).
 - Write the sidecar last.
 - Do not upload through the Synapse website into the `sts` folder: those files would land at
   keys Synapse chooses and live in the shim, not the index.
@@ -254,7 +288,7 @@ Synapse only enables STS on a folder, never a project (`400 Can only enable STS 
 only on an empty folder, and with no other storage location. Files in an STS folder cannot
 be moved to a folder with another storage location. So the `sts` folder only vends
 credentials, and indexed files go elsewhere in the project on a non-STS location on the same
-bucket: their Synapse path is their S3 key, and curators can reorganize them freely.
+bucket: their Synapse path is their S3 key, and they can be reorganized freely in Synapse.
 
 ## The sidecar
 
@@ -462,17 +496,18 @@ bills $0.10 per 100,000 data events, one per sidecar upload. The trail's logs, w
 validation, are in a private, retained bucket with S3-managed encryption (SSE-S3; the
 `SidecarTrailBucketName` output) and expire after `SYNC.trail_retention_days` (365).
 
-For each such event, a recorder Lambda writes
-`submitters/<bucket>/<key>/<version>.json` in the results bucket: the Synapse user ID in the
-Synapse STS session's name (`sts-<user ID>-<entity ID>`), or none for a write with other
-credentials. Before the Map, `WaitForSubmitter` waits up to `SYNC.submitter_wait_seconds` (300;
-at most 840) for the record of the sidecar version the run read; CloudTrail usually delivers
-within 5 minutes. A file keeps the first `submittedBy` it gets: a run gives it the run's uploader
-only if it has none. Without a user the run goes on: the files it registers get no
-`submittedBy` from it, and the sidecar's row is `METADATA_MISSING` with `submittedBy` in its
-`missingMetadata`. Its message gives the cause: a record that names no user means the sidecar
-was "not uploaded with Synapse STS credentials"; no record by then means "CloudTrail's record of
-the upload did not arrive in time".
+For each sidecar write event, a recorder Lambda writes
+`submitters/<bucket>/<key>/<request ID>.json` in the results bucket. The record holds the
+Synapse user ID from the Synapse STS session's name (`sts-<user ID>-<entity ID>`), or no user
+for a write with other credentials. Before the Map, `WaitForSubmitter` waits up to
+`SYNC.submitter_wait_seconds` (300; at most 840) for the record of the upload that started the
+run (the same S3 request ID); CloudTrail usually delivers within 5 minutes. A file keeps the
+first `submittedBy` it gets: a run gives it the run's uploader only if it has none, so whoever
+sends the same sidecar again, e.g. to resume the batch, does not replace the batch's uploader.
+When no user is known, the run goes on, and the files it registers get no `submittedBy` from it.
+The sidecar's row is `METADATA_MISSING`, with `submittedBy` in its `missingMetadata`. The row's message gives the cause: a record that names no user means
+the sidecar was "not uploaded with Synapse STS credentials"; no record by then means
+"CloudTrail's record of the upload did not arrive in time".
 
 ### One sync per batch
 
@@ -526,6 +561,20 @@ python tools/make_fixtures.py --bucket <bucket> --source-id <source_id> \
 `tools/make_fixtures.py` writes synthetic batches: valid ones, changed ones, and one for each
 rejection and each file finding. It also writes `./fixtures/EXPECTED.md`, which says how to
 upload each batch and what its report should show. `--files N` adds a batch of N files.
+
+## Limits
+
+| Limit | Value | |
+|---|---|---|
+| File size | 5 TB | S3's object limit. No file is read, so a file's size does not slow its indexing |
+| Run time | `SYNC.run_timeout_hours` (24) | the state machine's timeout. Uploading the same sidecar again starts a run that finishes the batch |
+| Notification recipients | 50 distinct team or user IDs per project | Synapse's limit per message, a team counting as one; config validation enforces it |
+| Messages | 10 a minute from one sender | Synapse's limit; a throttled message is retried for up to 2 minutes |
+| `submittedBy` wait | `SYNC.submitter_wait_seconds` (300, at most 840) | how long a run waits for CloudTrail's record of who uploaded the sidecar |
+
+Each limit is AWS's, Synapse's or a config value. A batch that outgrows Prepare's or Finalize's
+memory, or the run's time, fails or times out; raise those in config
+([Configuration](#configuration)).
 
 ## Indexing code
 
@@ -628,13 +677,15 @@ For a dev → stage → prod flow, e.g. to try real provider data before prod:
 
 ### Per provider bucket
 
-1. Add the `BUCKETS` entry (`config/aws/{env}.yaml`), with its `service_account_id` (an existing
-   account, or a new one set up as above), and its project
-   (`config/synapse/{env}.yaml`), with a name not used anywhere in Synapse, and merge; CI deploys
-   the bucket stack, then sets up its Synapse project, including the empty `sts` shim folder.
-2. Share the project with the provider only (until `apply_project_template()` does it):
-   `edit_delete` access, or at least edit and delete access to its `sts` folder (Synapse refuses
-   read-write STS credentials without DELETE).
+1. Add the `BUCKETS` entry (`config/aws/{env}.yaml`) with its `service_account_id`, an
+   existing account or a new one set up as in [Per service account](#per-service-account). Add
+   its project (`config/synapse/{env}.yaml`) with a name not used anywhere in Synapse, and
+   merge. CI deploys the bucket stack, then sets up its Synapse project, including the empty
+   `sts` shim folder.
+2. List the provider's uploaders in the project's `project_acl` with `view`, in its `report_acl` with
+   `download` and in its `sts_acl` with `edit_delete` (Synapse refuses read-write STS
+   credentials without DELETE). Synapse issues upload credentials only to the principals in
+   `sts_acl`.
 3. Each contributor needs the `sts` folder's ID, which the job summary lists, and the bucket's
    `bucket_name`, `source_id` and `contributor_id`.
 

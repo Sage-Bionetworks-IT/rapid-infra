@@ -31,13 +31,19 @@ BUCKETS:
 # names and fake IDs (100000N is a Synapse team, 200000N a user). Each comment says what its key
 # does; the SynapseTemplate table of schema/README.md describes each key in full
 projects:
-  - name: RAPID dev provider example # Synapse project names are global
-    bucket: $ref.BucketName.rapid-dev-provider-example  # the BucketName output of its stack
-    sts_folder: sts                  # optional: the STS shim folder's name in the project
-    project_acl:                     # optional: the project's sharing settings, exactly
-      edit:                          # view, download, edit, edit_delete or admin
+  - name: RAPID dev provider example # the Synapse project's name, unique across Synapse
+    bucket: $ref.BucketName.rapid-dev-provider-example  # the BucketName output of the bucket's stack
+    sts_folder: sts                  # optional: the name of the folder that issues upload credentials
+    project_acl:                     # optional: the project's exact sharing settings
+      view:                          # a permission level: view, download, edit, edit_delete or admin
         team_ids: [1000001]          # Synapse team IDs
         user_ids: [2000001]          # Synapse user IDs
+    sts_acl:                         # optional: the sts folder's sharing settings, exactly
+      edit_delete:                   # upload credentials need it; none: only the service account
+        team_ids: [1000001]
+    report_acl:                      # optional: more principals with access to the reports only
+      download:                      # the level that opens and downloads a report
+        team_ids: [1000002]
     notify:                          # optional: messaged after each run, at most 50
       contributors:                  # distinct IDs in all
         user_ids: [2000001]
@@ -126,8 +132,10 @@ user_ids: [2000001]
 |---|---|---|---|
 | `name` (required) | string<br>matches `^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$` |  | **Name.** The Synapse project's name, unique in the template. Project names are global in Synapse: renaming one here makes a new project, so rename it in Synapse first. Example: `"RAPID dev provider example"`. |
 | `bucket` (required) | string<br>matches `^\$ref\.BucketName\.[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$` |  | **Bucket.** The project's bucket, as the `BucketName` output of its stack: `$ref.BucketName.<bucket_name>`, with a `BUCKETS` `bucket_name` of the environment's AWS config. The setup script resolves it from the deploy's CDK outputs. A bucket has one project. Example: `"$ref.BucketName.rapid-dev-provider-example"`. |
-| `sts_folder` | string<br>matches `^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$` | `"sts"` | **STS folder.** The empty folder at the project's root with an STS storage location on the whole bucket, from which those with edit and delete access to it get read-write STS credentials to upload. Files are indexed at the project root, mirroring S3. |
-| `project_acl` | [Acl](#acl) |  | **Project sharing settings.** The project's sharing settings, made to match exactly. None: only the service account has access. |
+| `sts_folder` | string<br>matches `^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$` | `"sts"` | **STS folder.** The name of the empty folder at the project's root with an STS storage location on the whole bucket, from which the principals that `sts_acl` gives `edit_delete` get read-write STS (temporary AWS) credentials to upload. Files are indexed at the project root, mirroring S3. |
+| `project_acl` | [Acl](#acl) |  | **Project sharing settings.** The project's sharing settings, which the setup script makes Synapse match exactly. `view` lets a principal see the files' metadata. None: only the service account has access. |
+| `sts_acl` | [Acl](#acl) |  | **STS folder sharing settings.** The sts folder's own sharing settings, not the project's, which the setup script makes Synapse match exactly before it sets the folder's STS location. Only the principals in `sts_acl` get upload (read-write STS) credentials, which Synapse issues only with `edit_delete`. None: only the service account can upload. |
+| `report_acl` | [Acl](#acl) |  | **Report folder sharing settings.** Principals who get access to the `intake-reports` folder (its reports) and not to the files a run registers. The setup script gives the folder its own sharing settings, which hold the project's `project_acl` and `report_acl` together: a principal in both gets the higher level. Opening and downloading a report takes `download`. None: the folder has the project's sharing settings. |
 | `notify` | [Notify](#notify) |  | **Run notifications.** Who is messaged after each run. None: no one. |
 
 ## Acl
@@ -254,6 +262,7 @@ failure:
 | `prefix` (required) | string |  | **Batch folder.** The sidecar's folder, which is the batch, ending in `/`; empty for a sidecar at the bucket's root, which is rejected. |
 | `sidecarKey` (required) | string |  | **Sidecar key.** The sidecar's S3 key. |
 | `sidecarVersionId` (required) | string |  | **Sidecar version.** The sidecar's S3 version ID. |
+| `sidecarRequestId` (required) | string |  | **Sidecar upload request.** The S3 request ID of the sidecar's upload, which its CloudTrail record has too: WaitForSubmitter finds the uploader by it. |
 | `sourceId` (required) | string |  | **Source.** The bucket's `source_id`. |
 | `contributorId` (required) | string |  | **Contributor.** The bucket's `contributor_id`. |
 | `batchId` (required) | string |  | **Batch.** The name of the batch's report: the sidecar's `batchId`, or, for a rejected sidecar, a name made from its folder (`_root` for the bucket's root). |

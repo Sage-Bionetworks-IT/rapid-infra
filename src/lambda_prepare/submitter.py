@@ -4,21 +4,22 @@ sidecar trail's CloudTrail data event. Two handlers in the Prepare bundle:
 
 record  the target of the EventBridge rule on that event (PutObject or CompleteMultipartUpload
         of a configured bucket's *_sidecar.json):
-    Input:  the event: {"detail": {"userIdentity", "eventTime",
-                                   "requestParameters": {"bucketName", "key"},
-                                   "responseElements": {"x-amz-version-id"}, ...}}
-    Writes submitters/<bucket>/<key>/<versionId>.json to the results bucket:
-    {"submittedBy": the Synapse user ID in the STS session name, or None (written some other
-    way), "eventTime", "principalType"}. EventBridge delivers at least once; a repeat writes
+    Input:  the event: {"detail": {"requestID", "userIdentity", "eventTime",
+                                   "requestParameters": {"bucketName", "key"}, ...}}
+    Writes submitters/<bucket>/<key>/<requestID>.json to the results bucket:
+    {"submittedBy": the Synapse user ID in the STS session name, or None (written with other
+    credentials), "eventTime", "principalType"}. EventBridge delivers at least once; a repeat writes
     the same object.
 
 wait    the WaitForSubmitter state, for a batch that is not rejected:
-    Input:  the run context (prepare.py): {"bucket", "sidecarKey", "sidecarVersionId", ...}
+    Input:  the run context (prepare.py): {"bucket", "sidecarKey", "sidecarRequestId", ...}
     Output: {"submittedBy": the user ID, or None; "recorded": whether the record arrived}
-    Polls for that sidecar version's record for up to SUBMITTER_WAIT_SECONDS (CloudTrail
-    usually delivers within 5 minutes). A record without a user is an upload with other
-    credentials than Synapse STS ones. Not there by then: recorded is false, the run goes on
-    without it, and Finalize warns.
+    Polls for the record of the upload that started the run, keyed by the upload's S3 request
+    ID (which CloudTrail records too), for up to SUBMITTER_WAIT_SECONDS (CloudTrail usually
+    delivers within 5 minutes). A record without a user is an upload with other credentials than
+    Synapse STS ones. If no record arrives by then, recorded is false and the run goes on
+    without one. In both cases the uploader is unknown: a METADATA_MISSING finding on the
+    sidecar's report row.
 """
 
 import json
@@ -44,8 +45,8 @@ POLL_SECONDS = 10
 _SESSION = re.compile(r"sts-([0-9]+)-(?:syn)?[0-9]+")
 
 
-def submitter_key(bucket: str, key: str, version_id) -> str:
-    return f"submitters/{bucket}/{key}/{version_id}.json"
+def submitter_key(bucket: str, key: str, request_id: str) -> str:
+    return f"submitters/{bucket}/{key}/{request_id}.json"
 
 
 def submitted_by(identity: dict):
@@ -73,8 +74,7 @@ def submitted_by(identity: dict):
 def record(event, _context):
     detail = event["detail"]
     request, identity = detail["requestParameters"], detail.get("userIdentity") or {}
-    version_id = (detail.get("responseElements") or {}).get("x-amz-version-id")
-    key = submitter_key(request["bucketName"], request["key"], version_id)
+    key = submitter_key(request["bucketName"], request["key"], detail["requestID"])
     found = {
         "submittedBy": submitted_by(identity),
         "eventTime": detail.get("eventTime"),
@@ -103,7 +103,7 @@ def record(event, _context):
 
 
 def wait(event, _context):
-    key = submitter_key(event["bucket"], event["sidecarKey"], event["sidecarVersionId"])
+    key = submitter_key(event["bucket"], event["sidecarKey"], event["sidecarRequestId"])
     deadline = time.monotonic() + int(os.environ["SUBMITTER_WAIT_SECONDS"])
     while True:
         try:

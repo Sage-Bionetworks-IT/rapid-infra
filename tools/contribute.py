@@ -11,6 +11,10 @@ s3://<bucket>/<folder>/<relative path>, then the sidecar last, under its own nam
 pipeline the folder is complete, and the folder is indexed into the Synapse project at
 <folder>/. Needs edit and delete access to the STS folder (syn123) of that bucket's project,
 which Synapse requires for read-write STS credentials.
+
+Uploads never replace a file: each is created only where no object is (If-None-Match: *), as the
+bucket requires. Run again, the command skips the files already in the bucket and sends the same
+sidecar again, which resumes the batch.
 """
 
 import argparse
@@ -21,10 +25,14 @@ from pathlib import Path
 
 import boto3
 import synapseclient
+from botocore.exceptions import ClientError
 from synapseclient.models import Folder
 
 SIDECAR_SUFFIX = "_sidecar.json"
 ACL = "bucket-owner-full-control"  # Synapse's STS credentials require it on every write
+PART_SIZE = 64 * 1024 * 1024  # a larger file goes up in parts of this size
+MAX_PARTS = 10_000  # S3's limit, which a very large file's parts grow to stay under
+ATTEMPTS = 3  # for a write that conflicts with another in flight (409)
 
 
 def contribute(syn, sts_folder_id: str, local_dir) -> str:
@@ -75,13 +83,14 @@ def contribute(syn, sts_folder_id: str, local_dir) -> str:
     )
     for path in files:
         key = f"{prefix}/{path.relative_to(local_dir).as_posix()}"
-        s3.upload_file(str(path), bucket, key, ExtraArgs={"ACL": ACL})
-        print(f"uploaded s3://{bucket}/{key}")
+        if _create(s3, path, bucket, key):
+            print(f"uploaded s3://{bucket}/{key}")
+        else:
+            print(f"skipped s3://{bucket}/{key}: it is in the bucket, and uploads never replace it")
 
     # 4. Upload the sidecar last: it tells the pipeline the folder is complete
     key = f"{prefix}/{sidecar.name}"
-    # One PutObject, never a multipart upload, so its CloudTrail event has the version ID. One
-    # PUT takes up to 5 GB.
+    # One PutObject, which takes up to 5 GB
     s3.put_object(
         Bucket=bucket,
         Key=key,
@@ -91,6 +100,52 @@ def contribute(syn, sts_folder_id: str, local_dir) -> str:
     )
     print(f"uploaded s3://{bucket}/{key}; indexing into {prefix}/ has started")
     return f"s3://{bucket}/{prefix}/"
+
+
+def _create(s3, path: Path, bucket: str, key: str) -> bool:
+    """Upload path to key only where no object is; False if one is (412)."""
+    for attempt in range(1, ATTEMPTS + 1):
+        try:
+            if path.stat().st_size <= PART_SIZE:
+                with path.open("rb") as f:
+                    s3.put_object(Bucket=bucket, Key=key, Body=f, ACL=ACL, IfNoneMatch="*")
+            else:
+                _create_in_parts(s3, path, bucket, key)
+            return True
+        except ClientError as e:
+            code = e.response["Error"]["Code"]
+            if code == "PreconditionFailed":
+                return False
+            if code != "ConditionalRequestConflict" or attempt == ATTEMPTS:
+                raise
+
+
+def _create_in_parts(s3, path: Path, bucket: str, key: str) -> None:
+    """
+    A multipart upload whose completion carries If-None-Match: * (CreateMultipartUpload and
+    UploadPart take no such header). A failed one is abandoned, so no parts are left behind.
+    """
+    # ponytail: parts go up one at a time; send them from a thread pool if large files are slow
+    size = max(PART_SIZE, -(-path.stat().st_size // MAX_PARTS))
+    upload_id = s3.create_multipart_upload(Bucket=bucket, Key=key, ACL=ACL)["UploadId"]
+    try:
+        parts = []
+        with path.open("rb") as f:
+            for number, chunk in enumerate(iter(lambda: f.read(size), b""), 1):
+                part = s3.upload_part(
+                    Bucket=bucket, Key=key, UploadId=upload_id, PartNumber=number, Body=chunk
+                )
+                parts.append({"PartNumber": number, "ETag": part["ETag"]})
+        s3.complete_multipart_upload(
+            Bucket=bucket,
+            Key=key,
+            UploadId=upload_id,
+            MultipartUpload={"Parts": parts},
+            IfNoneMatch="*",
+        )
+    except BaseException:
+        s3.abort_multipart_upload(Bucket=bucket, Key=key, UploadId=upload_id)
+        raise
 
 
 def main():
