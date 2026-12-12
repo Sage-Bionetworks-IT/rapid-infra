@@ -7,3 +7,4 @@ boto3>=1.40
 # The Lambdas' own dependencies, for their unit tests
 -r src/lambda_prepare/requirements.txt
 -r src/lambda_sync/requirements.txt
+-r src/lambda_invoke/requirements.txt

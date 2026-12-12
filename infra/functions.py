@@ -6,7 +6,7 @@ alarm ("Serverless function error rate monitored"); function() is the only way t
 a Lambda, so no function misses either, and tests/unit/test_infra.py checks it.
 
 bundle() builds a zip bundle's directory once per content hash: the Lambda's requirements,
-installed for the Lambda's platform with uv (no Docker), then its modules and src/telemetry.py.
+installed for the Lambda's platform with uv (no Docker), then its files.
 """
 
 import hashlib
@@ -125,11 +125,13 @@ def function(
     environment: dict | None = None,
     stage: str | None = None,
     name: str | None = None,
+    reserved: int | None = None,
 ) -> aws.lambda_.Function:
     """
     A function named {prefix}-{label} (or name), allowed only statements beyond writing its own
     log group, with its Errors alarm. stage names its OpenTelemetry service,
-    {prefix}-{stage}; None turns tracing off for it.
+    {prefix}-{stage}; None turns tracing off for it. reserved is its reserved concurrency: at
+    most that many invocations at once, taken from the account's; None reserves none.
     """
     name = name or f"{ctx.prefix}-{label}"
     log_group = aws.cloudwatch.LogGroup(
@@ -185,6 +187,7 @@ def function(
         code=None if image else code,
         timeout=timeout,
         memory_size=memory,
+        reserved_concurrent_executions=reserved,
         environment={"variables": env} if env else None,
         logging_config={"log_format": "Text", "log_group": log_group.name},
         tags=ctx.tags,

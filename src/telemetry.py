@@ -260,7 +260,7 @@ def traced(name: str):
                             **{
                                 attribute: carrier[key]
                                 for key, attribute in _RUN_ATTRIBUTES.items()
-                                if isinstance(carrier.get(key), str)
+                                if isinstance(carrier.get(key), (str, int))
                             },
                         }
                     )

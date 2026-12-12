@@ -1,8 +1,10 @@
 """
-Fakes that several test modules share: a versioned S3 with conditional writes, and an in-memory
-Synapse behind fake synapseclient.models classes.
+Fakes that several test modules share: a versioned S3 with conditional writes, an in-memory
+Synapse behind fake synapseclient.models classes, and Synapse's OAuth server and run API as the
+executors' front doors call them over HTTP.
 """
 
+import base64
 import copy
 import inspect
 import hashlib
@@ -10,9 +12,14 @@ import io
 import itertools
 import json
 import os
+import time
+import urllib.error
+import urllib.parse
 from types import SimpleNamespace
 
+import jwt
 from botocore.exceptions import ClientError
+from cryptography.hazmat.primitives.asymmetric import rsa
 from synapseclient.core.exceptions import SynapseHTTPError
 from synapseclient.models import RecordSet
 
@@ -395,3 +402,123 @@ class FakeRecordSet:
         syn.record_sets.setdefault(entity["id"], []).append(kwargs)
         self.id, self.version_number = entity["id"], entity["version"]
         return self
+
+
+# ---------- Synapse over HTTP, as the executors' front doors call it
+
+
+SYNAPSE = os.environ["SYNAPSE_ENDPOINT"]
+ISSUER = f"{SYNAPSE}/auth/v1"
+# The run's tokens, which the token exchange answers with: R, Synapse's shape, and T2, a JWT whose
+# payload is {"token_type": "OIDC_ACCESS_TOKEN", "act": {"sub": "100001"}, "synapse_task_id": "42",
+# "synapse_run_id": "7"}
+ACCESS_TOKEN = (
+    "eyJhbGciOiJSUzI1NiJ9.eyJ0b2tlbl90eXBlIjoiT0lEQ19BQ0NFU1NfVE9LRU4iLCJhY3QiOnsic3ViIjoiMTAwMDAx"
+    "In0sInN5bmFwc2VfdGFza19pZCI6IjQyIiwic3luYXBzZV9ydW5faWQiOiI3In0.c2lnbmF0dXJl"
+)
+REFRESH_TOKEN = "rT0kenRT0kenRT0kenRT0kenRT0kenRT0kenRT0ken"
+
+
+class Signer:
+    """Synapse's token signing: an RSA key, its JWKS, and the subject tokens (T1) it mints."""
+
+    def __init__(self, kid="key-1"):
+        self.kid = kid
+        self.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        jwk = jwt.algorithms.RSAAlgorithm.to_jwk(self.key.public_key(), as_dict=True)
+        self.jwks = {"keys": [{**jwk, "kid": kid, "use": "sig", "alg": "RS256"}]}
+
+    def subject_token(self, task_id, run_id, client_id, **claims):
+        """
+        T1 for the task's run and the executor's client, with John Hill's claims (may_act, and
+        the run's synapse_task_id and synapse_run_id as strings); claims replace (None: removes)
+        a claim.
+        """
+        now = int(time.time())
+        payload = {
+            "iss": ISSUER,
+            "aud": client_id,
+            "sub": "pairwise-subject",
+            "iat": now,
+            "nbf": now,
+            "exp": now + 300,
+            "jti": "jti-1",
+            "token_type": "TASK_RUN_SUBJECT_TOKEN",
+            "may_act": {"client_id": client_id},
+            "synapse_task_id": str(task_id),
+            "synapse_run_id": str(run_id),
+            "access": {"scope": ["view", "modify"]},
+            **claims,
+        }
+        payload = {k: v for k, v in payload.items() if v is not None}
+        return jwt.encode(payload, self.key, algorithm="RS256", headers={"kid": self.kid})
+
+
+class SynapseServer:
+    """
+    Synapse's token endpoint and run API behind urllib.request.urlopen: each request, every
+    subject token it exchanged (once each, for its client), and each run's status and
+    completion. contexts maps a path (a run's, or /userProfile) to what GET answers. Every API
+    call must carry the run's access token.
+    """
+
+    def __init__(self, clients: dict, access_token: str = ACCESS_TOKEN):
+        self.clients = clients  # client ID → client secret
+        self.access_token = access_token
+        self.requests = []
+        self.exchanged = set()
+        self.contexts = {}
+        self.statuses, self.completions = [], []
+        self.exchange_status = None  # an error status the token endpoint answers with
+        self.complete_status = None  # an error status that complete answers with
+
+    def urlopen(self, request, timeout):
+        self.requests.append(request)
+        url, method = request.full_url, request.get_method()
+        if url == f"{ISSUER}/oauth2/token":
+            return self._exchange(request)
+        path = url.removeprefix(f"{SYNAPSE}/repo/v1")
+        if request.get_header("Authorization") != f"Bearer {self.access_token}":
+            raise self._error(url, 401, {})
+        if method == "GET":
+            return io.BytesIO(json.dumps(self.contexts[path]).encode())
+        if method == "PUT":
+            self.statuses.append((path.removesuffix("/status"), json.loads(request.data)))
+            return io.BytesIO(b"{}")
+        run = path.removesuffix("/complete")
+        if self.complete_status:
+            raise self._error(url, self.complete_status, {})
+        if run in {done for done, _ in self.completions}:
+            raise self._error(url, 401, {})
+        self.completions.append((run, json.loads(request.data)))
+        return io.BytesIO(b"{}")
+
+    def _exchange(self, request):
+        client_id, _, secret = (
+            base64.b64decode(request.get_header("Authorization").removeprefix("Basic "))
+            .decode()
+            .partition(":")
+        )
+        form = dict(urllib.parse.parse_qsl(request.data.decode()))
+        assert self.clients.get(client_id) == secret
+        assert form["grant_type"] == "urn:ietf:params:oauth:grant-type:token-exchange"
+        assert form["subject_token_type"] == "urn:ietf:params:oauth:token-type:jwt"
+        if self.exchange_status:
+            raise self._error(request.full_url, self.exchange_status, {"error": "server_error"})
+        if form["subject_token"] in self.exchanged:
+            raise self._error(request.full_url, 400, {"error": "invalid_grant"})
+        self.exchanged.add(form["subject_token"])
+        tokens = {
+            "access_token": ACCESS_TOKEN,
+            "refresh_token": REFRESH_TOKEN,
+            "token_type": "Bearer",
+            "expires_in": 259200,
+            "issued_token_type": "urn:ietf:params:oauth:token-type:access_token",
+        }
+        return io.BytesIO(json.dumps(tokens).encode())
+
+    @staticmethod
+    def _error(url, status, body):
+        return urllib.error.HTTPError(
+            url, status, "error", {}, io.BytesIO(json.dumps(body).encode())
+        )

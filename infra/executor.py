@@ -1,18 +1,22 @@
 """
-The two executors (docs/design/executor-model.md) and what they share.
+The executors (docs/design/executor-model.md) and what they share.
 
-    Synapse (the PoC: tools/invoke.py) → Invoke function: {taskId, runId, subjectToken, ...}
-        checks the task, checks the token is the task's run-as user's, writes the token to the
-        run's own secret ({prefix}/run/<execution name>, the token key), starts the task's
-        state machine with {taskId, taskRunId, tokenRef, ...}: never the token
+    Synapse → Invoke's function URL: {taskId, runId, subjectToken}
+        verifies the subject token (T1), exchanges it for the run's tokens (T2, R) with the
+        executor's client secret ({prefix}/executor/<executorId>), writes them to the run's own
+        secret ({prefix}/run/<executorId>/<execution name>, the token key), and starts the state
+        machine of the executor the run's task names with {taskId, taskRunId, tokenRef,
+        traceparent}: never a token
       → rapid-infra-apply state machine: Apply (container; Pulumi + synapseformation)
       → rapid-intake state machine: Prepare → ResolveStorage → SyncFiles (Distributed Map) →
         Finalize
-    Execution stopped (any status) → EventBridge → Cleanup function: deletes the run's secret
-    without recovery. Failed, timed-out or aborted → the alarm topic, without the input
+    Execution stopped (any status) → EventBridge → Cleanup function: completes the run FAILED if
+    nothing completed it, then deletes the run's secret without recovery. Failed, timed-out or
+    aborted → the alarm topic, without the input
 
-Every function reads only {prefix}/run/* secrets, through the token key; only Invoke creates
-them and only Cleanup deletes them.
+An executor's functions read only its own runs' secrets ({prefix}/run/<executorId>/*), through
+the token key, and Cleanup reads any run's; only Invoke creates them, and only Invoke and
+Cleanup delete them. Only an executor's front door reads its client secret.
 """
 
 import json
@@ -52,6 +56,11 @@ TASK_RETRY = {
 }
 TERMINAL = ["SUCCEEDED", "FAILED", "TIMED_OUT", "ABORTED"]
 APPLY_TIMEOUT_SECONDS = 900
+# The executors Invoke fronts, by their state machine's kind
+EXECUTOR_IDS = {"intake": "rapid-intake", "apply": "rapid-infra-apply"}
+# A function URL anyone may call runs at most this many at once, so junk requests cannot take the
+# account's concurrency; Synapse tries a throttled (429) invocation again later
+FRONT_DOOR_CONCURRENCY = 5
 
 
 def _files(directory: str, *extra: Path) -> list[Path]:
@@ -59,6 +68,7 @@ def _files(directory: str, *extra: Path) -> list[Path]:
     return [
         *sorted(folder.glob("*.py")),
         *sorted(folder.glob("*.json")),
+        SRC / "task_run.py",
         SRC / "telemetry.py",
         *extra,
     ]
@@ -70,6 +80,7 @@ class Executors:
         ctx: Context,
         *,
         sync: dict,
+        synapse: dict,
         tasks: dict,
         provider_buckets: dict,
         results_bucket: aws.s3.Bucket,
@@ -81,7 +92,8 @@ class Executors:
         self.ctx = ctx
         p, region, account = ctx.prefix, ctx.region, ctx.account
         self.secret_prefix = f"{p}/run"
-        secrets = f"arn:aws:secretsmanager:{region}:{account}:secret:{self.secret_prefix}/*"
+        run_secrets = f"arn:aws:secretsmanager:{region}:{account}:secret:{self.secret_prefix}"
+        secrets = f"{run_secrets}/*"
         results_arn = results_bucket.arn
         runs = results_arn.apply(lambda a: f"{a}/runs/*")
         locks = results_arn.apply(lambda a: f"{a}/locks/*")
@@ -99,15 +111,24 @@ class Executors:
         )
         aws.kms.Alias("token-key-alias", name=f"alias/{p}-tokens", target_key_id=self.token_key.id)
         via_secrets = {"StringEquals": {"kms:ViaService": f"secretsmanager.{region}.amazonaws.com"}}
-        read_token = [
-            {"Effect": "Allow", "Action": "secretsmanager:GetSecretValue", "Resource": secrets},
-            {
-                "Effect": "Allow",
-                "Action": "kms:Decrypt",
-                "Resource": self.token_key.arn,
-                "Condition": via_secrets,
-            },
-        ]
+
+        def read_token(executor_id: str) -> list:
+            # The run secrets of one executor ("*": of any)
+            return [
+                {
+                    "Effect": "Allow",
+                    "Action": "secretsmanager:GetSecretValue",
+                    "Resource": f"{run_secrets}/{executor_id}/*",
+                },
+                {
+                    "Effect": "Allow",
+                    "Action": "kms:Decrypt",
+                    "Resource": self.token_key.arn,
+                    "Condition": via_secrets,
+                },
+            ]
+
+        read_intake_token = read_token(EXECUTOR_IDS["intake"])
 
         # -------------------
         # Bundles
@@ -131,7 +152,10 @@ class Executors:
             ],
         )
         results_env = {"RESULTS_BUCKET": results_bucket.bucket}
-        synapse_env = {"PYTHONWARNINGS": "default::DeprecationWarning"}
+        synapse_env = {
+            "PYTHONWARNINGS": "default::DeprecationWarning",
+            "SYNAPSE_ENDPOINT": synapse["endpoint"],
+        }
         provider_arns = [f"arn:aws:s3:::{name}" for name in provider_buckets]
         intake_name, apply_name = f"{p}-intake", f"{p}-apply"
         sm_arn = f"arn:aws:states:{region}:{account}:stateMachine:"
@@ -150,7 +174,7 @@ class Executors:
             memory=sync["prepare_memory_mb"],
             environment={**results_env, **synapse_env},
             statements=[
-                *read_token,
+                *read_intake_token,
                 # To list the batch folder's latest versions: no s3:GetObject on any provider
                 # bucket (INTAKE 08 §2). The sidecar is read through Synapse
                 {
@@ -183,7 +207,7 @@ class Executors:
             timeout=120,
             memory=512,
             environment=synapse_env,
-            statements=read_token,
+            statements=read_intake_token,
         )
         self.sync = function(
             ctx,
@@ -194,7 +218,7 @@ class Executors:
             timeout=900,
             memory=sync["sync_memory_mb"],
             environment=synapse_env,
-            statements=read_token,
+            statements=read_intake_token,
         )
         self.finalize = function(
             ctx,
@@ -211,7 +235,7 @@ class Executors:
                 "ENVIRONMENT": ctx.environment,
             },
             statements=[
-                *read_token,
+                *read_intake_token,
                 {
                     "Effect": "Allow",
                     "Action": ["s3:GetObject", "s3:DeleteObject"],
@@ -250,7 +274,7 @@ class Executors:
                     "SYNAPSEFORMATION_REQUIRE_TOKEN": "1",
                 },
                 statements=[
-                    *read_token,
+                    *read_token(EXECUTOR_IDS["apply"]),
                     {
                         "Effect": "Allow",
                         "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
@@ -392,9 +416,39 @@ class Executors:
         self.state_machine_logs = sm_logs
 
         # -------------------
-        # Invoke: the executors' front door, and Cleanup, in one bundle
+        # Invoke: the intake and apply executors' front door, and Cleanup, in one bundle
         # -------------------
         sm_arns = {kind: sm.arn for kind, sm in self.state_machines.items()}
+        registered = synapse.get("executors") or {}
+
+        def client(executor_id: str, **extra) -> dict:
+            return {
+                "clientId": registered[executor_id]["client_id"],
+                "clientSecret": f"{p}/executor/{executor_id}",
+                **extra,
+            }
+
+        def read_client_secret(executor_ids) -> dict:
+            # Secrets Manager appends a hyphen and 6 characters to a secret's name
+            return {
+                "Effect": "Allow",
+                "Action": "secretsmanager:GetSecretValue",
+                "Resource": [
+                    f"arn:aws:secretsmanager:{region}:{account}:secret:{p}/executor/{i}-??????"
+                    for i in executor_ids
+                ],
+            }
+
+        fronted = {
+            executor_id: client(executor_id, stateMachine=sm_arns[kind])
+            for kind, executor_id in EXECUTOR_IDS.items()
+            if executor_id in registered and kind in sm_arns
+        }
+        invoke_env = {
+            "SYNAPSE_ENDPOINT": synapse["endpoint"],
+            "SECRET_PREFIX": self.secret_prefix,
+            "EXECUTORS": pulumi.Output.json_dumps(fronted),
+        }
         self.invoke = function(
             ctx,
             "invoke",
@@ -403,15 +457,10 @@ class Executors:
             stage="invoke",
             timeout=30,
             memory=256,
-            environment={
-                "TASKS": json.dumps(
-                    {k: {"kind": v["kind"], "run_as": v["run_as"]} for k, v in tasks.items()}
-                ),
-                "STATE_MACHINES": pulumi.Output.json_dumps(sm_arns),
-                "SECRET_PREFIX": self.secret_prefix,
-                "TOKEN_KEY_ARN": self.token_key.arn,
-            },
+            reserved=FRONT_DOOR_CONCURRENCY,
+            environment={**invoke_env, "TOKEN_KEY_ARN": self.token_key.arn},
             statements=[
+                *([read_client_secret(fronted)] if fronted else []),
                 {
                     "Effect": "Allow",
                     "Action": [
@@ -435,6 +484,7 @@ class Executors:
                 },
             ],
         )
+        self.invoke_url = _public_url("invoke", self.invoke)
         self.cleanup = function(
             ctx,
             "cleanup",
@@ -443,15 +493,16 @@ class Executors:
             stage="cleanup",
             timeout=30,
             memory=256,
-            environment={"SECRET_PREFIX": self.secret_prefix},
+            environment=invoke_env,
             statements=[
-                {"Effect": "Allow", "Action": "secretsmanager:DeleteSecret", "Resource": secrets}
+                *read_token("*"),
+                {"Effect": "Allow", "Action": "secretsmanager:DeleteSecret", "Resource": secrets},
             ],
         )
         stopped = aws.cloudwatch.EventRule(
             "stopped-rule",
             name=f"{p}-run-stopped",
-            description="An executor run stopped: delete its token secret",
+            description="An executor run stopped: complete it if nothing did, delete its token secret",
             event_pattern=pulumi.Output.json_dumps(
                 {
                     "source": ["aws.states"],
@@ -610,6 +661,27 @@ class Executors:
                 {"Effect": "Allow", "Action": "logs:StopQuery", "Resource": "*"},
             ],
         )
+
+
+def _public_url(label: str, fn: aws.lambda_.Function) -> aws.lambda_.FunctionUrl:
+    """A function URL anyone may call: the subject token in each call's body authenticates it."""
+    url = aws.lambda_.FunctionUrl(f"{label}-url", function_name=fn.name, authorization_type="NONE")
+    aws.lambda_.Permission(
+        f"{label}-url-permission",
+        action="lambda:InvokeFunctionUrl",
+        function=fn.name,
+        principal="*",
+        function_url_auth_type="NONE",
+    )
+    # A function URL also needs InvokeFunction, which this grants through the URL only
+    aws.lambda_.Permission(
+        f"{label}-url-invoke-permission",
+        action="lambda:InvokeFunction",
+        function=fn.name,
+        principal="*",
+        invoked_via_function_url=True,
+    )
+    return url
 
 
 def _task(resource: str, **extra) -> dict:

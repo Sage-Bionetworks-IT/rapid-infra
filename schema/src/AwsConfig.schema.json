@@ -50,18 +50,52 @@
     },
     "SYNAPSE": {
       "title": "Synapse",
-      "description": "Synapse's own AWS resources.",
+      "description": "The Synapse stack the executors work with: its endpoint, its AWS accounts and the executors' OAuth clients.",
       "type": "object",
       "properties": {
-        "aws_account_id": {
-          "title": "Synapse's AWS account",
-          "description": "Synapse's AWS account ID, which reads and writes the buckets for Synapse uploads and downloads: https://help.synapse.org/docs/Custom-Storage-Locations.2048327803.html",
+        "endpoint": {
+          "title": "Endpoint",
+          "description": "The Synapse stack's base URL: its REST API is at `/repo/v1`, and its OAuth server at `/auth/v1`, which issues each run's tokens (their `iss`) and publishes its signing keys at `/auth/v1/oauth2/jwks`.",
           "type": "string",
-          "pattern": "^[0-9]{12}$",
-          "default": "325565585839"
+          "pattern": "^https://[^/?#]+$",
+          "default": "https://repo-prod.prod.sagebase.org",
+          "examples": ["https://repo-prod.dev.sagebase.org"]
+        },
+        "aws_account_ids": {
+          "title": "Synapse's AWS accounts",
+          "description": "The AWS account IDs of the Synapse stacks that read and write the provider buckets for Synapse uploads and downloads: https://help.synapse.org/docs/Custom-Storage-Locations.2048327803.html",
+          "type": "array",
+          "items": {
+            "title": "AWS account",
+            "description": "A Synapse stack's AWS account ID.",
+            "type": "string",
+            "pattern": "^[0-9]{12}$"
+          },
+          "minItems": 1,
+          "uniqueItems": true,
+          "default": ["325565585839"]
+        },
+        "executors": {
+          "title": "Executors",
+          "description": "The OAuth client of each executor this environment runs, by its `executorId` in Synapse. Invoke accepts a run only for `rapid-intake` or `rapid-infra-apply` when listed. None: no executor.",
+          "type": "object",
+          "properties": {
+            "rapid-intake": {
+              "$ref": "#/definitions/Executor",
+              "title": "rapid-intake",
+              "description": "The intake executor, which registers each batch submitted to an Upload Task."
+            },
+            "rapid-infra-apply": {
+              "$ref": "#/definitions/Executor",
+              "title": "rapid-infra-apply",
+              "description": "The apply executor, which sets up a provider's project."
+            }
+          },
+          "additionalProperties": false,
+          "default": {}
         }
       },
-      "required": ["aws_account_id"],
+      "required": ["endpoint", "aws_account_ids"],
       "additionalProperties": false
     },
     "SYNC": {

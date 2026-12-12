@@ -8,7 +8,10 @@ from src.utils import _deep_merge, load_context_config, validate_config
 
 VALID = {
     "PROJECT_NAME": "rapid",
-    "SYNAPSE": {"aws_account_id": "325565585839"},
+    "SYNAPSE": {
+        "endpoint": "https://repo-prod.prod.sagebase.org",
+        "aws_account_ids": ["325565585839"],
+    },
     "SYNC": {
         "files_per_batch": 25,
         "max_concurrency": 20,

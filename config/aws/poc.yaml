@@ -12,8 +12,17 @@
 AWS_ACCOUNT: "111111111111"
 
 SYNAPSE:
-  # A placeholder: prod Synapse's account (config/aws/base.yaml has it)
-  aws_account_id: "222222222222"
+  # The developer stack that runs the executor endpoints (PLFM-10220): its issuer is
+  # https://repo-prod.dev.sagebase.org/auth/v1. Not reachable from this account, so the PoC has no
+  # live run
+  endpoint: https://repo-prod.dev.sagebase.org
+  # Placeholders: prod Synapse's account (config/aws/base.yaml has it), and the developer stack's
+  aws_account_ids: ["222222222222", "333333333333"]
+  # Placeholders until the developer stack registers the clients: each one's secret is
+  # rapid-poc/executor/<executorId> in Secrets Manager
+  executors:
+    rapid-intake: {client_id: "100001"}
+    rapid-infra-apply: {client_id: "100002"}
 
 TELEMETRY:
   enabled: true

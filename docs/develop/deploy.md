@@ -20,8 +20,8 @@ The [executor design](../design/executor-model.md) replaces the CDK app with a P
 1. Once per account, `AWS_PROFILE=<profile> infra/bootstrap.sh <env>` makes the state bucket and the Pulumi secrets key, and keeps `aws/spans` 365 days. It prints the `pulumi login`, `pulumi stack init` and `pulumi config set` commands to run next.
 2. Make the program's environment with `uv venv --python 3.13 infra/.venv && uv pip install --python infra/.venv -r requirements.txt pip`. Copy synapseformation's wheel to `infra/wheels/`, for the apply executor's image; without it the stack has no apply executor.
 3. `cd infra && AWS_PROFILE=<profile> pulumi up --stack <env>`. For `poc`, first fill in the placeholder IDs of `config/aws/poc.yaml` and `config/synapse/poc.yaml` in your working copy: the public repo holds none of the real ones.
-4. Start the project's apply task as its data manager: `python tools/invoke.py --env <env> apply-<bucket>`.
-5. Contribute a batch with `tools/contribute.py --sts-folder <sts> --submissions-folder <submissions>`, then start its intake run with `python tools/invoke.py --env <env> intake-<bucket> --sidecar <syn ID> --version <n>`.
+4. Register `invokeUrl`, a stack output, as the `endpointUrl` of the `rapid-intake` and `rapid-infra-apply` executors in Synapse, and put each executor's client secret in Secrets Manager as `rapid-<env>/executor/<executorId>`.
+5. Contribute a batch with `tools/contribute.py --sts-folder <sts> --submissions-folder <submissions>`.
 6. `python tools/check_no_token.py --env <env>` checks that the token is in none of the runs' histories, logs, spans, records or Pulumi state.
 
 ## Ship a change

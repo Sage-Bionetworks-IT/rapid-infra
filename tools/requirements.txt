@@ -1,4 +1,4 @@
-# tools/contribute.py and tools/invoke.py
+# tools/contribute.py
 synapseclient==4.15.0
 pyyaml>=6.0
 # Validates the Synapse template against its schema (src/config_schema.py)

@@ -20,13 +20,17 @@ from src import rddc_sidecar
 
 ROOT = Path(__file__).parents[2]
 ACCOUNT, REGION = "111111111111", "us-east-1"
-# config/aws/poc.yaml's placeholder for prod Synapse's account
-SYNAPSE_ACCOUNT = "222222222222"
+# config/aws/poc.yaml's placeholders: prod Synapse's account, then the developer stack's
+SYNAPSE_ACCOUNTS = ["222222222222", "333333333333"]
 PREFIX = "rapid-poc"
 PROVIDER = f"{PREFIX}-provider-{ACCOUNT}"
 REPLICA = f"{PREFIX}-replica-{ACCOUNT}"
 RUN_SECRETS = f"arn:aws:secretsmanager:{REGION}:{ACCOUNT}:secret:{PREFIX}/run/*"
-A_RUN_SECRET = f"arn:aws:secretsmanager:{REGION}:{ACCOUNT}:secret:{PREFIX}/run/run-1-0a1b2c3d-AbCd"
+# An intake run's secret and an apply run's, as Invoke names them
+A_RUN_SECRET = f"{RUN_SECRETS[:-1]}rapid-intake/7-0a1b2c3d-AbCdEf"
+AN_APPLY_RUN_SECRET = f"{RUN_SECRETS[:-1]}rapid-infra-apply/8-0a1b2c3d-AbCdEf"
+# The mocks' ARN of the run secrets' KMS key
+TOKEN_KEY = f"arn:aws:kms:{REGION}:{ACCOUNT}:key:token-key"
 # What rddc_sidecar.prepare_files() writes, and the Prepare bundle carries
 RDDC_FILES = {"rddc-sidecar", "rddc_sidecar.schema.json", "rddc_classes.json"}
 
@@ -263,9 +267,10 @@ def test_every_bucket_but_the_replica_replicates_to_it(resources):
 def test_provider_bucket_policy(resources):
     [policy] = _for_bucket(resources, "aws:s3/bucketPolicy:BucketPolicy", PROVIDER)
     arn, objects = f"arn:aws:s3:::{PROVIDER}", f"arn:aws:s3:::{PROVIDER}/*"
-    synapse, anyone = {"AWS": f"arn:aws:iam::{SYNAPSE_ACCOUNT}:root"}, {"AWS": "*"}
+    synapse = {"AWS": [f"arn:aws:iam::{account}:root" for account in SYNAPSE_ACCOUNTS]}
+    anyone = {"AWS": "*"}
     sts = {
-        "StringEquals": {"aws:PrincipalAccount": SYNAPSE_ACCOUNT},
+        "StringEquals": {"aws:PrincipalAccount": SYNAPSE_ACCOUNTS},
         "StringLike": {"aws:userid": "*:sts-*"},
     }
     # No sidecar exception (NotResource) to any STS deny
@@ -318,9 +323,20 @@ def test_provider_bucket_policy(resources):
             "Principal": anyone,
             "Action": ["s3:PutObject*", "s3:DeleteObject*"],
             "Resource": f"{arn}/*owner.txt",
-            "Condition": {"StringEquals": {"aws:PrincipalAccount": SYNAPSE_ACCOUNT}},
+            "Condition": {"StringEquals": {"aws:PrincipalAccount": SYNAPSE_ACCOUNTS}},
         },
     ]
+
+
+def test_provider_bucket_policy_grants_the_developer_stacks_account(resources):
+    [policy] = _for_bucket(resources, "aws:s3/bucketPolicy:BucketPolicy", PROVIDER)
+    granted = {
+        s["Sid"]: s["Principal"]["AWS"]
+        for s in _statements(policy.inputs["policy"])
+        if s["Effect"] == "Allow"
+    }
+    developer_stack = "arn:aws:iam::333333333333:root"
+    assert developer_stack in granted["ReadAccess"] and developer_stack in granted["WriteAccess"]
 
 
 def test_owner_txt_names_the_data_manager(resources):
@@ -382,11 +398,84 @@ def test_only_invoke_may_create_secrets(roles, function_roles):
     }
 
 
+@pytest.mark.parametrize(
+    "secret, readers",
+    [
+        (A_RUN_SECRET, ["prepare", "resolve-storage", "sync", "finalize", "cleanup"]),
+        (AN_APPLY_RUN_SECRET, ["apply", "cleanup"]),
+    ],
+    ids=["rapid-intake", "rapid-infra-apply"],
+)
+def test_only_an_executors_functions_and_cleanup_may_read_its_run_secrets(
+    roles, function_roles, secret, readers
+):
+    # A run secret holds T2 and R, which act as the data manager for 72 hours
+    assert _allowed_roles(roles, "secretsmanager:GetSecretValue", secret) == {
+        function_roles[f"{PREFIX}-{f}"] for f in readers
+    }
+
+
+def test_only_the_run_functions_and_invoke_may_decrypt_with_the_token_key(roles, function_roles):
+    # Invoke's Decrypt is CreateSecret's, which needs it with a customer managed key
+    readers = ["prepare", "resolve-storage", "sync", "finalize", "apply", "cleanup", "invoke"]
+    assert _allowed_roles(roles, "kms:Decrypt", TOKEN_KEY) == {
+        function_roles[f"{PREFIX}-{f}"] for f in readers
+    }
+
+
 def test_only_cleanup_and_invoke_may_delete_secrets(roles, function_roles):
     assert _allowed_roles(roles, "secretsmanager:DeleteSecret", A_RUN_SECRET) == {
         function_roles[f"{PREFIX}-invoke"],
         function_roles[f"{PREFIX}-cleanup"],
     }
+
+
+def _client_secret(executor_id):
+    return (
+        f"arn:aws:secretsmanager:{REGION}:{ACCOUNT}:secret:{PREFIX}/executor/{executor_id}-AbCdEf"
+    )
+
+
+@pytest.mark.parametrize(
+    "executor_id, function",
+    [
+        ("rapid-intake", "invoke"),
+        ("rapid-infra-apply", "invoke"),
+    ],
+)
+def test_only_an_executors_front_door_may_read_its_client_secret(
+    roles, function_roles, executor_id, function
+):
+    readers = _allowed_roles(roles, "secretsmanager:GetSecretValue", _client_secret(executor_id))
+    assert readers == {function_roles[f"{PREFIX}-{function}"]}
+
+
+def test_the_front_doors_are_function_urls_the_subject_token_authenticates(resources):
+    urls = {u.inputs["functionName"]: u for u in resources["aws:lambda/functionUrl:FunctionUrl"]}
+    assert set(urls) == {f"{PREFIX}-invoke"}
+    assert {u.inputs["authorizationType"] for u in urls.values()} == {"NONE"}
+    permissions = [
+        p.inputs
+        for p in resources["aws:lambda/permission:Permission"]
+        if p.inputs["function"] in urls
+    ]
+    for name in urls:
+        # Through the URL only
+        assert {
+            (p["action"], p.get("functionUrlAuthType"), p.get("invokedViaFunctionUrl"))
+            for p in permissions
+            if p["function"] == name
+        } == {("lambda:InvokeFunctionUrl", "NONE", None), ("lambda:InvokeFunction", None, True)}
+
+
+def test_only_the_front_doors_have_a_small_reserved_concurrency(resources):
+    reserved = {
+        fn.inputs["name"]: fn.inputs["reservedConcurrentExecutions"]
+        for fn in resources["aws:lambda/function:Function"]
+        if "reservedConcurrentExecutions" in fn.inputs
+    }
+    assert reserved == {f"{PREFIX}-invoke": executor.FRONT_DOOR_CONCURRENCY}
+    assert executor.FRONT_DOOR_CONCURRENCY <= 10
 
 
 def test_no_role_may_read_a_provider_bucket_object(roles, function_roles):
@@ -404,6 +493,7 @@ def test_a_lambda_bundle_is_built_from_its_own_files_only(directory, tmp_path):
     own = {p.name for p in (ROOT / "src" / directory).iterdir() if p.suffix in (".py", ".json")}
     assert {p.name for p in executor._files(directory, *rddc_files)} == {
         *own,
+        "task_run.py",
         "telemetry.py",
         *(p.name for p in rddc_files),
     }

@@ -1,0 +1,17 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Executor",
+  "description": "An executor's OAuth client, verified by ACT and registered with Synapse as a `TaskExecutorRegistration`. Its client secret is the Secrets Manager secret `{PROJECT_NAME}-{env}/executor/<executorId>`, created by hand and never in config.",
+  "type": "object",
+  "properties": {
+    "client_id": {
+      "title": "Client ID",
+      "description": "The executor's OAuth client ID: the `aud` of each subject token Synapse sends it, and the user of its Basic client authentication in the token exchange.",
+      "type": "string",
+      "pattern": "^[0-9]+$",
+      "examples": ["100001"]
+    }
+  },
+  "required": ["client_id"],
+  "additionalProperties": false
+}

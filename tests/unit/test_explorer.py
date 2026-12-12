@@ -94,11 +94,10 @@ def execution(run_id="run-1", status="SUCCEEDED", started=STARTED, stopped=STOPP
         "startDate": started,
         "input": json.dumps(
             {
-                "taskId": "upload-a",
-                "taskRunId": "tr-1",
+                "taskId": 42,
+                "taskRunId": 7,
                 "tokenRef": "arn:secret:run",
                 "traceparent": "",
-                "submission": {"sidecarEntityId": "syn50", "versionNumber": 1},
             }
         ),
         **fields,

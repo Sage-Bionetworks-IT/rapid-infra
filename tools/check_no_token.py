@@ -12,14 +12,24 @@ Prints a count per place and exits 1 if any is not 0.
 """
 
 import argparse
+import configparser
+import os
 import sys
 import time
 from pathlib import Path
 
 import boto3
 
-sys.path.insert(0, str(Path(__file__).parent))
-from invoke import token  # noqa: E402
+
+def token() -> str:
+    if os.environ.get("SYNAPSE_AUTH_TOKEN"):
+        return os.environ["SYNAPSE_AUTH_TOKEN"]
+    config = configparser.ConfigParser()
+    config.read(Path.home() / ".synapseConfig")
+    for section in ("authentication", "default"):
+        if config.has_option(section, "authtoken"):
+            return config.get(section, "authtoken")
+    sys.exit("No Synapse token: set SYNAPSE_AUTH_TOKEN or authtoken in ~/.synapseConfig")
 
 
 def _executions(sfn, arn: str, since: float, secret: str) -> tuple[int, int]:

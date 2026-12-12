@@ -1,32 +1,42 @@
-import io
 import json
 import logging
 import re
-import urllib.error
+import time
 import urllib.request
 from types import SimpleNamespace
 
+import jwt
 import pytest
 from botocore.exceptions import ClientError
 
-# By its directory: tools/invoke.py, the CLI, is also `invoke` once a test puts tools/ on sys.path
-from lambda_invoke import invoke
+import invoke
+import task_run
+from tests.unit.fakes import ACCESS_TOKEN, ISSUER, REFRESH_TOKEN, Signer, SynapseServer
 
-TOKEN = "eyJhbGciOi.the-run-token.c2lnbmF0dXJl"
-RUN_AS = "2000001"
-TASKS = {
-    "intake-rapid-test-a": {"kind": "intake", "run_as": RUN_AS},
-    "apply-rapid-test-a": {"kind": "apply", "run_as": RUN_AS},
-}
+INTAKE_CLIENT, APPLY_CLIENT, CLIENT_SECRET = "100001", "100002", "the-client-secret"
 STATE_MACHINES = {
     "intake": "arn:aws:states:us-east-1:111111111111:stateMachine:rapid-dev-intake",
     "apply": "arn:aws:states:us-east-1:111111111111:stateMachine:rapid-dev-apply",
 }
-SUBMISSION = {"sidecarEntityId": "syn123", "versionNumber": 2}
+EXECUTORS = {
+    "rapid-intake": {
+        "clientId": INTAKE_CLIENT,
+        "clientSecret": "rapid-dev/executor/rapid-intake",
+        "stateMachine": STATE_MACHINES["intake"],
+    },
+    "rapid-infra-apply": {
+        "clientId": APPLY_CLIENT,
+        "clientSecret": "rapid-dev/executor/rapid-infra-apply",
+        "stateMachine": STATE_MACHINES["apply"],
+    },
+}
+TASK_ID, RUN_ID = 42, 7
+RUN = f"/curation/task/{TASK_ID}/run/{RUN_ID}"
 SECRET_ARN = "arn:aws:secretsmanager:us-east-1:111111111111:secret:rapid-dev/run/x-AbCdEf"
 EXECUTION_ARN = "arn:aws:states:us-east-1:111111111111:execution:rapid-dev-intake:x"
-# The real client's exception classes, which _delete() catches through the module's client
+# The real client's exception classes, which the handlers catch through the module's client
 NOT_FOUND = invoke.secrets.exceptions.ResourceNotFoundException
+SIGNER = Signer()
 
 
 def _error(cls, code, operation):
@@ -34,11 +44,19 @@ def _error(cls, code, operation):
 
 
 class FakeSecrets:
+    """The executors' client secrets, and each run secret written."""
+
     exceptions = invoke.secrets.exceptions
 
     def __init__(self, calls):
         self.calls = calls
+        self.values = {e["clientSecret"]: CLIENT_SECRET for e in EXECUTORS.values()}
         self.delete_error = None
+
+    def get_secret_value(self, SecretId):
+        if SecretId not in self.values:
+            raise _error(NOT_FOUND, "ResourceNotFoundException", "GetSecretValue")
+        return {"SecretString": self.values[SecretId]}
 
     def create_secret(self, **kwargs):
         self.calls.append(("create_secret", kwargs))
@@ -67,196 +85,335 @@ def aws(monkeypatch):
     calls = []
     fakes = SimpleNamespace(calls=calls, secrets=FakeSecrets(calls), sfn=FakeSfn(calls))
     monkeypatch.setattr(invoke, "secrets", fakes.secrets)
+    monkeypatch.setattr(task_run, "secrets", fakes.secrets)
     monkeypatch.setattr(invoke, "sfn", fakes.sfn)
-    monkeypatch.setenv("TASKS", json.dumps(TASKS))
-    monkeypatch.setenv("STATE_MACHINES", json.dumps(STATE_MACHINES))
+    monkeypatch.setattr(invoke, "EXECUTORS", EXECUTORS)
     return fakes
+
+
+def jwks_client(monkeypatch, signer=SIGNER):
+    """Invoke's JWKS client, a new container's, fetching the signer's keys: the fetches made."""
+    fetches = []
+    client = jwt.PyJWKClient(f"{ISSUER}/oauth2/jwks", lifespan=3600)
+
+    def fetch_data():
+        fetches.append(time.time())
+        return signer.jwks
+
+    monkeypatch.setattr(client, "fetch_data", fetch_data)
+    monkeypatch.setattr(invoke, "_jwks", client)
+    return fetches
 
 
 @pytest.fixture
 def synapse(monkeypatch):
-    """GET /userProfile: owner's profile, or an HTTPError of status when status is set."""
-    state = SimpleNamespace(owner=RUN_AS, status=None, requests=[])
-
-    def urlopen(request, timeout):
-        state.requests.append(request)
-        if state.status:
-            raise urllib.error.HTTPError(request.full_url, state.status, "refused", {}, None)
-        return io.BytesIO(json.dumps({"ownerId": state.owner, "userName": "dm"}).encode())
-
-    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
-    return state
+    server = SynapseServer({INTAKE_CLIENT: CLIENT_SECRET, APPLY_CLIENT: CLIENT_SECRET})
+    server.contexts[RUN] = {
+        "run": {"runId": RUN_ID, "taskId": TASK_ID, "state": "RUNNING"},
+        "task": {"taskId": TASK_ID, "taskProperties": {"executorId": "rapid-intake"}},
+    }
+    server.jwks_fetches = jwks_client(monkeypatch)
+    monkeypatch.setattr(urllib.request, "urlopen", server.urlopen)
+    return server
 
 
-def _event(task_id="intake-rapid-test-a", **fields):
-    return {
-        "taskId": task_id,
-        "runId": "run-1",
-        "subjectToken": TOKEN,
-        "submission": SUBMISSION,
+def _invocation(token=None, **fields):
+    """The function URL's event for Synapse's POST of {taskId, runId, subjectToken}."""
+    body = {
+        "taskId": TASK_ID,
+        "runId": RUN_ID,
+        "subjectToken": token or SIGNER.subject_token(TASK_ID, RUN_ID, INTAKE_CLIENT),
         **fields,
     }
+    return {"body": json.dumps(body), "isBase64Encoded": False, "requestContext": {}}
 
 
-def _refused(aws, event, status):
-    result = invoke.handler(event, None)
-    assert result["status"] == status and result["error"]
-    assert aws.calls == []
-    return result
+def _answer(result):
+    return result["statusCode"], json.loads(result["body"])
 
 
-def test_unknown_task_is_404_before_any_call(aws, synapse):
-    _refused(aws, _event("intake-rapid-test-z"), 404)
-    assert synapse.requests == []
-
-
-@pytest.mark.parametrize("task_id", [None, ["intake-rapid-test-a"], {"id": 1}, 7])
-def test_a_task_id_that_is_not_a_string_is_404_before_any_call(aws, synapse, task_id):
-    _refused(aws, _event(task_id), 404)
-    assert synapse.requests == []
-
-
-@pytest.mark.parametrize(
-    "run_id", [None, 7, "", "a" * 61, "run/1", "run 1", "run.1", "rün", "run-1\n"]
-)
-def test_malformed_run_id_is_400_before_any_call(aws, synapse, run_id):
-    _refused(aws, _event(runId=run_id), 400)
-    assert synapse.requests == []
-
-
-@pytest.mark.parametrize("token", [None, "", 42])
-def test_missing_token_is_400_before_any_call(aws, synapse, token):
-    _refused(aws, _event(subjectToken=token), 400)
-    assert synapse.requests == []
-
-
-@pytest.mark.parametrize(
-    "submission",
-    [
-        None,
-        "syn123",
-        {},
-        {"sidecarEntityId": "syn123"},
-        {"versionNumber": 2},
-        {"sidecarEntityId": "123", "versionNumber": 2},
-        {"sidecarEntityId": "syn123\n", "versionNumber": 2},
-        {"sidecarEntityId": "syn123", "versionNumber": "2"},
-        {"sidecarEntityId": "syn123", "versionNumber": True},
-    ],
-)
-def test_intake_without_a_valid_submission_is_400_before_any_call(aws, synapse, submission):
-    _refused(aws, _event(submission=submission), 400)
-    assert synapse.requests == []
-
-
-def test_token_of_another_user_is_403_before_any_aws_call(aws, synapse):
-    synapse.owner = "999"
-    _refused(aws, _event(), 403)
-    [request] = synapse.requests
-    assert request.full_url == f"{invoke.SYNAPSE}/userProfile"
-    assert request.get_header("Authorization") == f"Bearer {TOKEN}"
-
-
-@pytest.mark.parametrize("status", [401, 403])
-def test_token_synapse_refuses_is_403(aws, synapse, status):
-    synapse.status = status
-    _refused(aws, _event(), 403)
-
-
-def test_synapse_error_raises_without_the_token_and_writes_no_secret(aws, synapse):
-    synapse.status = 503
-    with pytest.raises(RuntimeError, match="Synapse answered 503") as raised:
-        invoke.handler(_event(), None)
-    assert TOKEN not in str(raised.value)
-    assert aws.calls == []
-
-
-@pytest.mark.parametrize("run_id", ["run-1", "a" * 60])
-def test_run_gets_its_own_secret_then_its_execution(aws, synapse, caplog, run_id):
+def test_handler_with_a_valid_subject_token_writes_the_runs_tokens_then_starts_its_execution(
+    aws, synapse, caplog
+):
     caplog.set_level(logging.DEBUG)
-    extra = {**SUBMISSION, "uploadedBy": "someone"}
-    result = invoke.handler(_event(runId=run_id, submission=extra), None)
+    subject_token = SIGNER.subject_token(TASK_ID, RUN_ID, INTAKE_CLIENT)
+
+    # call under test
+    status, body = _answer(invoke.handler(_invocation(subject_token), None))
 
     (create, secret), (start, execution) = aws.calls
     assert (create, start) == ("create_secret", "start_execution")
-    name = result["runId"]
-    assert re.fullmatch(rf"{run_id}-[0-9a-f]{{8}}", name)
-    assert result == {"status": 202, "runId": name, "executionArn": EXECUTION_ARN}
-    assert secret["Name"] == f"rapid-dev/run/{name}"
+    name = body["runId"]
+    assert re.fullmatch(rf"{RUN_ID}-[0-9a-f]{{8}}", name)
+    assert (status, body) == (202, {"runId": name, "executionArn": EXECUTION_ARN})
+    # Under its executor's prefix, which only that executor's functions (and Cleanup) can read
+    assert secret["Name"] == f"rapid-dev/run/rapid-intake/{name}"
     assert secret["KmsKeyId"] == "arn:aws:kms:us-east-1:111111111111:key/token"
-    assert secret["SecretString"] == TOKEN
+    assert json.loads(secret["SecretString"]) == {
+        "access_token": ACCESS_TOKEN,
+        "refresh_token": REFRESH_TOKEN,
+    }
     assert secret["Tags"] == [
-        {"Key": "taskId", "Value": "intake-rapid-test-a"},
-        {"Key": "taskRunId", "Value": run_id},
+        {"Key": "taskId", "Value": str(TASK_ID)},
+        {"Key": "taskRunId", "Value": str(RUN_ID)},
         {"Key": "runId", "Value": name},
     ]
-    assert execution["stateMachineArn"] == STATE_MACHINES["intake"]
-    assert execution["name"] == name
+    assert (execution["stateMachineArn"], execution["name"]) == (STATE_MACHINES["intake"], name)
     payload = json.loads(execution["input"])
     assert isinstance(payload.pop("traceparent"), str)
-    # Only the submission's two fields go on
-    assert payload == {
-        "taskId": "intake-rapid-test-a",
-        "taskRunId": run_id,
-        "tokenRef": SECRET_ARN,
-        "submission": SUBMISSION,
-    }
-    # The token is in the secret and the Synapse check only
-    assert TOKEN not in json.dumps(execution)
-    assert TOKEN not in json.dumps(result)
-    assert TOKEN not in caplog.text
+    assert payload == {"taskId": TASK_ID, "taskRunId": RUN_ID, "tokenRef": SECRET_ARN}
+    # No token in the execution, the answer or a log line: only in the secret
+    for token in (subject_token, ACCESS_TOKEN, REFRESH_TOKEN):
+        assert token not in json.dumps(execution) + json.dumps(body) + caplog.text
     assert '"event": "run_invoked"' in caplog.text
 
 
-def test_apply_run_has_no_submission(aws, synapse):
-    invoke.handler(_event("apply-rapid-test-a"), None)
-    _, execution = aws.calls[1]
-    assert execution["stateMachineArn"] == STATE_MACHINES["apply"]
-    assert json.loads(execution["input"])["submission"] is None
+def test_handler_exchanges_the_subject_token_with_the_executors_client_secret(aws, synapse):
+    subject_token = SIGNER.subject_token(TASK_ID, RUN_ID, INTAKE_CLIENT)
+
+    # call under test
+    invoke.handler(_invocation(subject_token), None)
+
+    exchange, context = synapse.requests
+    assert exchange.full_url == f"{ISSUER}/oauth2/token"
+    assert exchange.get_header("Content-type") == "application/x-www-form-urlencoded"
+    assert subject_token in exchange.data.decode()
+    # The run context is read with the run's access token, never the subject token
+    assert (context.get_method(), context.get_header("Authorization")) == (
+        "GET",
+        f"Bearer {ACCESS_TOKEN}",
+    )
+    assert synapse.exchanged == {subject_token}
 
 
-def test_apply_run_needs_no_submission(aws, synapse):
-    event = _event("apply-rapid-test-a")
-    del event["submission"]
-    assert invoke.handler(event, None)["status"] == 202
+def test_handler_with_a_subject_token_synapse_refuses_is_401_without_starting_anything(
+    aws, synapse
+):
+    # Synapse answers invalid_grant for a replay and for a run it will not start alike. A 401
+    # moves a PENDING run to NEEDS_ATTENTION, and leaves a replay's RUNNING run as it is
+    subject_token = SIGNER.subject_token(TASK_ID, RUN_ID, INTAKE_CLIENT)
+    synapse.exchanged.add(subject_token)
+
+    # call under test
+    status, body = _answer(invoke.handler(_invocation(subject_token), None))
+
+    assert (status, body) == (401, {"error": "Synapse refused the subject token"})
+    assert aws.calls == [] and synapse.completions == []
 
 
-def test_execution_that_does_not_start_deletes_its_secret(aws, synapse, caplog):
+@pytest.mark.parametrize(
+    "token",
+    [
+        Signer().subject_token(TASK_ID, RUN_ID, INTAKE_CLIENT),
+        SIGNER.subject_token(
+            TASK_ID, RUN_ID, INTAKE_CLIENT, iss="https://repo-prod.prod.sagebase.org/auth/v1"
+        ),
+        SIGNER.subject_token(TASK_ID, RUN_ID, "999999"),
+        SIGNER.subject_token(TASK_ID, RUN_ID, INTAKE_CLIENT, exp=int(time.time()) - 60),
+        SIGNER.subject_token(TASK_ID, RUN_ID, INTAKE_CLIENT, token_type="OIDC_ACCESS_TOKEN"),
+        SIGNER.subject_token(TASK_ID, RUN_ID + 1, INTAKE_CLIENT),
+        SIGNER.subject_token(TASK_ID + 1, RUN_ID, INTAKE_CLIENT),
+        SIGNER.subject_token(TASK_ID, RUN_ID, INTAKE_CLIENT, exp=None),
+        jwt.encode({"iss": ISSUER, "aud": INTAKE_CLIENT}, "a-shared-secret", algorithm="HS256"),
+        SIGNER.subject_token(TASK_ID, RUN_ID, INTAKE_CLIENT, may_act=None),
+        SIGNER.subject_token(TASK_ID, RUN_ID, INTAKE_CLIENT, may_act={"client_id": APPLY_CLIENT}),
+        SIGNER.subject_token(TASK_ID, RUN_ID, INTAKE_CLIENT, may_act=INTAKE_CLIENT),
+        SIGNER.subject_token(TASK_ID, RUN_ID, INTAKE_CLIENT, synapse_run_id=RUN_ID),
+        SIGNER.subject_token(TASK_ID, RUN_ID, INTAKE_CLIENT, synapse_task_id=None),
+        # The claim it replaces
+        SIGNER.subject_token(
+            TASK_ID,
+            RUN_ID,
+            INTAKE_CLIENT,
+            synapse_run_id=None,
+            synapse_task_id=None,
+            task_run_id=str(RUN_ID),
+        ),
+    ],
+    ids=[
+        "signature",
+        "iss",
+        "aud",
+        "exp",
+        "token_type",
+        "another run",
+        "another task",
+        "no exp",
+        "not RS256",
+        "no may_act",
+        "may_act another client",
+        "may_act not an object",
+        "run ID not a string",
+        "no task ID",
+        "task_run_id",
+    ],
+)
+def test_handler_with_an_invalid_subject_token_is_401_without_any_call(aws, synapse, token):
+    # call under test
+    status, _ = _answer(invoke.handler(_invocation(token), None))
+
+    assert status == 401
+    assert aws.calls == [] and synapse.requests == []
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        {"body": "not json"},
+        {"body": "[1]"},
+        {"body": json.dumps({"taskId": "42", "runId": RUN_ID, "subjectToken": "t"})},
+        {"body": json.dumps({"taskId": TASK_ID, "runId": True, "subjectToken": "t"})},
+        {"body": json.dumps({"taskId": TASK_ID, "runId": 0, "subjectToken": "t"})},
+        {"body": json.dumps({"taskId": TASK_ID, "runId": RUN_ID, "subjectToken": ""})},
+        {"body": json.dumps({"taskId": TASK_ID, "runId": RUN_ID})},
+        {},
+    ],
+)
+def test_handler_with_a_malformed_body_is_400_without_any_call(aws, synapse, event):
+    # call under test
+    status, _ = _answer(invoke.handler(event, None))
+
+    assert status == 400
+    assert aws.calls == [] and synapse.requests == []
+
+
+def test_handler_with_a_task_of_another_executor_completes_the_run_failed(aws, synapse):
+    synapse.contexts[RUN]["task"]["taskProperties"]["executorId"] = "rapid-infra-apply"
+
+    with pytest.raises(ValueError, match="is not rapid-intake's"):
+        # call under test
+        invoke.handler(_invocation(), None)
+
+    assert aws.calls == []
+    assert synapse.completions == [(RUN, {"outcome": "FAILED"})]
+
+
+def test_handler_whose_execution_does_not_start_deletes_its_secret_and_fails_the_run(
+    aws, synapse, caplog
+):
     caplog.set_level(logging.DEBUG)
     aws.sfn.error = _error(ClientError, "ExecutionLimitExceeded", "StartExecution")
+
     with pytest.raises(ClientError) as raised:
-        invoke.handler(_event(), None)
+        # call under test
+        invoke.handler(_invocation(), None)
+
     assert raised.value is aws.sfn.error
     assert aws.calls[-1] == (
         "delete_secret",
         {"SecretId": SECRET_ARN, "ForceDeleteWithoutRecovery": True},
     )
-    assert TOKEN not in caplog.text
+    assert synapse.completions == [(RUN, {"outcome": "FAILED"})]
+    assert ACCESS_TOKEN not in caplog.text and REFRESH_TOKEN not in caplog.text
 
 
-def _stopped(name="run-1-0a1b2c3d", status="SUCCEEDED"):
-    return {"detail": {"name": name, "status": status}}
+def test_handler_with_a_failed_exchange_raises_without_a_token_for_synapse_to_retry(aws, synapse):
+    synapse.exchange_status = 503
+    subject_token = SIGNER.subject_token(TASK_ID, RUN_ID, INTAKE_CLIENT)
+
+    with pytest.raises(task_run.SynapseError, match="Synapse answered 503") as raised:
+        # call under test
+        invoke.handler(_invocation(subject_token), None)
+
+    assert subject_token not in str(raised.value) and CLIENT_SECRET not in str(raised.value)
+    assert aws.calls == []
 
 
-def test_cleanup_deletes_the_run_secret_without_recovery(aws, caplog):
+def test_handler_with_synapses_keys_out_of_reach_raises_for_synapse_to_retry(
+    aws, synapse, monkeypatch
+):
+    def unreachable():
+        raise jwt.PyJWKClientConnectionError("Fail to fetch data from the url")
+
+    monkeypatch.setattr(invoke._jwks, "fetch_data", unreachable)
+
+    with pytest.raises(jwt.PyJWKClientConnectionError):
+        # call under test
+        invoke.handler(_invocation(), None)
+
+    assert aws.calls == [] and synapse.requests == []
+
+
+def test_handler_fetches_synapses_keys_once_per_container(aws, synapse):
+    for run_id in (RUN_ID, RUN_ID + 1):
+        synapse.contexts[f"/curation/task/{TASK_ID}/run/{run_id}"] = synapse.contexts[RUN]
+        token = SIGNER.subject_token(TASK_ID, run_id, INTAKE_CLIENT)
+        # call under test
+        invoke.handler(_invocation(token, runId=run_id), None)
+
+    assert len(synapse.jwks_fetches) == 1
+
+
+def _stopped(name=f"{RUN_ID}-0a1b2c3d", status="SUCCEEDED", machine="intake"):
+    """EventBridge's event for a stopped execution of the state machine."""
+    run = {"taskId": TASK_ID, "taskRunId": RUN_ID, "tokenRef": SECRET_ARN, "traceparent": ""}
+    return {
+        "detail": {
+            "name": name,
+            "status": status,
+            "stateMachineArn": STATE_MACHINES[machine],
+            "input": json.dumps(run),
+        }
+    }
+
+
+@pytest.fixture
+def run_secret(aws):
+    name = f"rapid-dev/run/rapid-intake/{RUN_ID}-0a1b2c3d"
+    aws.secrets.values[name] = json.dumps(
+        {"access_token": ACCESS_TOKEN, "refresh_token": REFRESH_TOKEN}
+    )
+    return name
+
+
+def test_cleanup_completes_the_run_failed_then_deletes_its_secret(aws, synapse, run_secret, caplog):
     caplog.set_level(logging.INFO)
-    assert invoke.cleanup(_stopped(status="FAILED"), None) == {"runId": "run-1-0a1b2c3d"}
+
+    # call under test
+    assert invoke.cleanup(_stopped(status="ABORTED"), None) == {"runId": f"{RUN_ID}-0a1b2c3d"}
+
+    assert synapse.completions == [(RUN, {"outcome": "FAILED"})]
     assert aws.calls == [
-        (
-            "delete_secret",
-            {"SecretId": "rapid-dev/run/run-1-0a1b2c3d", "ForceDeleteWithoutRecovery": True},
-        )
+        ("delete_secret", {"SecretId": run_secret, "ForceDeleteWithoutRecovery": True})
     ]
     assert '"event": "secret_deleted"' in caplog.text
 
 
-def test_cleanup_of_a_secret_already_gone_is_done(aws):
+def test_cleanup_of_an_apply_run_deletes_the_secret_under_its_executor(aws, synapse):
+    name = f"rapid-dev/run/rapid-infra-apply/{RUN_ID}-0a1b2c3d"
+    aws.secrets.values[name] = json.dumps({"access_token": ACCESS_TOKEN})
+
+    # call under test
+    invoke.cleanup(_stopped(status="FAILED", machine="apply"), None)
+
+    assert synapse.completions == [(RUN, {"outcome": "FAILED"})]
+    assert aws.calls == [("delete_secret", {"SecretId": name, "ForceDeleteWithoutRecovery": True})]
+
+
+def test_cleanup_of_a_run_completed_already_deletes_its_secret(aws, synapse, run_secret):
+    # Finalize completed it, which revoked its tokens: Synapse answers 401
+    synapse.completions.append((RUN, {"outcome": "SUCCEEDED"}))
+
+    # call under test
+    invoke.cleanup(_stopped(), None)
+
+    assert synapse.completions == [(RUN, {"outcome": "SUCCEEDED"})]
+    assert aws.calls[-1][0] == "delete_secret"
+
+
+def test_cleanup_of_a_secret_already_gone_is_done(aws, synapse):
     aws.secrets.delete_error = _error(NOT_FOUND, "ResourceNotFoundException", "DeleteSecret")
-    assert invoke.cleanup(_stopped(), None) == {"runId": "run-1-0a1b2c3d"}
+
+    # call under test
+    assert invoke.cleanup(_stopped(), None) == {"runId": f"{RUN_ID}-0a1b2c3d"}
+
+    assert synapse.requests == []
 
 
-def test_cleanup_that_cannot_delete_raises_for_a_retry(aws):
+def test_cleanup_that_cannot_delete_raises_for_a_retry(aws, synapse, run_secret):
     # EventBridge retries a failed invocation, then sends it to the DLQ
     aws.secrets.delete_error = _error(ClientError, "AccessDeniedException", "DeleteSecret")
+
     with pytest.raises(ClientError):
+        # call under test
         invoke.cleanup(_stopped(), None)

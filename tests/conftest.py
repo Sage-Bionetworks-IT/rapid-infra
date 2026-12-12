@@ -41,6 +41,8 @@ os.environ.update(
     # Read by the Invoke function
     SECRET_PREFIX="rapid-dev/run",
     TOKEN_KEY_ARN="arn:aws:kms:us-east-1:111111111111:key/token",
+    # Read by every function that calls Synapse
+    SYNAPSE_ENDPOINT="https://repo-prod.dev.sagebase.org",
 )
 os.environ.pop("AWS_PROFILE", None)
 

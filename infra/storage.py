@@ -6,8 +6,9 @@ encryption at rest, versioning, and replication to the replica bucket in another
 provider_bucket() is a provider's bucket, usable as a Synapse external storage location
 (https://help.synapse.org/docs/Custom-Storage-Locations.2048327803.html):
 
-- Synapse's AWS account may list the bucket and read and write objects, as Synapse needs for
-  uploads, downloads and STS credentials (ReadAccess, WriteAccess).
+- Synapse's AWS accounts (one per Synapse stack the environment uses) may list the bucket and
+  read and write objects, as Synapse needs for uploads, downloads and STS credentials
+  (ReadAccess, WriteAccess).
 - Synapse STS sessions (upload credentials, which Synapse issues for the whole bucket with read,
   list, write and delete) get only what uploading needs:
     - DenyStsRead: no s3:GetObject* on any object
@@ -15,7 +16,7 @@ provider_bucket() is a provider's bucket, usable as a Synapse external storage l
     - DenyStsOverwrite: an object is created only with If-None-Match: *, so no upload replaces
       an object. Sidecars are no exception: a sidecar goes to the project's submissions folder
       through Synapse, never to the bucket
-- DenySynapseOwnerFileWrite: no one in Synapse's account, STS sessions included, writes or
+- DenySynapseOwnerFileWrite: no one in Synapse's accounts, STS sessions included, writes or
   deletes a key ending in owner.txt, at the root or under any prefix. Otherwise an STS session
   could write <prefix>/owner.txt naming its user, make its own storage location on that prefix
   and register (and so download) any key in the bucket.
@@ -195,7 +196,7 @@ def provider_bucket(
     label: str,
     config: dict,
     *,
-    synapse_account: str,
+    synapse_accounts: list[str],
     owners: list[str],
     replication: Replication,
     tags: dict,
@@ -204,9 +205,9 @@ def provider_bucket(
 
     def statements(arn):
         objects = arn.apply(lambda a: f"{a}/*")
-        synapse = {"AWS": f"arn:aws:iam::{synapse_account}:root"}
+        synapse = {"AWS": [f"arn:aws:iam::{account}:root" for account in synapse_accounts]}
         sts_sessions = {
-            "StringEquals": {"aws:PrincipalAccount": synapse_account},
+            "StringEquals": {"aws:PrincipalAccount": synapse_accounts},
             "StringLike": {"aws:userid": STS_SESSION_USERID},
         }
         anyone = {"AWS": "*"}
@@ -266,7 +267,7 @@ def provider_bucket(
                 "Principal": anyone,
                 "Action": ["s3:PutObject*", "s3:DeleteObject*"],
                 "Resource": arn.apply(lambda a: f"{a}/*owner.txt"),
-                "Condition": {"StringEquals": {"aws:PrincipalAccount": synapse_account}},
+                "Condition": {"StringEquals": {"aws:PrincipalAccount": synapse_accounts}},
             },
         ]
 

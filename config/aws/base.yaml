@@ -18,9 +18,14 @@ DATA_STORE_TAGS:
   VantaUserDataStored: Data provider contributions that can contain controlled access data
 
 SYNAPSE:
-  # Synapse's AWS account; it reads/writes the bucket for Synapse uploads and downloads.
-  # https://help.synapse.org/docs/Custom-Storage-Locations.2048327803.html
-  aws_account_id: "325565585839"
+  # The Synapse stack's base URL: /repo/v1 is its API, /auth/v1 its OAuth server (the issuer of
+  # each run's tokens and their signing keys)
+  endpoint: https://repo-prod.prod.sagebase.org
+  # The Synapse stacks' AWS accounts, which read/write the buckets for Synapse uploads and
+  # downloads. https://help.synapse.org/docs/Custom-Storage-Locations.2048327803.html
+  aws_account_ids: ["325565585839"]
+  # The OAuth client of each executor the environment runs, by its executorId (config/aws/poc.yaml)
+  executors: {}
 
 SYNC:
   # Files each sync Lambda invocation indexes, a Map batch (1: one file per invocation). Tune

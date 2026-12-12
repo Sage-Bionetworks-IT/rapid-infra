@@ -25,15 +25,22 @@ This design builds on the INTAKE 08, 09 and 10 baseline. It keeps the intake exe
     - `depends_on`, so the `sts` folder's ACL is set before its STS location;
     - `SYNAPSEFORMATION_REQUIRE_TOKEN`, which refuses any credential but `SYNAPSE_AUTH_TOKEN`.
 - **Config stays the declared input.** `Project` keeps its snake_case keys. `src/synapse_template.py` compiles each project to a synapseformation template whose every reference is a `!Ref` to a resource in it, never a Synapse ID, so a template cannot reach another project. The apply executor fills INTAKE 08's `UploadTaskProperties` from what it created. `runAsPrincipalId` is never in YAML: only that person can save it (INTAKE 09 §3.3 rule 1).
-- **Executors and scopes**, each with its own OAuth client, verified by ACT with `allowExecutionConsent: true` (INTAKE 10 §3):
-    - `rapid-infra-apply`: `view`, `modify`. No `download`, no refresh token (`allowRefresh: false`), a short-lived T2.
+- **Executors and scopes**, each with its own OAuth client, verified by ACT (INTAKE 10 §3):
+    - `rapid-infra-apply`: `view` and `modify`, without `download`.
     - `rapid-intake`: `view`, `download` (to read the sidecar through Synapse), `modify`. No `s3:GetObject` on any provider bucket (INTAKE 08 §2, R-TEC-26).
 - **Tokens never enter workflow state.** Synapse invokes the executor's Invoke function with `{taskId, runId, subjectToken}`. Invoke then:
-    1. verifies T1 (signature, `aud`, `exp`, task) and does Leg 2;
-    2. writes T2 and R to a secret of that invocation, `rapid-<env>/run/<execution name>`, under its own KMS key;
+    1. verifies T1 (signature, `aud`, `may_act`'s `client_id`, `exp`, and its `synapse_task_id` and `synapse_run_id`, which must be the body's `taskId` and `runId`) and does Leg 2;
+    2. writes T2 and R to a secret of that invocation, `rapid-<env>/run/<executorId>/<execution name>`, under its own KMS key, which only that executor's functions and Cleanup can read;
     3. starts the execution with `{taskId, taskRunId, tokenRef}`.
 
-    A retry or redrive is a new invocation with a new secret, so names never collide (Secrets Manager reserves a deleted name for up to 30 days). An EventBridge rule on every stopped execution (succeeded, failed, timed out, aborted) has Cleanup revoke R and delete the secret without recovery. A Catch alone misses aborts and timeouts.
+    Invoke answers 401 to every `invalid_grant` from Leg 2, where INTAKE 10 has an executor answer 409 to a replayed T1.
+    Synapse records a 409 as accepted, so a run whose exchange Synapse refused (consent revoked, a disabled user, a run it will not start) would stay `RUNNING` with no executor.
+    A 401 moves a run to `NEEDS_ATTENTION` only while it is `PENDING`, and a true replay's run is `RUNNING` already, so a replay is unaffected.
+
+    A retry or redrive is a new invocation with a new secret, so names never collide (Secrets Manager reserves a deleted name for up to 30 days).
+    An EventBridge rule on every stopped execution (succeeded, failed, timed out, aborted) has Cleanup complete the run `FAILED` if nothing completed it, which revokes R, and then delete the secret without recovery.
+    A Catch alone misses aborts and timeouts.
+
 - **One refresh owner per run.** A broker refreshes R under a conditional write on a DynamoDB item (INTAKE 10 §5 item 4, §6), and Distributed Map workers only read the current T2. The apply step starts only with a T2 that outlives the apply's timeout.
 - **Intake is invoked per submission.** The contributor uploads data files to `<sourceId>/<batchId>/` with STS credentials, then submits the sidecar as a file in the project's `submissions` folder (INTAKE 08 §4.1). The executor reads the sidecar through Synapse and lists the batch folder (ListObjectVersions, no object read). `submittedBy` is the submitted version's `modifiedBy` in Synapse, so the CloudTrail trail, WaitForSubmitter, the recorder and their queue are gone.
 - **Two storage locations, both the data manager's.** A non-STS location is the project's only upload destination, where files are registered. An STS location is the `sts` folder's, from which only `sts_acl`'s principals get upload credentials.
@@ -55,7 +62,7 @@ This design builds on the INTAKE 08, 09 and 10 baseline. It keeps the intake exe
 
 | NIST SP 800-171 r3 | Mechanism | Check |
 |---|---|---|
-| 03.01.05 Least privilege | One role per function. Only Invoke creates run secrets, and only Invoke and Cleanup delete them. No role reads a provider bucket's objects. The apply role writes only `/synapse` state. | `tests/unit/test_infra.py` |
+| 03.01.05 Least privilege | One role per function. Only Invoke creates run secrets, an executor's functions read only its own runs', and only Invoke and Cleanup delete them. No role reads a provider bucket's objects. The apply role writes only `/synapse` state. | `tests/unit/test_infra.py` |
 | 03.01.05 Least privilege (Synapse) | Exclusive ACLs from config. The data manager keeps admin, and nothing else is shared. | the apply run's refresh and preview, each expecting no changes |
 | 03.03.01, 03.03.02 Audit | Synapse records `runAs` and the actor on every call. CloudTrail records each secret's use. Step Functions logs every event but no input or output. One trace per run. | `aws/spans`, Logs Insights |
 | 03.13.08, 03.13.11 Encryption | TLS-only policies on buckets, queues and topics. SSE-S3 on buckets. KMS keys for run secrets and Pulumi secrets. | Vanta |
@@ -83,9 +90,8 @@ Environment `poc` (`config/aws/poc.yaml`, `config/synapse/poc.yaml`) in the DPE 
 
 **Stand-ins, outside D-12, that demonstrate the mechanism and not compliance:**
 
-- The tester's own Synapse token stands in for T2, on synthetic data only. `tools/invoke.py` stands in for Synapse and reads it from `~/.synapseConfig`. Invoke's check that the token's user is the task's run-as user stands in for T1's verification. There is no Leg 2, no R and no broker: nothing refreshes the token, and Cleanup only deletes the secret.
+- Synapse's side (PLFM-10220) runs only on a developer stack that this account cannot reach, so there is no live run: Invoke is tested against fake Synapse answers, and the executors' client IDs in `config/aws/poc.yaml` are placeholders.
 - The invocation also names the submitted sidecar (`submission`), where Synapse's executor would fetch its run context (`GET /curation/task/{taskId}/run/{runId}`). Prepare checks the sidecar is in its task's submissions folder.
-- Invoke is called with IAM (Lambda Invoke), not through a function URL.
 - There is no heartbeat or `complete`: the outcome goes to `runs/<runId>/outcome.json` and the report RecordSet.
 - The provider bucket keeps SSE-S3. SSE-KMS (#6) needs Synapse's account granted the key.
 - One replica bucket (us-west-2) serves every bucket. Its Vanta replication entity is deactivated as a replica.
@@ -96,13 +102,13 @@ Environment `poc` (`config/aws/poc.yaml`, `config/synapse/poc.yaml`) in the DPE 
 ```
 AWS_PROFILE=dpe-prod-admin infra/bootstrap.sh poc
 cd infra && AWS_PROFILE=dpe-prod-admin pulumi up --stack poc
-python tools/invoke.py --env poc apply-<bucket>
 python tools/contribute.py --sts-folder <sts> --submissions-folder <submissions> ./batch
-python tools/invoke.py --env poc intake-<bucket> --sidecar <syn> --version <n>
 python tools/check_no_token.py --env poc
 ```
 
-**Results, 2026-12-12:**
+**Results of the baseline PoC (before the TaskRun contract), 2026-12-12:**
+
+The TaskRun-contract executors (Invoke and Cleanup) are proven only by unit tests against fake Synapse answers.
 
 - **AWS:** 93 resources from one stack.
 - **Apply:** created the project and its 9 Synapse resources in 11 s. The live ACLs and both storage locations matched the template, and the stack's state held no token.

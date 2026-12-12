@@ -3,13 +3,12 @@
 # Deployed from a laptop, never by CI (docs/develop/deploy.md):
 #   AWS_PROFILE=dpe-prod-admin infra/bootstrap.sh sandbox
 #   cd infra && AWS_PROFILE=dpe-prod-admin pulumi up --stack sandbox
-#   AWS_PROFILE=dpe-prod-admin python tools/invoke.py --env sandbox apply-rapid-sandbox-example-data
 
 # Deploys with credentials for any other account fail
 AWS_ACCOUNT: "766808016710"
 
 SYNAPSE:
-  aws_account_id: "325565585839"
+  aws_account_ids: ["325565585839"]
 
 ALARM_EMAIL: ""
 
@@ -20,8 +19,8 @@ BUCKETS:
   # Globally unique S3 bucket name
   - bucket_name: rapid-sandbox-example-data
     # For a test, your own (certified) Synapse user works: the apply executor creates the test
-    # project acting as that user, with the token tools/invoke.py reads from ~/.synapseConfig, so
-    # that user administers the project
+    # project acting as that user, with the token of that user's apply run, so that user
+    # administers the project
     data_manager_id: "3489192"  # the user whose token you use
     # A synthetic placeholder: a sidecar's sourceId must equal it (see config/aws/dev.yaml).
     # tools/make_fixtures.py takes the same value

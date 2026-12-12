@@ -139,7 +139,7 @@ for b in buckets:
     providers[b["bucket_name"]] = provider_bucket(
         f"bucket-{b['bucket_name']}",
         b,
-        synapse_account=config["SYNAPSE"]["aws_account_id"],
+        synapse_accounts=config["SYNAPSE"]["aws_account_ids"],
         owners=owners,
         replication=replication,
         tags=data_tags,
@@ -207,6 +207,7 @@ if apply_image_uri is None:
 executors = Executors(
     ctx,
     sync=sync,
+    synapse=config["SYNAPSE"],
     tasks=compile_tasks(template, buckets),
     provider_buckets=providers,
     results_bucket=results_bucket,
@@ -234,6 +235,8 @@ dashboard(
 )
 
 pulumi.export("invokeFunction", executors.invoke.name)
+# The endpointUrl of the rapid-intake and rapid-infra-apply registrations
+pulumi.export("invokeUrl", executors.invoke_url.function_url)
 pulumi.export("stateMachines", {k: sm.arn for k, sm in executors.state_machines.items()})
 pulumi.export("resultsBucket", results_bucket.bucket)
 pulumi.export("providerBuckets", list(providers))
