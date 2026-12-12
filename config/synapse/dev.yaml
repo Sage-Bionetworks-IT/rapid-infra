@@ -4,6 +4,8 @@
 projects:
   - name: RAPID dev provider example
     bucket: $ref.BucketName.rapid-dev-provider-example
+    # A placeholder: the $id of the RDDC sidecar schema once it is registered in Synapse
+    sidecar_schema_id: example.org-Sidecar-1.0.0
     sts_folder: sts
     project_acl:
       edit:

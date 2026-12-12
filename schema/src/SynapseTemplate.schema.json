@@ -4,6 +4,13 @@
   "description": "`config/synapse/{env}.yaml`: the Synapse resources of an environment, as `config/aws/{env}.yaml` declares its AWS resources. The apply executor sets up each project, acting as its bucket's data manager. An empty file has no projects.",
   "type": "object",
   "properties": {
+    "control_project_id": {
+      "title": "Control project",
+      "description": "The Synapse ID of the project that holds each bucket's config task, an External Execution task of `rapid-infra-apply` whose `dataType` is `config:<bucket_name>`: a run of it applies the bucket's project. A project's own task cannot exist before the project. `tools/data_manager.py` saves the task and starts its run, as the bucket's data manager.",
+      "type": "string",
+      "pattern": "^syn[0-9]+$",
+      "examples": ["syn1000007"]
+    },
     "projects": {
       "title": "Projects",
       "description": "One project per `BUCKETS` entry of the AWS config: the Pulumi program fails for a bucket with none.",

@@ -3,6 +3,8 @@
 projects:
   - name: RAPID sandbox provider DPE prod
     bucket: $ref.BucketName.rapid-sandbox-example-data
+    # A placeholder: the $id of the RDDC sidecar schema once it is registered in Synapse
+    sidecar_schema_id: example.org-Sidecar-1.0.0
     project_acl:
       edit:
         team_ids: [3629180]

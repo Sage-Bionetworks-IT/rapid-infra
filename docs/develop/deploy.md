@@ -21,8 +21,10 @@ The [executor design](../design/executor-model.md) replaces the CDK app with a P
 2. Make the program's environment with `uv venv --python 3.13 infra/.venv && uv pip install --python infra/.venv -r requirements.txt pip`. Copy synapseformation's wheel to `infra/wheels/`, for the apply executor's image; without it the stack has no apply executor.
 3. `cd infra && AWS_PROFILE=<profile> pulumi up --stack <env>`. For `poc`, first fill in the placeholder IDs of `config/aws/poc.yaml` and `config/synapse/poc.yaml` in your working copy: the public repo holds none of the real ones.
 4. Register `invokeUrl`, a stack output, as the `endpointUrl` of the `rapid-intake` and `rapid-infra-apply` executors in Synapse, and put each executor's client secret in Secrets Manager as `rapid-<env>/executor/<executorId>`.
-5. Contribute a batch with `tools/contribute.py --sts-folder <sts> --task <Upload Task ID> --attest <version>`: the submission starts its intake run.
-6. `python tools/check_no_token.py --env <env>` checks that the token is in none of the runs' histories, logs, spans, records or Pulumi state.
+5. As the bucket's data manager, `python tools/data_manager.py --env <env> --bucket <bucket> apply` saves the bucket's config task in the control project (`control_project_id`) and starts its run, which invokes the apply executor to set up the project.
+6. Once that run has completed, `python tools/data_manager.py --env <env> --bucket <bucket> upload-task` saves the project's Upload Task, as the data manager: Synapse refuses a run's token there.
+7. Contribute a batch with `tools/contribute.py --sts-folder <sts> --task <Upload Task ID> --attest <version>`: the submission starts its intake run.
+8. `python tools/check_no_token.py --env <env>` checks that the token is in none of the runs' histories, logs, spans, records or Pulumi state.
 
 ## Ship a change
 

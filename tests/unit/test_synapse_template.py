@@ -16,12 +16,17 @@ from src.synapse_template import (
 from src.utils import VALID_ENVS, load_context_config
 
 A, B = "$ref.BucketName.rapid-test-a", "$ref.BucketName.rapid-test-b"
+# What every project needs besides its name and bucket
+S = {"sidecar_schema_id": "example.org-Sidecar-1.0.0"}
 
 
 def test_load_template(tmp_path):
     path = tmp_path / "dev.yaml"
-    path.write_text("projects:\n  - name: RAPID A\n    bucket: $ref.BucketName.rapid-test-a\n")
-    assert load_template(path) == {"projects": [{"name": "RAPID A", "bucket": A}]}
+    path.write_text(
+        "projects:\n  - name: RAPID A\n    bucket: $ref.BucketName.rapid-test-a\n"
+        "    sidecar_schema_id: example.org-Sidecar-1.0.0\n"
+    )
+    assert load_template(path) == {"projects": [{"name": "RAPID A", "bucket": A, **S}]}
 
 
 def test_empty_template_has_no_projects(tmp_path):
@@ -35,46 +40,46 @@ def test_empty_template_has_no_projects(tmp_path):
     [
         ("RAPID A", r"projects: 'RAPID A' is not of type 'array'"),
         (["RAPID A"], r"projects\[0\]: 'RAPID A' is not of type 'object'"),
-        ([{"bucket": A}], r"projects\[0\]: 'name' is a required property"),
-        ([{"name": "  ", "bucket": A}], r"projects\[0\].name: "),
-        ([{"name": "a/b", "bucket": A}], r"projects\[0\].name: "),
-        ([{"name": "RAPID A"}], r"projects\[0\]: 'bucket' is a required property"),
-        ([{"name": "RAPID A", "bucket": "Not A Bucket"}], r"projects\[0\].bucket: "),
+        ([{"bucket": A, **S}], r"projects\[0\]: 'name' is a required property"),
+        ([{"name": "  ", "bucket": A, **S}], r"projects\[0\].name: "),
+        ([{"name": "a/b", "bucket": A, **S}], r"projects\[0\].name: "),
+        ([{"name": "RAPID A", **S}], r"projects\[0\]: 'bucket' is a required property"),
+        ([{"name": "RAPID A", "bucket": "Not A Bucket", **S}], r"projects\[0\].bucket: "),
         # A bucket_name, not a reference to its stack
-        ([{"name": "RAPID A", "bucket": "rapid-test-a"}], r"projects\[0\].bucket: "),
+        ([{"name": "RAPID A", "bucket": "rapid-test-a", **S}], r"projects\[0\].bucket: "),
         (
-            [{"name": "RAPID A", "bucket": A, "sts_folder": "a/b"}],
+            [{"name": "RAPID A", "bucket": A, **S, "sts_folder": "a/b"}],
             r"projects\[0\].sts_folder: ",
         ),
         (
-            [{"name": "RAPID A", "bucket": A, "sts_folder": "  "}],
+            [{"name": "RAPID A", "bucket": A, **S, "sts_folder": "  "}],
             r"projects\[0\].sts_folder: ",
         ),
         # A reference, but to another output
         (
-            [{"name": "RAPID A", "bucket": "$ref.BucketArn.rapid-test-a"}],
+            [{"name": "RAPID A", "bucket": "$ref.BucketArn.rapid-test-a", **S}],
             r"projects\[0\].bucket: ",
         ),
         (
-            [{"name": "RAPID A", "bucket": "$ref.BucketName.Not_A_Bucket"}],
+            [{"name": "RAPID A", "bucket": "$ref.BucketName.Not_A_Bucket", **S}],
             r"projects\[0\].bucket: ",
         ),
         # A misspelled or unknown key
         (
-            [{"name": "RAPID A", "bucket": A, "notes": ["$ref.BucketArn"]}],
+            [{"name": "RAPID A", "bucket": A, **S, "notes": ["$ref.BucketArn"]}],
             r"projects\[0\]: Additional properties are not allowed \('notes' was unexpected\)",
         ),
         (
             [
-                {"name": "RAPID A", "bucket": A},
-                {"name": "RAPID A", "bucket": B},
+                {"name": "RAPID A", "bucket": A, **S},
+                {"name": "RAPID A", "bucket": B, **S},
             ],
             r"projects\[1\].name 'RAPID A' is used by another project",
         ),
         (
             [
-                {"name": "RAPID A", "bucket": A},
-                {"name": "RAPID B", "bucket": A},
+                {"name": "RAPID A", "bucket": A, **S},
+                {"name": "RAPID B", "bucket": A, **S},
             ],
             r"projects\[1\].bucket 'rapid-test-a' is used by another project",
         ),
@@ -86,7 +91,7 @@ def test_invalid_template_rejected(projects, message):
 
 
 def _acl(acl, field="project_acl"):
-    return [{"name": "RAPID A", "bucket": A, field: acl}]
+    return [{"name": "RAPID A", "bucket": A, **S, field: acl}]
 
 
 @pytest.mark.parametrize("field", ["project_acl", "sts_acl", "report_acl"])
@@ -100,6 +105,7 @@ def test_a_principal_can_be_in_both_acls():
     project = {
         "name": "RAPID A",
         "bucket": A,
+        **S,
         "project_acl": {"view": {"team_ids": [3629180]}},
         "sts_acl": {"edit_delete": {"team_ids": [3629180]}},
     }
@@ -160,7 +166,7 @@ def test_malformed_ref_rejected(value):
 
 
 def test_find_refs():
-    value = {"bucket": A, "project_acl": {"view": {"user_ids": [1]}}, "notes": ["x", B]}
+    value = {"bucket": A, **S, "project_acl": {"view": {"user_ids": [1]}}, "notes": ["x", B]}
     assert dict(find_refs(value, "p")) == {
         "p.bucket": Ref("BucketName", "rapid-test-a"),
         "p.notes[1]": Ref("BucketName", "rapid-test-b"),
@@ -208,6 +214,7 @@ def test_an_id_is_a_team_or_a_user_in_every_field():
     project = {
         "name": "RAPID A",
         "bucket": A,
+        **S,
         "project_acl": {"view": {"team_ids": [1]}},
         "notify": {"failure": {"user_ids": [1]}},
     }
@@ -218,7 +225,7 @@ def test_an_id_is_a_team_or_a_user_in_every_field():
 
 
 def _notify(notify):
-    return {"projects": [{"name": "RAPID A", "bucket": A, "notify": notify}]}
+    return {"projects": [{"name": "RAPID A", "bucket": A, **S, "notify": notify}]}
 
 
 def test_fifty_principals_can_be_notified():
@@ -271,11 +278,12 @@ TASK_BUCKETS = [
 SHARED = {
     "name": "RAPID A",
     "bucket": A,
+    "sidecar_schema_id": "example.org-Sidecar-1.0.0",
     "project_acl": {"admin": {"user_ids": [1]}, "view": {"team_ids": [3629180]}},
     "sts_acl": {"edit": {"team_ids": [3629180]}, "view": {"user_ids": [7]}},
     "report_acl": {"edit": {"team_ids": [3629180]}, "view": {"user_ids": [1]}},
 }
-PRIVATE = {"name": "RAPID B", "bucket": B}
+PRIVATE = {"name": "RAPID B", "bucket": B, **S}
 
 
 def _by_principal(grants):

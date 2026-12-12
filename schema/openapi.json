@@ -230,7 +230,7 @@
           },
           "data_manager_id": {
             "title": "Data manager",
-            "description": "The Synapse user ID of the bucket's data manager: the person whose consent the apply and intake executors act on, and as whom every Synapse call for this bucket is made (`runAsPrincipalId`). Written to `owner.txt`, since only a storage location's creator can register file handles in it, and the executors refuse a token for any other user. Never a service account.",
+            "description": "The Synapse user ID of the bucket's data manager, written to `owner.txt`: the user who creates the bucket's storage locations, and so the only one who can register file handles in them. The apply executor sets up the bucket's project only with a run of this user, who then saves its Upload Task as its `runAsPrincipalId` with their own credentials (`tools/data_manager.py`), and so is the user the intake executor acts as. Never a service account.",
             "type": "string",
             "pattern": "^[0-9]+$",
             "examples": [
@@ -628,7 +628,7 @@
           },
           "sts_folder": {
             "title": "STS folder",
-            "description": "The name of the folder that issues upload credentials. The folder is empty, at the project's root, with an STS storage location on the whole bucket. The principals that `sts_acl` gives `edit_delete` get read-write STS (temporary AWS) credentials from the folder. Files are indexed at the project's root, mirroring S3.",
+            "description": "The name of the folder that issues upload credentials. The folder is empty, at the project's root, with an STS storage location on the whole bucket. The principals that `sts_acl` gives `edit_delete` get read-write STS (temporary AWS) credentials from the folder. Files are registered in the project's `data` folder, mirroring S3.",
             "type": "string",
             "pattern": "^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$",
             "default": "sts"
@@ -639,6 +639,57 @@
             "type": "string",
             "pattern": "^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$",
             "default": "submissions"
+          },
+          "sidecar_schema_id": {
+            "title": "Sidecar schema",
+            "description": "The `$id` of the JSON schema registered in Synapse that every submitted sidecar must validate against: the Upload Task's `sidecarSchemaId`. Synapse refuses a submission whose sidecar does not.",
+            "type": "string",
+            "examples": [
+              "example.org-Sidecar-1.0.0"
+            ]
+          },
+          "assignee": {
+            "title": "Assignee",
+            "description": "The Synapse user or team ID that submits batches: the Upload Task's assignee. Synapse accepts a submission only from the assignee, or from a member of the assignee team. None: no one can submit.",
+            "type": "string",
+            "pattern": "^[0-9]+$",
+            "examples": [
+              "2000001"
+            ]
+          },
+          "next_task_template": {
+            "title": "Next task",
+            "description": "The task Synapse creates and runs, as the data manager, each time an intake run completes `SUCCEEDED`: the Upload Task's `nextTaskTemplate`. A run with findings, or one that failed, starts none, so the chain stops until the batch is submitted again and its run succeeds. None: no next task.",
+            "type": "object",
+            "properties": {
+              "data_type": {
+                "title": "Data type",
+                "description": "The next task's `dataType`, unique in the project: Synapse replaces `${sourceId}` with the bucket's source and `${batchId}` with the run's batch.",
+                "type": "string",
+                "examples": [
+                  "qc:${sourceId}:${batchId}"
+                ]
+              },
+              "executor_id": {
+                "title": "Executor",
+                "description": "The `executorId` of the executor that runs the next task.",
+                "type": "string",
+                "examples": [
+                  "cirro-qc-stub"
+                ]
+              },
+              "assignee": {
+                "title": "Assignee",
+                "description": "The Synapse user or team ID the next task is assigned to. None: unassigned.",
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              }
+            },
+            "required": [
+              "data_type",
+              "executor_id"
+            ],
+            "additionalProperties": false
           },
           "project_acl": {
             "$ref": "#/components/schemas/Acl",
@@ -663,7 +714,8 @@
         },
         "required": [
           "name",
-          "bucket"
+          "bucket",
+          "sidecar_schema_id"
         ],
         "additionalProperties": false
       },
@@ -1187,6 +1239,15 @@
         "description": "`config/synapse/{env}.yaml`: the Synapse resources of an environment, as `config/aws/{env}.yaml` declares its AWS resources. The apply executor sets up each project, acting as its bucket's data manager. An empty file has no projects.",
         "type": "object",
         "properties": {
+          "control_project_id": {
+            "title": "Control project",
+            "description": "The Synapse ID of the project that holds each bucket's config task, an External Execution task of `rapid-infra-apply` whose `dataType` is `config:<bucket_name>`: a run of it applies the bucket's project. A project's own task cannot exist before the project. `tools/data_manager.py` saves the task and starts its run, as the bucket's data manager.",
+            "type": "string",
+            "pattern": "^syn[0-9]+$",
+            "examples": [
+              "syn1000007"
+            ]
+          },
           "projects": {
             "title": "Projects",
             "description": "One project per `BUCKETS` entry of the AWS config: the Pulumi program fails for a bucket with none.",

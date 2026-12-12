@@ -277,6 +277,34 @@ def test_handler_with_a_malformed_body_is_400_without_any_call(aws, synapse, eve
     assert aws.calls == [] and synapse.requests == []
 
 
+def test_handler_sends_a_manual_run_of_a_config_task_to_the_apply_state_machine(aws, synapse):
+    # The data manager started it (tools/data_manager.py): an External Execution task with no
+    # input, in the control project
+    synapse.contexts[RUN] = {
+        "run": {"runId": RUN_ID, "taskId": TASK_ID, "trigger": "MANUAL", "state": "RUNNING"},
+        "task": {
+            "taskId": TASK_ID,
+            "projectId": "syn100000",
+            "dataType": "config:rapid-poc-provider-111111111111",
+            "taskProperties": {
+                "concreteType": "org.sagebionetworks.repo.model.curation.execution."
+                "ExternalExecutionTaskProperties",
+                "executorId": "rapid-infra-apply",
+                "runAsPrincipalId": 2000001,
+            },
+        },
+    }
+
+    # call under test
+    status, _ = _answer(
+        invoke.handler(_invocation(SIGNER.subject_token(TASK_ID, RUN_ID, APPLY_CLIENT)), None)
+    )
+
+    _, execution = aws.calls[1]
+    assert (status, execution["stateMachineArn"]) == (202, STATE_MACHINES["apply"])
+    assert json.loads(execution["input"])["taskId"] == TASK_ID
+
+
 def test_handler_with_a_task_of_another_executor_completes_the_run_failed(aws, synapse):
     synapse.contexts[RUN]["task"]["taskProperties"]["executorId"] = "rapid-infra-apply"
 

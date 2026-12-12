@@ -63,7 +63,7 @@ project in `config/synapse/{env}.yaml`.
 
 Never create a provider's Synapse project by hand: until its upload destination is set, a new project stores uploads in Synapse's default S3 bucket, where RAPID data must not go.
 The Pulumi program deploys the AWS resources, and `config/synapse/{env}.yaml` declares each bucket's Synapse project.
-The apply executor sets the project up as the bucket's data manager: [Deploying](docs/develop/deploy.md#deploy-the-executor-proof-of-concept) gives the steps, and the [executor design](docs/design/executor-model.md) what each creates.
+The apply executor sets the project up as the bucket's data manager, who then saves its Upload Task (`tools/data_manager.py`): [Deploying](docs/develop/deploy.md#deploy-the-executor-proof-of-concept) gives the steps, and the [executor design](docs/design/executor-model.md) what each creates.
 
 ### Access
 

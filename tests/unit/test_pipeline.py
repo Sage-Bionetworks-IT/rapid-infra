@@ -111,6 +111,7 @@ def definition():
             {
                 "name": PROJECT,
                 "bucket": f"$ref.BucketName.{BUCKET}",
+                "sidecar_schema_id": "example.org-Sidecar-1.0.0",
                 "notify": {f: {"user_ids": [int(i) for i in ids]} for f, ids in NOTIFY.items()},
             }
         ]

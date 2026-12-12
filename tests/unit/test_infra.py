@@ -93,7 +93,7 @@ def resources(tmp_path_factory, built):
     for name in RDDC_FILES:
         (rddc / name).write_text(name)
     # infra/wheels is git-ignored: a stand-in wheel gives every checkout the apply executor
-    wheel = tmp_path_factory.mktemp("wheels") / "synapseformation-1.0.0-py3-none-any.whl"
+    wheel = tmp_path_factory.mktemp("wheels") / "synapseformation-1.1.0-py3-none-any.whl"
     wheel.write_bytes(b"wheel")
     glob = Path.glob
 
@@ -421,6 +421,11 @@ def test_only_the_run_functions_and_invoke_may_decrypt_with_the_token_key(roles,
     assert _allowed_roles(roles, "kms:Decrypt", TOKEN_KEY) == {
         function_roles[f"{PREFIX}-{f}"] for f in readers
     }
+
+
+def test_apply_lets_synapseformation_log_in_with_the_runs_token_only(resources):
+    [apply] = [fn for fn in resources["aws:lambda/function:Function"] if fn.name == "apply"]
+    assert apply.inputs["environment"]["variables"]["SYNAPSEFORMATION_REQUIRE_TOKEN"] == "1"
 
 
 def test_only_cleanup_and_invoke_may_delete_secrets(roles, function_roles):

@@ -269,6 +269,7 @@ class Executors:
                 memory=3008,
                 environment={
                     "ENVIRONMENT": ctx.environment,
+                    "SYNAPSE_ENDPOINT": synapse["endpoint"],
                     "PULUMI_BACKEND_URL": f"s3://{state_bucket}/synapse",
                     "PULUMI_SECRETS_PROVIDER": f"awskms://alias/{p}-pulumi?region={region}",
                     "SYNAPSEFORMATION_REQUIRE_TOKEN": "1",

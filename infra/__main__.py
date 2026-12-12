@@ -156,7 +156,8 @@ if wheels:
     shutil.copytree(
         ROOT / "src/lambda_apply", context_dir, ignore=shutil.ignore_patterns("__pycache__")
     )
-    shutil.copy(ROOT / "src/telemetry.py", context_dir)
+    for shared in ("task_run.py", "telemetry.py"):
+        shutil.copy(ROOT / "src" / shared, context_dir)
     shutil.copy(wheels[-1], context_dir)
     repository = aws.ecr.Repository(
         "apply-repository",

@@ -13,7 +13,7 @@
     },
     "data_manager_id": {
       "title": "Data manager",
-      "description": "The Synapse user ID of the bucket's data manager: the person whose consent the apply and intake executors act on, and as whom every Synapse call for this bucket is made (`runAsPrincipalId`). Written to `owner.txt`, since only a storage location's creator can register file handles in it, and the executors refuse a token for any other user. Never a service account.",
+      "description": "The Synapse user ID of the bucket's data manager, written to `owner.txt`: the user who creates the bucket's storage locations, and so the only one who can register file handles in them. The apply executor sets up the bucket's project only with a run of this user, who then saves its Upload Task as its `runAsPrincipalId` with their own credentials (`tools/data_manager.py`), and so is the user the intake executor acts as. Never a service account.",
       "type": "string",
       "pattern": "^[0-9]+$",
       "examples": ["2000003"]

@@ -25,9 +25,16 @@ BUCKETS:
 # An example of config/synapse/{env}.yaml with every key: one provider's project, with example
 # names and fake IDs (100000N is a Synapse team, 200000N a user). Each comment says what its key
 # does; the SynapseTemplate table of docs/reference/schemas.md describes each key in full
+control_project_id: syn1000007         # optional: where each bucket's config task is
 projects:
   - name: RAPID dev provider example # the Synapse project's name, unique across Synapse
     bucket: $ref.BucketName.rapid-dev-provider-example  # the BUCKETS entry with this bucket_name
+    sidecar_schema_id: example.org-Sidecar-1.0.0  # the Synapse JSON schema every sidecar must pass
+    assignee: "2000001"              # optional: the user or team that submits batches
+    next_task_template:              # optional: the task Synapse runs after each batch whose run SUCCEEDED
+      data_type: "qc:${sourceId}:${batchId}"  # its dataType, filled in per batch
+      executor_id: cirro-qc-stub     # the executor that runs it
+      assignee: "1000002"            # optional: the user or team it is assigned to
     sts_folder: sts                  # optional: the name of the folder that issues upload credentials
     project_acl:                     # optional: the project's exact sharing settings
       view:                          # a permission level: view, download, edit, edit_delete or admin
@@ -128,15 +135,15 @@ The keys of [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rap
 | Field | Type | Description |
 |---|---|---|
 | <a id="bucket.bucket_name"></a>`bucket_name` (required) | string<br>matches `^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$` | **Bucket name.** The S3 bucket's name, unique across S3, following S3's naming rules without dots. [`config/synapse/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/config/synapse) refers to the bucket by this name. Example: `"rapid-dev-provider-example"`. |
-| <a id="bucket.data_manager_id"></a>`data_manager_id` (required) | string<br>matches `^[0-9]+$` | **Data manager.** The Synapse user ID of the bucket's data manager: the person whose consent the apply and intake executors act on, and as whom every Synapse call for this bucket is made ([`runAsPrincipalId`](#runcontext.runasprincipalid)). Example: `"2000003"`. |
+| <a id="bucket.data_manager_id"></a>`data_manager_id` (required) | string<br>matches `^[0-9]+$` | **Data manager.** The Synapse user ID of the bucket's data manager, written to [`owner.txt`](glossary.md#owner-txt): the user who creates the bucket's storage locations, and so the only one who can register file handles in them. Example: `"2000003"`. |
 | <a id="bucket.source_id"></a>`source_id` (required) | string<br>matches `^[A-Za-z0-9 _.+'()-]{1,256}$` | **Source.** The source the bucket is registered for: every [sidecar](glossary.md#sidecar)'s [`sourceId`](https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar) must equal it. Example: `"example-source-dev"`. |
 | <a id="bucket.contributor_id"></a>`contributor_id` (required) | string | **Contributor.** The contributor the bucket is registered for: every sidecar's [`contributorId`](https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar) must equal it. Example: `"example-contributor-dev"`. |
-| <a id="bucket.synapse_owners"></a>`synapse_owners` | [Principals](#principals) | **owner.txt.** The principals in the bucket's [`owner.txt`](glossary.md#owner-txt), who may create a Synapse storage location on the bucket. |
+| <a id="bucket.synapse_owners"></a>`synapse_owners` | [Principals](#principals) | **owner.txt.** The principals in the bucket's [`owner.txt`](glossary.md#owner-txt), who may create a Synapse [storage location](glossary.md#storage-location) on the bucket. |
 
 ???+ note "Details"
 
     [`data_manager_id`](#bucket.data_manager_id)
-    :   Written to [`owner.txt`](glossary.md#owner-txt), since only a [storage location](glossary.md#storage-location)'s creator can register file handles in it, and the executors refuse a token for any other user. Never a [service account](glossary.md#service-account).
+    :   The apply executor sets up the bucket's project only with a run of this user, who then saves its Upload Task as its [`runAsPrincipalId`](#runcontext.runasprincipalid) with their own credentials (`tools/data_manager.py`), and so is the user the intake executor acts as. Never a [service account](glossary.md#service-account).
 
     [`source_id`](#bucket.source_id)
     :   The Pulumi program checks the ID matches the pinned RDDC sidecar schema's [`sourceId`](https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar) pattern. The source ID labels every file, and names each batch's report. A batch's [`batchId`](https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar) is unique within its source.
@@ -176,7 +183,13 @@ user_ids: [2000001]
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| <a id="synapsetemplate.control_project_id"></a>`control_project_id` | string<br>matches `^syn[0-9]+$` |  | **Control project.** The Synapse ID of the project that holds each bucket's config task, an External Execution task of `rapid-infra-apply` whose `dataType` is `config:<bucket_name>`: a run of it applies the bucket's project. Example: `"syn1000007"`. |
 | <a id="synapsetemplate.projects"></a>`projects` (required) | array of [Project](#project) | `[]` | **Projects.** One project per [`BUCKETS`](#awsconfig.buckets) entry of the AWS config: the Pulumi program fails for a bucket with none. |
+
+???+ note "Details"
+
+    [`control_project_id`](#synapsetemplate.control_project_id)
+    :   A project's own task cannot exist before the project. `tools/data_manager.py` saves the task and starts its run, as the bucket's data manager.
 
 ### Project
 
@@ -191,6 +204,12 @@ user_ids: [2000001]
 | <a id="project.bucket"></a>`bucket` (required) | string |  | **Bucket.** The project's bucket, `$ref.BucketName.<bucket_name>`: the environment's [`BUCKETS`](#awsconfig.buckets) entry with that [`bucket_name`](#bucket.bucket_name). A bucket has one project. Example: `"$ref.BucketName.rapid-dev-provider-example"`. |
 | <a id="project.sts_folder"></a>`sts_folder` | string<br>matches `^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$` | `"sts"` | **STS folder.** The name of the folder that issues [upload credentials](glossary.md#upload-credentials). |
 | <a id="project.submissions_folder"></a>`submissions_folder` | string<br>matches `^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$` | `"submissions"` | **Submissions folder.** The name of the folder, at the project's root, that a batch's [sidecar](glossary.md#sidecar) is uploaded to through Synapse (INTAKE 08's `submissionsFolderId`). |
+| <a id="project.sidecar_schema_id"></a>`sidecar_schema_id` (required) | string |  | **Sidecar schema.** The `$id` of the JSON schema registered in Synapse that every submitted sidecar must validate against: the Upload Task's `sidecarSchemaId`. Synapse refuses a submission whose sidecar does not. Example: `"example.org-Sidecar-1.0.0"`. |
+| <a id="project.assignee"></a>`assignee` | string<br>matches `^[0-9]+$` |  | **Assignee.** The Synapse user or team ID that submits batches: the Upload Task's assignee. Example: `"2000001"`. |
+| <a id="project.next_task_template"></a>`next_task_template` | object |  | **Next task.** The task Synapse creates and runs, as the data manager, each time an intake run completes [`SUCCEEDED`](#outcome.succeeded): the Upload Task's `nextTaskTemplate`. |
+| <a id="project.next_task_template.data_type"></a>`next_task_template.data_type` (required) | string |  | **Data type.** The next task's `dataType`, unique in the project: Synapse replaces `${sourceId}` with the bucket's source and `${batchId}` with the run's batch. Example: `"qc:${sourceId}:${batchId}"`. |
+| <a id="project.next_task_template.executor_id"></a>`next_task_template.executor_id` (required) | string |  | **Executor.** The `executorId` of the executor that runs the next task. Example: `"cirro-qc-stub"`. |
+| <a id="project.next_task_template.assignee"></a>`next_task_template.assignee` | string<br>matches `^[0-9]+$` |  | **Assignee.** The Synapse user or team ID the next task is assigned to. None: unassigned. |
 | <a id="project.project_acl"></a>`project_acl` | [Acl](#acl) |  | **Project sharing settings.** The project's sharing settings, which the apply executor makes Synapse match exactly (an exclusive ACL). [`view`](#acl.view) lets a principal see the files' metadata. None: only the data manager has access. |
 | <a id="project.sts_acl"></a>`sts_acl` | [Acl](#acl) |  | **STS folder sharing settings.** The [`sts`](glossary.md#sts-folder) folder's own sharing settings, which the apply executor makes Synapse match exactly before it sets the folder's STS location. |
 | <a id="project.report_acl"></a>`report_acl` | [Acl](#acl) |  | **Report folder sharing settings.** Principals who get access to the [`intake-reports`](glossary.md#intake-reports-folder) folder (its reports) and not to the files a run registers. |
@@ -202,10 +221,16 @@ user_ids: [2000001]
     :   Matches `^\$ref\.BucketName\.[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`.
 
     [`sts_folder`](#project.sts_folder)
-    :   The folder is empty, at the project's root, with an STS [storage location](glossary.md#storage-location) on the whole bucket. The principals that [`sts_acl`](#project.sts_acl) gives [`edit_delete`](#acl.edit_delete) get read-write STS (temporary AWS) credentials from the folder. Files are indexed at the project's root, mirroring S3.
+    :   The folder is empty, at the project's root, with an STS [storage location](glossary.md#storage-location) on the whole bucket. The principals that [`sts_acl`](#project.sts_acl) gives [`edit_delete`](#acl.edit_delete) get read-write STS (temporary AWS) credentials from the folder. Files are registered in the project's `data` folder, mirroring S3.
 
     [`submissions_folder`](#project.submissions_folder)
     :   The intake executor reads the sidecar from there with the run's token, never from the bucket, and refuses a sidecar in any other folder. The folder has the project's [sharing settings](glossary.md#sharing-settings).
+
+    [`assignee`](#project.assignee)
+    :   Synapse accepts a submission only from the assignee, or from a member of the assignee team. None: no one can submit.
+
+    [`next_task_template`](#project.next_task_template)
+    :   A run with findings, or one that failed, starts none, so the chain stops until the batch is submitted again and its run succeeds. None: no next task.
 
     [`sts_acl`](#project.sts_acl)
     :   Only the principals in `sts_acl` get upload (read-write STS) credentials, which Synapse issues only with [`edit_delete`](#acl.edit_delete). None: only the data manager can upload.

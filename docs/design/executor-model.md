@@ -23,8 +23,9 @@ This design builds on the INTAKE 08, 09 and 10 baseline. It keeps the intake exe
     - `storage_location` and `upload_destination` resource types;
     - `exclusive: true` ACLs: the entity's sharing becomes exactly the template's, and a principal shared by hand is removed;
     - `depends_on`, so the `sts` folder's ACL is set before its STS location;
-    - `SYNAPSEFORMATION_REQUIRE_TOKEN`, which refuses any credential but `SYNAPSE_AUTH_TOKEN`.
-- **Config stays the declared input.** `Project` keeps its snake_case keys. `src/synapse_template.py` compiles each project to a synapseformation template whose every reference is a `!Ref` to a resource in it, never a Synapse ID, so a template cannot reach another project. The apply executor fills INTAKE 08's `UploadTaskProperties` from what it created. `runAsPrincipalId` is never in YAML: only that person can save it (INTAKE 09 §3.3 rule 1).
+    - `SYNAPSEFORMATION_REQUIRE_TOKEN`, which refuses any credential but `SYNAPSE_AUTH_TOKEN`;
+    - `SYNAPSEFORMATION_ENDPOINT`, the Synapse stack it applies to.
+- **Config stays the declared input.** `Project` keeps its snake_case keys. `src/synapse_template.py` compiles each project to a synapseformation template whose every reference is a `!Ref` to a resource in it, never a Synapse ID, so a template cannot reach another project. The data manager then saves INTAKE 08's Upload Task from what apply created, with their own credentials (`tools/data_manager.py`). `runAsPrincipalId` is never in YAML: only that person can save it, and never with a run's token (INTAKE 09 §3.3 rule 1, Requirement 2).
 - **Executors and scopes**, each with its own OAuth client, verified by ACT (INTAKE 10 §3):
     - `rapid-infra-apply`: `view` and `modify`, without `download`.
     - `rapid-intake`: `view`, `download` (to read the sidecar through Synapse), `modify`. No `s3:GetObject` on any provider bucket (INTAKE 08 §2, R-TEC-26).
@@ -60,7 +61,10 @@ This design builds on the INTAKE 08, 09 and 10 baseline. It keeps the intake exe
     - Every bucket is versioned, HTTPS-only, Block-Public-Access, and replicated to another region.
     - `tests/unit/test_infra.py` asserts all of this with Pulumi mocks.
     - The Vanta MCP server is a check after the deploy, not the gate.
-- **Chaining is not in the first slice.** If it lands, `after:` takes one upstream (the sage-seqera-harness direction) and compiles to that upstream's `nextTasks` rule with `ON_COMPLETED_WITHOUT_ERRORS`. The QC and de-identification join (R-TEC-29) stays with Synapse.
+- **A run that succeeds starts the next task.** A project's [`next_task_template`](../reference/schemas.md#project.next_task_template) is its Upload Task's `nextTaskTemplate`.
+    When a run completes `SUCCEEDED`, Synapse creates the next task in the project as the data manager, its `dataType` filled in with the run's `${sourceId}` and `${batchId}`, and starts its `ON_COMPLETED` run (INTAKE 09 §3.6).
+    A run with findings, or one that failed, starts none, so the chain stops until the batch is submitted again and its run succeeds.
+    The QC and de-identification join (R-TEC-29) stays with Synapse.
 
 ## Controls in the RAPID boundary
 
@@ -75,10 +79,13 @@ This design builds on the INTAKE 08, 09 and 10 baseline. It keeps the intake exe
 
 ## Requirements on Synapse and ACT
 
-Not filed. Listed so the gaps are explicit. 1–3 block production; none blocks the POC.
+Not filed.
+Listed so the gaps are explicit; PLFM-10220 provides 2 and 9.
+1 and 3 block production, and none blocks the POC.
 
 1. **No creator or admin bypass for file handles in RDDC storage locations** (D-6, R-TEC-13, [INTAKE 02](https://sagebionetworks.jira.com/wiki/pages/viewpage.action?pageId=4996595717) §5.5), with `requireEntityAuthorization` on each storage location apply creates. Today `GET /fileHandle/{id}/url` gives a file handle's creator a presigned URL with no ACL or AR check. The data manager creates every file handle, so the data manager can download every file.
 2. **An execution consent cannot be created or renewed with a delegation token.** Otherwise apply, acting as the data manager, could consent to an executor that has `download`.
+    PLFM-10220 provides it: a run's access token can neither record a consent nor start a run.
 3. **ACT places the delegated-client AR (D-2) on each project** before its first registration, and intake refuses a project without it.
 4. Answer INTAKE 02 §9 Q6: may an executor acting for a data manager change ACLs and storage locations of protected projects, or do those changes stay with ACT and a second person?
 5. T2 is limited to its task's project (INTAKE 02 §9 Q4).
@@ -86,6 +93,7 @@ Not filed. Listed so the gaps are explicit. 1–3 block production; none blocks 
 7. Anyone with CREATE on a linked container may register file handles in its storage location (INTAKE 08 §3), but only together with 1, and only for keys under the location's base key and the container's own prefix. Until then both tasks of a project must run as the same data manager, its storage locations' creator.
 8. Keep INTAKE 10's HTTPS endpoint executors (§3, §8 item 4), which INTAKE 11 §4 drops.
 9. A way to start a config task after a merge: a data manager's `MANUAL` run, or a trigger a registered CI client can fire under the standing consent. Config tasks live in one control project per environment, since a task cannot exist before its project (INTAKE 09 §2).
+    PLFM-10220 provides the data manager's `MANUAL` run (`POST /curation/task/{taskId}/run`).
 10. ACT policy values: each client's scopes as above, and `maxDelegationLifetimeSeconds` long enough for an intake run. That value is also the consent's lifetime (INTAKE 09 §3.3 rule 5).
 
 ## Proof of concept
@@ -95,6 +103,7 @@ Environment `poc` (`config/aws/poc.yaml`, `config/synapse/poc.yaml`) in the DPE 
 **Stand-ins, outside D-12, that demonstrate the mechanism and not compliance:**
 
 - Synapse's side (PLFM-10220) runs only on a developer stack that this account cannot reach, so there is no live run: Invoke, Prepare and Finalize are tested against fake Synapse answers, and the executors' client IDs in `config/aws/poc.yaml` are placeholders.
+- A config task, whose run applies a bucket's project, is an External Execution task of `rapid-infra-apply` in the control project (`control_project_id`), with `dataType` `config:<bucket>`. The data manager saves it and starts its `MANUAL` run; nothing starts one after a merge (Requirement 9).
 - The provider bucket keeps SSE-S3. SSE-KMS (#6) needs Synapse's account granted the key.
 - One replica bucket (us-west-2) serves every bucket. Its Vanta replication entity is deactivated as a replica.
 - A folder whose first sidecar came before `received/` existed has no record: the first run after the deploy sets it. A migration would backfill each folder's record from its first receipt.
@@ -104,13 +113,15 @@ Environment `poc` (`config/aws/poc.yaml`, `config/synapse/poc.yaml`) in the DPE 
 ```
 AWS_PROFILE=dpe-prod-admin infra/bootstrap.sh poc
 cd infra && AWS_PROFILE=dpe-prod-admin pulumi up --stack poc
+python tools/data_manager.py --env poc --bucket <bucket> apply
+python tools/data_manager.py --env poc --bucket <bucket> upload-task
 python tools/contribute.py --endpoint <Synapse> --sts-folder <sts> --task <Upload Task> --attest <version> ./batch
 python tools/check_no_token.py --env poc
 ```
 
 **Results of the baseline PoC (before the TaskRun contract), 2026-12-12:**
 
-The TaskRun-contract executors (Invoke, Prepare, Finalize and Cleanup) are proven only by unit tests against fake Synapse answers.
+The TaskRun-contract executors (Invoke, Prepare, Finalize, Apply and Cleanup) are proven only by unit tests against fake Synapse answers.
 
 - **AWS:** 93 resources from one stack.
 - **Apply:** created the project and its 9 Synapse resources in 11 s. The live ACLs and both storage locations matched the template, and the stack's state held no token.

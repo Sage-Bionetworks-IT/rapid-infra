@@ -7,7 +7,8 @@ The template follows the SynapseTemplate schema (schema/src/, docs/reference/sch
 config/synapse/example.yaml is an annotated example. compile_projects() turns it into what the
 executors need that a Synapse task does not hold, by bucket: the synapseformation template the
 apply executor applies as the bucket's data manager, and the contributor and notify lists of the
-intake executor's runs of the project's Upload Task.
+intake executor's runs of the project's Upload Task, which the data manager saves
+(tools/data_manager.py).
 """
 
 import re
@@ -75,9 +76,10 @@ def find_refs(value: Any, where: str) -> Iterator[Tuple[str, Ref]]:
 
 
 # The STS "shim" folder in each provider's project: empty, it only vends read-write STS
-# credentials for the whole bucket. Files are indexed at the project root, mirroring S3.
+# credentials for the whole bucket. Files are registered in DATA_FOLDER, mirroring S3.
 DEFAULT_STS_FOLDER = "sts"
 DEFAULT_SUBMISSIONS_FOLDER = "submissions"
+DATA_FOLDER = "data"
 REPORT_FOLDER = "intake-reports"
 
 
@@ -217,21 +219,35 @@ def _grants(acl: Dict[str, Any]) -> list:
 
 def synapseformation_template(project: Dict[str, Any], bucket: str) -> Dict[str, Any]:
     """
-    The synapseformation template of a project, with every reference a !Ref ({"Ref": name}) to a
-    resource in it, never a Synapse ID, so the template cannot reach outside its project:
+    The synapseformation template of a bucket's project, with every reference a !Ref
+    ({"Ref": name}) to a resource in it, never a Synapse ID, so the template cannot reach outside
+    its project:
 
     - the project, and a non-STS location on the bucket as its only upload destination (files
       are registered there, mirroring S3);
     - the sts folder, with exactly sts_acl's sharing settings, then an STS location on the
       bucket as its only upload destination: only sts_acl's principals get upload credentials;
-    - the submissions folder, where sidecars are uploaded through Synapse;
+    - the submissions folder, where Synapse stores each submitted sidecar;
+    - the data folder, where the intake executor registers each file at its S3 key;
     - the intake-reports folder, with its own sharing settings when there is a report_acl;
     - the project's sharing settings, exactly project_acl's.
 
     Every ACL is exclusive: a principal shared by hand is removed by the next apply. The data
     manager, who creates the project, keeps its own administrator access.
     """
-    ref = lambda name: {"Ref": name}  # noqa: E731
+
+    def ref(name):
+        return {"Ref": name}
+
+    def in_project(name):
+        return {
+            "type": "folder",
+            # Made after the project's upload destination, so nothing is uploaded to Synapse's
+            # default storage meanwhile
+            "depends_on": ["project_uploads"],
+            "properties": {"name": name, "parent": ref("project")},
+        }
+
     resources = {
         "project": {"type": "project", "properties": {"name": project["name"]}},
         "bucket_location": {"type": "storage_location", "properties": {"bucket": bucket}},
@@ -263,19 +279,11 @@ def synapseformation_template(project: Dict[str, Any], bucket: str) -> Dict[str,
             "depends_on": ["sts_folder_acl"],
             "properties": {"resource": ref("sts_folder"), "locations": [ref("sts_location")]},
         },
-        "submissions_folder": {
-            "type": "folder",
-            "depends_on": ["project_uploads"],
-            "properties": {
-                "name": project.get("submissions_folder", DEFAULT_SUBMISSIONS_FOLDER),
-                "parent": ref("project"),
-            },
-        },
-        "report_folder": {
-            "type": "folder",
-            "depends_on": ["project_uploads"],
-            "properties": {"name": REPORT_FOLDER, "parent": ref("project")},
-        },
+        "submissions_folder": in_project(
+            project.get("submissions_folder", DEFAULT_SUBMISSIONS_FOLDER)
+        ),
+        "data_folder": in_project(DATA_FOLDER),
+        "report_folder": in_project(REPORT_FOLDER),
         "project_acl": {
             "type": "acl",
             "properties": {

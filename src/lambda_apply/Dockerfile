@@ -23,5 +23,5 @@ COPY requirements.txt synapseformation-*.whl ./
 RUN pip install --no-cache-dir -r requirements.txt synapseformation-*.whl \
     # synapseclient's wheel installs a sample home/runner/.synapseConfig: no credential but the run's
     && rm -rf /var/lang/home ./*.whl
-COPY apply.py telemetry.py ${LAMBDA_TASK_ROOT}/
+COPY apply.py task_run.py telemetry.py ${LAMBDA_TASK_ROOT}/
 CMD ["apply.handler"]
