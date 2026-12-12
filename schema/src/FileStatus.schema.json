@@ -41,7 +41,7 @@
     {
       "const": "ERROR",
       "title": "Error",
-      "description": "The sidecar's row of a rejected batch, with every issue in `message`; a file not registered because its batch was rejected; or a file that failed (`indexing failed`) or got no result because its Map batch, or the whole Map, never ran (`not processed`)."
+      "description": "A row of a rejected batch, or a file the run failed to register. The sidecar's row of a rejected batch has every issue in `message`, and each file of the batch is not registered. A file that failed has the message `indexing failed`, and one that got no result because its Map batch, or the whole Map, never ran has `not processed`."
     },
     {
       "const": "ORPHANED",

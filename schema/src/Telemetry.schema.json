@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Telemetry",
-  "description": "`TELEMETRY`: OpenTelemetry traces of every pipeline Lambda, exported to CloudWatch (README \"Telemetry\"). Enabled, the pipeline stack also turns on X-Ray Transaction Search, a setting of the whole account and region.",
+  "description": "`TELEMETRY`: OpenTelemetry traces of every pipeline Lambda, exported to CloudWatch. Enabled, the pipeline stack also turns on X-Ray Transaction Search, a setting of the whole account and region.",
   "type": "object",
   "properties": {
     "enabled": {
@@ -12,7 +12,7 @@
     },
     "redact_attributes": {
       "title": "Redacted attributes",
-      "description": "Span and event attributes whose values are replaced with `[REDACTED]` before export, e.g. the ones that can identify someone: `rapid.file.path`, `rapid.file.name`, `rapid.sidecar.key`, `exception.message`. Listing `span.name` cuts every span name at its first `: `.",
+      "description": "Span and event attributes whose values are replaced with `[REDACTED]` before export. The pipeline's attributes that can identify someone are `rapid.file.path`, `rapid.file.name`, `rapid.sidecar.key` and `exception.message`. Listing `span.name` cuts every span name at its first `: `.",
       "type": "array",
       "items": {
         "title": "Attribute",

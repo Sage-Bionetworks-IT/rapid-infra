@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Run outcome",
-  "description": "Finalize's record of a run, `runs/<runId>/outcome.json` in the results bucket: written by every run that reaches Finalize, rejected and failed runs too, and kept `SYNC.runs_retention_days`. The dashboard's run explorer reads it.",
+  "description": "Finalize's record of a run, `runs/<runId>/outcome.json` in the results bucket. Every run that reaches Finalize writes one, rejected and failed runs too, and it is kept for `SYNC.runs_retention_days`. The dashboard's run explorer reads it.",
   "type": "object",
   "properties": {
     "runId": {
@@ -36,7 +36,7 @@
     },
     "cause": {
       "title": "Cause",
-      "description": "Why a `FAILED` run failed, the Fail state's cause: the caught step's error, the failed Map batches and the first one's error, the `ERROR` rows and their 3 most common messages, the failed files' 3 most common errors, and why the report was not published, each at most 300 characters. Null for any other outcome.",
+      "description": "Why a `FAILED` run failed, the Fail state's cause. The cause lists the caught step's error, the failed Map batches and the first one's error, the `ERROR` rows and their 3 most common messages, the failed files' 3 most common errors, and why the report was not published, each at most 300 characters. Null for any other outcome.",
       "type": ["string", "null"]
     },
     "rejected": {
@@ -77,7 +77,7 @@
     },
     "activityId": {
       "title": "Provenance activity",
-      "description": "The run's own provenance activity, which each file the run wrote is linked to (a file left `unchanged` keeps its own); Finalize deletes the activity when no file is linked to it. Null for a rejected batch, or for a run whose ResolveStorage failed.",
+      "description": "The run's own provenance activity, which each file the run wrote is linked to. A file left `unchanged` keeps the provenance it had. Finalize deletes the activity when no file is linked to it. Null for a rejected batch, or for a run whose ResolveStorage failed.",
       "type": ["string", "null"]
     },
     "published": {

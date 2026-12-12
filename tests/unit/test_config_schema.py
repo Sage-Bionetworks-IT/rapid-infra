@@ -48,6 +48,26 @@ def test_the_examples_are_configs_synth_and_setup_accept(tmp_path):
     assert {ref.bucket for _, ref in find_refs(template, "")} == buckets
 
 
+def test_each_config_file_follows_the_schema_its_first_line_names():
+    document = json.loads(Path("schema/rapid-config.schema.json").read_text())
+    for path in sorted(Path("config").glob("*/*.yaml")):
+        root = {"aws": "AwsEnvConfig", "synapse": "SynapseTemplate"}[path.parent.name]
+        if path.name == "base.yaml":
+            root = "AwsConfig"
+        line = f"{make_schema_docs.EDITOR_LINE}../../schema/rapid-config.schema.json#/definitions/"
+        assert path.read_text().startswith(f"{line}{root}\n"), f"{path} starts with {line}{root}"
+        validator = Draft7Validator({**document, "$ref": f"#/definitions/{root}"})
+        assert not list(validator.iter_errors(yaml.safe_load(path.read_text()) or {})), path
+
+
+def test_an_env_config_requires_only_a_list_items_keys():
+    document = json.loads(Path("schema/rapid-config.schema.json").read_text())
+    validator = Draft7Validator({**document, "$ref": "#/definitions/AwsEnvConfig"})
+    assert validator.is_valid({"SYNC": {"files_per_batch": 10}, "SYNAPSE": {}})
+    assert not validator.is_valid({"BUCKETS": [{"bucket_name": "rapid-dev-x"}]})
+    assert not validator.is_valid({"NOT_A_KEY": 1})
+
+
 def test_the_bundle_is_a_draft_07_schema():
     Draft7Validator.check_schema(bundle())
 
@@ -119,3 +139,39 @@ def test_the_outcomes_are_the_reports_and_the_dashboards():
 def test_the_file_statuses_are_the_dashboards():
     statuses = [value["const"] for value in DEFINITIONS["FileStatus"]["oneOf"]]
     assert statuses == [None, *STATUSES]
+
+
+def test_the_reference_links_each_code_span_to_what_it_names():
+    linker = make_schema_docs._Linker(DEFINITIONS)
+    # A span links to a key path through a $ref from any object, to an enumeration value, or to
+    # its LINKS entry
+    assert linker.target("SYNC.runs_retention_days") == "#sync.runs_retention_days"
+    assert linker.target("notify.failure") == "#notify.failure"
+    assert linker.target("METADATA_MISSING") == "#filestatus.metadata_missing"
+    assert linker.target("owner.txt") == make_schema_docs.LINKS["owner.txt"]
+    # The owner's own key first, then a config object's; never the row the span is in. LINKS
+    # names batchId, and both Project and RunContext have a notify.
+    assert "batchId" in make_schema_docs.LINKS
+    assert all("notify" in DEFINITIONS[name]["properties"] for name in ("Project", "RunContext"))
+    assert linker.target("batchId", "ReportRow") == "#reportrow.batchid"
+    assert linker.target("notify") == "#project.notify"
+    assert linker.target("outcome", "RunOutcome", "outcome") is None
+    # AT: a span that names something else in one description
+    assert linker.target("rows", "ReportRow") == "glossary.md#receipt"
+    assert linker.text("`dev`") == "[`dev`](../develop/deploy.md#environments)"
+
+
+def test_a_long_description_is_cut_at_a_sentence_outside_code():
+    words = " ".join(["word"] * make_schema_docs.LONG)
+    assert make_schema_docs._sentences(f"{words}. Short.") == [f"{words}.", "Short."]
+    assert make_schema_docs._sentences(f"Keys under `ext. A` and {words}.") == [
+        f"Keys under `ext. A` and {words}."
+    ]
+    assert make_schema_docs._sentences("One. Two.") == ["One. Two."]
+    # A description of exactly LONG words stays whole
+    exact = " ".join(["w"] * (make_schema_docs.LONG - 1)) + ". Next."
+    assert make_schema_docs._sentences(exact) == [exact]
+
+
+def test_a_table_cell_escapes_a_pipe_only_outside_code():
+    assert make_schema_docs._md("a | b `(iam|sts)`") == "a \\| b `(iam|sts)`"

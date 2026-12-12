@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "File annotations",
-  "description": "The Synapse annotations the pipeline sets on each file it registers, the same as the file's row's `annotations` in the receipt. Besides these, each field of the file's class in the pinned sidecar schema that holds a string, number, boolean or list of strings is an annotation of the same name, except `description`, `subjectIds` and the fields the file's Synapse file handle holds (such as `contentSize` and `md5`). Each `additionalProperty` extension `ext:<namespace>:<key>` is the annotation `ext.<namespace>.<key>`, a list when the file gives it more than once. A key with no value is left out. Only the pipeline's keys are compared and replaced (the run context's `annotationKeys`, the run's attribution annotations `sourceId` to `submittedBy` below, and every key that starts with `ext.`): any other annotation on a file, added in Synapse, is kept. A file's Synapse file handle also gets `contentType`, the file's `encodingFormat`.",
+  "description": "The Synapse annotations the pipeline sets on each file it registers, the same as the file's row's `annotations` in the receipt. Besides the keys below, each field of the file's class in the pinned sidecar schema that holds a string, number, boolean or list of strings is an annotation of the same name. The class fields that are not annotations are `description`, `subjectIds` and the fields the file's Synapse file handle holds, such as `contentSize` and `md5`. Each `additionalProperty` extension `ext:<namespace>:<key>` is the annotation `ext.<namespace>.<key>`, a list when the file gives it more than once. A key with no value is left out. Only the pipeline's keys are compared and replaced: the run context's `annotationKeys`, the run's attribution annotations `sourceId` to `submittedBy`, and every key that starts with `ext.`. Any other annotation on a file, added in Synapse, is kept. A file's Synapse file handle also gets `contentType`, the file's `encodingFormat`.",
   "type": "object",
   "properties": {
     "modality": {
@@ -106,7 +106,7 @@
     },
     "submittedBy": {
       "title": "Submitted by",
-      "description": "The Synapse user who uploaded the sidecar with Synapse STS credentials, from the upload's CloudTrail record (the STS session name), when known. Set once: a file keeps the first one it gets, so whoever sends the same sidecar again does not replace it.",
+      "description": "The Synapse user who uploaded the sidecar with Synapse STS credentials, from the upload's CloudTrail record (the STS session name), when known. A file keeps the first `submittedBy` it gets, so whoever sends the same sidecar again does not replace it.",
       "type": "string"
     }
   }

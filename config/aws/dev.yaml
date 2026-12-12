@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=../../schema/rapid-config.schema.json#/definitions/AwsEnvConfig
 ALARM_EMAIL: "aws-rapid-dev@sagebase.org"
 
 TELEMETRY:
