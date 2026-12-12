@@ -14,13 +14,11 @@ Changes from upstream:
   read the ETag, or the whole object). A file whose live Synapse file handle has another MD5
   or size gets a new version (upstream compared the MD5 only); one with another content type
   gets a new file handle, and one whose annotations differ gets them, both without a new version
-- The project and its storage location are resolved once per run, and the location must be an
-  external S3 location on this bucket (upstream took the project's first upload location,
-  whatever it pointed at). Both are looked up, never created: the apply executor sets them up
-  (resolve_storage). Contributors upload with read-write STS credentials from a separate, empty
-  "shim" folder whose STS location covers the whole bucket (also set up by the apply executor);
-  files are indexed at the project root, mirroring their S3 keys, on the project's non-STS
-  location
+- The folder and storage location are the run's Upload Task's, never created here: the apply
+  executor sets them up (upstream took the project's first upload location, whatever it pointed
+  at). Contributors upload with read-write STS credentials from a separate, empty "shim" folder
+  whose STS location covers the whole bucket (also set up by the apply executor); files are
+  indexed under the task's data folder, mirroring their S3 keys, on the task's non-STS location
 - Each file it writes is linked to the run's provenance activity
 - Empty path segments (a//b) are skipped instead of creating unnamed folders
 - A folder created concurrently by another worker is looked up, not updated
@@ -38,7 +36,7 @@ import posixpath
 from synapseclient import Synapse
 from synapseclient.core.async_utils import wrap_async_to_sync
 from synapseclient.core.exceptions import SynapseHTTPError
-from synapseclient.models import File, Folder, Project, StorageLocation, StorageLocationType
+from synapseclient.models import File, Folder
 from synapseclient.operations import find_entity_id
 
 # A sidecar extension's annotation starts with this (receipt.EXTENSION_PREFIX), and the pipeline
@@ -46,64 +44,8 @@ from synapseclient.operations import find_entity_id
 EXTENSION_PREFIX = "ext."
 
 
-class IndexingError(Exception):
-    """Synapse is not set up to index this bucket; retrying will not help."""
-
-
 def _status(error: SynapseHTTPError):
     return getattr(getattr(error, "response", None), "status_code", None)
-
-
-def resolve_storage_location(syn: Synapse, project_id: str, bucket: str) -> int:
-    """
-    The project's non-STS upload storage location on this bucket that the data manager
-    created (the STS one, on the shim folder, is for contributors' credentials).
-    Only a storage location's creator may create file handles in it, and only the creator can
-    read it here, so a location someone else made on the same bucket does not count.
-    """
-    setting = Project(id=project_id).get_project_setting(setting_type="upload", synapse_client=syn)
-    for location_id in (setting.locations if setting else None) or []:
-        try:
-            location = StorageLocation(storage_location_id=location_id).get(synapse_client=syn)
-        except SynapseHTTPError as e:
-            if _status(e) != 403:
-                raise
-            continue  # created by someone else, so not usable by the data manager
-        if (
-            location.storage_type is StorageLocationType.EXTERNAL_S3
-            and location.bucket == bucket
-            and not location.sts_enabled
-        ):
-            return location.storage_location_id
-    raise IndexingError(
-        f"Project {project_id} has no upload storage location on s3://{bucket} created by this "
-        "data manager. The apply executor sets it up"
-    )
-
-
-def resolve_storage(
-    syn: Synapse, project_name: str, bucket: str, data_manager_id: str
-) -> tuple[str, int]:
-    """
-    The bucket's Synapse project, by name, and its storage location on the bucket:
-    (project_id, storage_location_id). Never creates either: a project made here, before its
-    upload destination is set, would store uploads in Synapse's default storage. A missing one,
-    or a project that the data manager (data_manager_id) did not create, raises
-    IndexingError, which is not retried: the apply executor creates each.
-    """
-    project_id = find_entity_id(project_name, None, synapse_client=syn)
-    if project_id is None:
-        raise IndexingError(
-            f"The data manager sees no Synapse project named '{project_name}'. "
-            "The apply executor creates it: run the project's apply task"
-        )
-    if str(Project(id=project_id).get(synapse_client=syn).created_by) != str(data_manager_id):
-        raise IndexingError(
-            f"Synapse project {project_id} ('{project_name}') was not created by the data "
-            f"manager {data_manager_id}: only a project the apply executor created, as the data "
-            "manager, is indexed into"
-        )
-    return project_id, resolve_storage_location(syn, project_id, bucket)
 
 
 def index_file(
@@ -117,12 +59,12 @@ def index_file(
     annotations: dict,
     owned: set,
     set_once: set,
-    project_id: str,
+    data_folder_id: str,
     storage_location_id: int,
     activity_id: str,
 ) -> dict:
     """
-    Make s3://bucket/key the file {dirname(key)}/{basename(key)} under the project, creating
+    Make s3://bucket/key the file {dirname(key)}/{basename(key)} under the data folder, creating
     folders as needed, with the given MD5, size, content type and annotations: S3 is never
     called. Compared with the file in live Synapse: a missing file is created; one whose file
     handle has another MD5 or size gets a new file handle, a new version; one with the same MD5
@@ -144,7 +86,7 @@ def index_file(
     if not filename:
         raise ValueError(f"'{key}' is a folder, not a file")
 
-    parent_id = ensure_folders(syn, project_id, posixpath.dirname(key))
+    parent_id = ensure_folders(syn, data_folder_id, posixpath.dirname(key))
 
     def new_file_handle() -> str:
         handle = wrap_async_to_sync(
@@ -275,7 +217,7 @@ def create_activity(
     return activity["id"]
 
 
-# (project ID, folder path) → folder ID, for every folder found or made in this container.
+# (data folder ID, folder path) → folder ID, for every folder found or made in this container.
 # sync.py clears it after any error, as it does its cached login: a folder deleted in Synapse costs
 # one failed attempt, which the Map's retry recovers.
 # ponytail: an unbounded dict per container, fine for one project's folders; an LRU if a
@@ -283,17 +225,17 @@ def create_activity(
 folder_ids = {}
 
 
-def ensure_folders(syn: Synapse, project_id: str, dirname: str) -> str:
-    """The Synapse ID of the folder at dirname under the project, creating missing folders."""
-    parent_id, path = project_id, ""
+def ensure_folders(syn: Synapse, root_id: str, dirname: str) -> str:
+    """The Synapse ID of the folder at dirname under root_id, creating missing folders."""
+    parent_id, path = root_id, ""
     for name in (n for n in dirname.split("/") if n):
         path += f"/{name}"
-        if (project_id, path) not in folder_ids:
+        if (root_id, path) not in folder_ids:
             folder_id = find_entity_id(name, parent_id, synapse_client=syn)
             if folder_id is None:
                 folder_id = _create_folder(syn, name, parent_id)
-            folder_ids[(project_id, path)] = folder_id
-        parent_id = folder_ids[(project_id, path)]
+            folder_ids[(root_id, path)] = folder_id
+        parent_id = folder_ids[(root_id, path)]
     return parent_id
 
 

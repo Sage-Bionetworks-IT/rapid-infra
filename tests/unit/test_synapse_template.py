@@ -1,11 +1,16 @@
+import json
+import re
+
 import pytest
 
 from src.synapse_template import (
+    PERMISSIONS,
     Ref,
+    compile_projects,
     find_refs,
     load_template,
     parse_ref,
-    project_settings,
+    synapseformation_template,
     validate_template,
 )
 from src.utils import VALID_ENVS, load_context_config
@@ -37,10 +42,19 @@ def test_empty_template_has_no_projects(tmp_path):
         ([{"name": "RAPID A", "bucket": "Not A Bucket"}], r"projects\[0\].bucket: "),
         # A bucket_name, not a reference to its stack
         ([{"name": "RAPID A", "bucket": "rapid-test-a"}], r"projects\[0\].bucket: "),
-        ([{"name": "RAPID A", "bucket": A, "sts_folder": "a/b"}], r"projects\[0\].sts_folder: "),
-        ([{"name": "RAPID A", "bucket": A, "sts_folder": "  "}], r"projects\[0\].sts_folder: "),
+        (
+            [{"name": "RAPID A", "bucket": A, "sts_folder": "a/b"}],
+            r"projects\[0\].sts_folder: ",
+        ),
+        (
+            [{"name": "RAPID A", "bucket": A, "sts_folder": "  "}],
+            r"projects\[0\].sts_folder: ",
+        ),
         # A reference, but to another output
-        ([{"name": "RAPID A", "bucket": "$ref.BucketArn.rapid-test-a"}], r"projects\[0\].bucket: "),
+        (
+            [{"name": "RAPID A", "bucket": "$ref.BucketArn.rapid-test-a"}],
+            r"projects\[0\].bucket: ",
+        ),
         (
             [{"name": "RAPID A", "bucket": "$ref.BucketName.Not_A_Bucket"}],
             r"projects\[0\].bucket: ",
@@ -162,48 +176,32 @@ def test_repo_templates_reference_configured_buckets(env):
             assert ref.bucket in bucket_names, f"{env}: {where} → {ref.bucket}"
 
 
-def test_project_settings_by_bucket_name():
+def test_compile_projects_gives_each_bucket_its_runs_settings():
     notify = {"contributors": {"user_ids": [7000001]}, "failure": {"team_ids": [3412395]}}
     template = {
         "projects": [
-            {
-                "name": "RAPID A",
-                "bucket": A,
-                "notify": notify,
-            },
-            {
-                "name": "RAPID B",
-                "bucket": B,
-                "project_acl": {},
-            },
+            {**PRIVATE, "bucket": A, "name": "RAPID A", "notify": notify},
+            {**PRIVATE, "project_acl": {}},
         ]
     }
-    buckets = [{"bucket_name": "rapid-test-a"}, {"bucket_name": "rapid-test-b"}]
-    # Only what the pipeline needs; IDs as strings, and every notify list
-    assert project_settings(template, buckets) == {
+    projects = compile_projects(template, TASK_BUCKETS)
+    # IDs as strings, and every notify list
+    assert {
+        bucket: {k: v[k] for k in ("contributorId", "notify")} for bucket, v in projects.items()
+    } == {
         "rapid-test-a": {
-            "project_name": "RAPID A",
+            "contributorId": "contributor-a",
             "notify": {"contributors": ["7000001"], "failure": ["3412395"], "success": []},
         },
         "rapid-test-b": {
-            "project_name": "RAPID B",
+            "contributorId": "contributor-b",
             "notify": {"contributors": [], "failure": [], "success": []},
         },
     }
-
-
-def test_settings_left_out_are_not_set():
-    # Empty notify lists, as in the repo's templates
-    project = {"name": "RAPID A", "bucket": A}
-    project.update(notify={"contributors": {}, "success": {"user_ids": []}})
-    template = {"projects": [project]}
-    validate_template(template)
-    assert project_settings(template, [{"bucket_name": "rapid-test-a"}]) == {
-        "rapid-test-a": {
-            "project_name": "RAPID A",
-            "notify": {"contributors": [], "failure": [], "success": []},
-        }
-    }
+    assert projects["rapid-test-b"]["dataManagerId"] == "7000002"
+    assert projects["rapid-test-b"]["template"] == synapseformation_template(
+        template["projects"][1], "rapid-test-b"
+    )
 
 
 def test_an_id_is_a_team_or_a_user_in_every_field():
@@ -255,19 +253,6 @@ def test_invalid_notify_rejected(notify, message):
         validate_template(_notify(notify))
 
 
-def test_every_bucket_needs_a_project():
-    with pytest.raises(ValueError, match="BUCKETS rapid-test-b have no project"):
-        project_settings(
-            {"projects": [{"name": "RAPID A", "bucket": A}]},
-            [{"bucket_name": "rapid-test-a"}, {"bucket_name": "rapid-test-b"}],
-        )
-
-
-import json  # noqa: E402
-import re  # noqa: E402
-
-from src.synapse_template import PERMISSIONS, compile_tasks, synapseformation_template  # noqa: E402
-
 TASK_BUCKETS = [
     {
         "bucket_name": "rapid-test-a",
@@ -297,39 +282,22 @@ def _by_principal(grants):
     return sorted(grants, key=lambda g: g["principal"])
 
 
-def test_compile_tasks_gives_each_project_an_apply_and_an_intake_task_as_its_data_manager():
-    template = {"projects": [SHARED, PRIVATE]}
-    validate_template(template)
-    tasks = compile_tasks(template, TASK_BUCKETS)
-    assert sorted(tasks) == [
-        "apply-rapid-test-a",
-        "apply-rapid-test-b",
-        "intake-rapid-test-a",
-        "intake-rapid-test-b",
-    ]
-    for bucket in TASK_BUCKETS:
-        name = bucket["bucket_name"]
-        assert tasks[f"apply-{name}"]["kind"] == "apply"
-        assert tasks[f"intake-{name}"]["kind"] == "intake"
-        assert tasks[f"apply-{name}"]["run_as"] == bucket["data_manager_id"]
-        assert tasks[f"intake-{name}"]["run_as"] == bucket["data_manager_id"]
-    assert tasks["apply-rapid-test-b"]["template"] == synapseformation_template(
-        PRIVATE, "rapid-test-b"
-    )
-    assert tasks["intake-rapid-test-a"]["source_id"] == "source-a"
+def test_every_bucket_needs_a_project():
+    with pytest.raises(ValueError, match="BUCKETS rapid-test-b have no project"):
+        compile_projects({"projects": [SHARED]}, TASK_BUCKETS)
 
 
-def test_compile_tasks_rejects_a_project_whose_bucket_is_not_in_buckets():
+def test_compile_projects_rejects_a_project_whose_bucket_is_not_in_buckets():
     template = {"projects": [SHARED, {"name": "RAPID Z", "bucket": "$ref.BucketName.rapid-test-z"}]}
     with pytest.raises(ValueError, match="Project 'RAPID Z' names rapid-test-z, not in BUCKETS"):
-        compile_tasks(template, TASK_BUCKETS[:1])
+        compile_projects(template, TASK_BUCKETS[:1])
 
 
 @pytest.mark.parametrize("field", ["project_acl", "sts_acl", "report_acl"])
-def test_compile_tasks_rejects_an_acl_that_lists_the_data_manager(field):
+def test_compile_projects_rejects_an_acl_that_lists_the_data_manager(field):
     project = {**PRIVATE, field: {"edit": {"user_ids": [7000002]}}}
     with pytest.raises(ValueError, match=f"{field}.edit lists the data manager 7000002"):
-        compile_tasks({"projects": [project]}, TASK_BUCKETS[1:])
+        compile_projects({"projects": [project]}, TASK_BUCKETS[1:])
 
 
 def _resources(project=SHARED):

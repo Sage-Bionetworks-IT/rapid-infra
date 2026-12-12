@@ -14,6 +14,7 @@ from synapseclient.core import retry
 from synapseclient.core.exceptions import SynapseHTTPError
 
 import sync
+import task_run
 import telemetry
 from report import MESSAGE_RETRY
 
@@ -34,23 +35,22 @@ def env(monkeypatch):
     sync._clients.clear()
     calls = {
         "login": [],
-        "resolve": [],
         "index": [],
         "activities": [],
-        # (parent ID, name) → entity ID
-        "entities": {("syn1", "intake-reports"): "syn5"},
         # entity ID → its annotations
         "annotations": {},
     }
 
     class FakeSecrets:
         def get_secret_value(self, SecretId):
-            return {"SecretString": f"pat-{SecretId}"}
+            return {"SecretString": json.dumps({"access_token": f"pat-{SecretId}"})}
 
     class FakeSynapse:
         def __init__(self, **kwargs):
             # Never synapseclient's cached default client, which another account could replace
             assert kwargs["cache_client"] is False
+            # The environment's Synapse, not synapseclient's default
+            assert kwargs["repoEndpoint"] == "https://repo-prod.dev.sagebase.org/repo/v1"
             self.pat = None
 
         def login(self, authToken, silent):
@@ -65,18 +65,10 @@ def env(monkeypatch):
             values = calls["annotations"][entity_id]
             return {"annotations": {k: {"type": "STRING", "value": v} for k, v in values.items()}}
 
-    def fake_resolve(syn, project_name, bucket, data_manager_id):
-        calls["resolve"].append((syn.pat, project_name, bucket, data_manager_id))
-        if bucket == "broken":
-            raise RuntimeError("Synapse 503")
-        return "syn1", 42
-
-    def fake_find_entity_id(name, parent, *, synapse_client):
-        assert synapse_client.pat
-        return calls["entities"].get((parent, name))
-
     def fake_create_activity(syn, **kwargs):
         calls["activities"].append((syn.pat, kwargs))
+        if "broken" in kwargs["name"]:
+            raise RuntimeError("Synapse 503")
         return f"act-{len(calls['activities'])}"
 
     def fake_index(syn, **kwargs):
@@ -85,12 +77,10 @@ def env(monkeypatch):
             raise RuntimeError("Synapse 503")
         return {"message": "created", "fileHandleId": "7", "entityId": "syn9.1"}
 
-    monkeypatch.setattr(sync, "secrets", FakeSecrets())
+    monkeypatch.setattr(task_run, "secrets", FakeSecrets())
     monkeypatch.setattr(sync.synapseclient, "Synapse", FakeSynapse)
-    monkeypatch.setattr(sync, "resolve_synapse_storage", fake_resolve)
     monkeypatch.setattr(sync, "index_file", fake_index)
     monkeypatch.setattr(sync, "create_activity", fake_create_activity)
-    monkeypatch.setattr(sync, "find_entity_id", fake_find_entity_id)
     yield calls
     sync._clients.clear()
 
@@ -115,7 +105,7 @@ def _batch(*paths, secret_arn=SECRET_A):
             "bucket": "provider-a",
             "prefix": "src-01/b-01/",
             "batchId": "b-01",
-            "projectId": "syn1",
+            "dataFolderId": "syn2",
             "dataStorageLocationId": 42,
             "tokenRef": secret_arn,
             "activityId": "act-1",
@@ -145,23 +135,23 @@ def _prepared(**changes):
         "sourceId": "src-01",
         "batchId": "b-01",
         "sidecarId": SIDECAR_ID,
-        "projectName": "RAPID A",
         "runAsPrincipalId": "1234567",
         "tokenRef": SECRET_A,
+        "storage": {
+            "projectId": "syn1",
+            "dataStorageLocationId": 42,
+            "dataFolderId": "syn2",
+            "reportFolderId": "syn5",
+        },
         "rejected": False,
         **changes,
     }
 
 
 def test_resolve_storage_creates_the_runs_activity(env):
-    assert sync.resolve_storage(_prepared(), None) == {
-        "projectId": "syn1",
-        "dataStorageLocationId": 42,
-        # The project's intake-reports folder, for Finalize's report
-        "reportFolderId": "syn5",
-        "activityId": "act-1",
-    }
-    assert env["resolve"] == [(f"pat-{SECRET_A}", "RAPID A", "provider-a", "1234567")]
+    # call under test
+    assert sync.resolve_storage(_prepared(), None) == "act-1"
+
     assert env["activities"] == [
         (
             f"pat-{SECRET_A}",
@@ -178,8 +168,8 @@ def test_resolve_storage_creates_the_runs_activity(env):
 
 def test_resolve_storage_makes_a_new_activity_for_every_run(env):
     # The same sidecar again, e.g. after a failed run, gets its own activity too
-    first = sync.resolve_storage(_prepared(), None)["activityId"]
-    again = sync.resolve_storage(_prepared(runId="run-3"), None)["activityId"]
+    first = sync.resolve_storage(_prepared(), None)
+    again = sync.resolve_storage(_prepared(runId="run-3"), None)
     assert (first, again) == ("act-1", "act-2")
     assert [kwargs["description"] for _, kwargs in env["activities"]] == [
         "RAPID intake run run-2",
@@ -188,22 +178,13 @@ def test_resolve_storage_makes_a_new_activity_for_every_run(env):
 
 
 def test_resolve_storage_makes_no_activity_for_a_rejected_batch(env):
-    assert sync.resolve_storage(_prepared(rejected=True), None)["activityId"] is None
-    assert env["activities"] == []
-
-
-@pytest.mark.parametrize("rejected", [False, True])
-def test_resolve_storage_needs_the_intake_reports_folder(env, rejected):
-    # resolve_storage never creates the folder: the apply executor does
-    del env["entities"][("syn1", "intake-reports")]
-    with pytest.raises(sync.IndexingError, match="no 'intake-reports' folder"):
-        sync.resolve_storage(_prepared(rejected=rejected), None)
+    assert sync.resolve_storage(_prepared(rejected=True), None) is None
     assert env["activities"] == []
 
 
 def test_resolve_storage_error_resets_login(env):
     with pytest.raises(RuntimeError):
-        sync.resolve_storage(_prepared(bucket="broken"), None)
+        sync.resolve_storage(_prepared(batchId="broken"), None)
     sync.resolve_storage(_prepared(), None)
     assert len(env["login"]) == 2
 
@@ -238,14 +219,13 @@ def test_indexes_each_file_with_the_batch_input(env):
                 "owned": {"modality", "recordCount", *sync._ATTRIBUTION},
                 # whose submittedBy is the first uploader's: a file keeps one it has
                 "set_once": {"submittedBy"},
-                "project_id": "syn1",
+                "data_folder_id": "syn2",
                 "storage_location_id": 42,
                 "activity_id": "act-1",
             },
         )
         for path in ("data.csv", "sub/more.csv")
     ]
-    assert env["resolve"] == []  # resolved once per execution, not per batch
 
 
 def test_attribution_without_a_value_is_left_out(env):

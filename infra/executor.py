@@ -81,7 +81,7 @@ class Executors:
         *,
         sync: dict,
         synapse: dict,
-        tasks: dict,
+        projects: dict,
         provider_buckets: dict,
         results_bucket: aws.s3.Bucket,
         state_bucket: str,
@@ -297,8 +297,13 @@ class Executors:
         # -------------------
         # State machines
         # -------------------
-        intake_tasks = {k: v for k, v in tasks.items() if v["kind"] == "intake"}
-        apply_tasks = {k: v for k, v in tasks.items() if v["kind"] == "apply"}
+        intake_projects = {
+            bucket: {k: v[k] for k in ("contributorId", "notify")} for bucket, v in projects.items()
+        }
+        apply_projects = {
+            bucket: {k: v[k] for k in ("dataManagerId", "template")}
+            for bucket, v in projects.items()
+        }
         sm_logs = {}
         for name in (intake_name, apply_name):
             sm_logs[name] = aws.cloudwatch.LogGroup(
@@ -391,7 +396,7 @@ class Executors:
                 sync=self.sync.arn,
                 finalize=self.finalize.arn,
                 bucket=results_bucket.bucket,
-            ).apply(lambda a: json.dumps(intake_definition(a, sync, intake_tasks))),
+            ).apply(lambda a: json.dumps(intake_definition(a, sync, intake_projects))),
             # Every event, for the dashboard's stage timings; never a state's input or output
             logging_configuration=logging(sm_logs[intake_name]),
             tags=ctx.tags,
@@ -406,7 +411,7 @@ class Executors:
                 role_arn=sm_role.arn,
                 type="STANDARD",
                 definition=self.apply.arn.apply(
-                    lambda arn: json.dumps(apply_definition(arn, apply_tasks))
+                    lambda arn: json.dumps(apply_definition(arn, apply_projects))
                 ),
                 logging_configuration=logging(sm_logs[apply_name]),
                 tags=ctx.tags,
@@ -688,22 +693,23 @@ def _task(resource: str, **extra) -> dict:
     return {"Type": "Task", "Resource": resource, **extra}
 
 
-def _run_payload(tasks: dict) -> dict:
-    # Each task's settings go in the definition, not in Lambda environment variables (4 KB in
-    # all); only the invocation comes from the input
+def _run_payload(projects: dict) -> dict:
+    # What config gives each bucket's runs goes in the definition, not in Lambda environment
+    # variables (4 KB in all); the task comes from Synapse, and only the invocation from the input
     return {
         "invocation.$": "$",
         "runId.$": "$$.Execution.Name",
         "executionArn.$": "$$.Execution.Id",
         "startTime.$": "$$.Execution.StartTime",
-        "tasks": tasks,
+        "projects": projects,
     }
 
 
-def intake_definition(arns: dict, sync: dict, tasks: dict) -> dict:
+def intake_definition(arns: dict, sync: dict, projects: dict) -> dict:
     """
     The rapid-intake state machine's definition. arns: the prepare, resolve, sync and finalize
-    functions' ARNs, and bucket, the results bucket's name.
+    functions' ARNs, and bucket, the results bucket's name. projects: by bucket, the
+    contributorId and notify of its runs.
     """
     batch_input = {
         k + ".$": v
@@ -712,7 +718,7 @@ def intake_definition(arns: dict, sync: dict, tasks: dict) -> dict:
             "bucket": "$.bucket",
             "prefix": "$.prefix",
             "batchId": "$.batchId",
-            "projectId": "$.storage.projectId",
+            "dataFolderId": "$.storage.dataFolderId",
             "dataStorageLocationId": "$.storage.dataStorageLocationId",
             "tokenRef": "$.tokenRef",
             "activityId": "$.storage.activityId",
@@ -734,7 +740,7 @@ def intake_definition(arns: dict, sync: dict, tasks: dict) -> dict:
         "States": {
             "Prepare": _task(
                 arns["prepare"],
-                Parameters=_run_payload(tasks),
+                Parameters=_run_payload(projects),
                 Retry=[LAMBDA_RETRY],
                 Next="CheckBusy",
             ),
@@ -746,14 +752,10 @@ def intake_definition(arns: dict, sync: dict, tasks: dict) -> dict:
             "BatchBusy": {"Type": "Succeed"},
             "ResolveStorage": _task(
                 arns["resolve"],
-                ResultPath="$.storage",
+                ResultPath="$.storage.activityId",
                 Next="CheckRejected",
                 Catch=caught,
-                Retry=[
-                    LAMBDA_RETRY,
-                    {"ErrorEquals": ["IndexingError"], "MaxAttempts": 0},
-                    TASK_RETRY,
-                ],
+                Retry=[LAMBDA_RETRY, TASK_RETRY],
             ),
             "CheckRejected": {
                 "Type": "Choice",
@@ -804,8 +806,11 @@ def intake_definition(arns: dict, sync: dict, tasks: dict) -> dict:
     }
 
 
-def apply_definition(arn: str, tasks: dict) -> dict:
-    """The rapid-infra-apply state machine's definition: one Apply state, which fails the run."""
+def apply_definition(arn: str, projects: dict) -> dict:
+    """
+    The rapid-infra-apply state machine's definition: one Apply state, which fails the run.
+    projects: by bucket, the dataManagerId and synapseformation template its runs apply.
+    """
     return {
         "Comment": "rapid-infra-apply: one config task run",
         "StartAt": "Apply",
@@ -813,7 +818,7 @@ def apply_definition(arn: str, tasks: dict) -> dict:
         "States": {
             "Apply": _task(
                 arn,
-                Parameters=_run_payload(tasks),
+                Parameters=_run_payload(projects),
                 ResultPath="$.apply",
                 Retry=[LAMBDA_RETRY],
                 Catch=[

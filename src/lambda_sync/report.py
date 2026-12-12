@@ -1,5 +1,5 @@
 """
-A run's report, published by Finalize (finalize.py) to the bucket's Synapse project:
+A run's report, published by Finalize (finalize.py) to the Upload Task's project:
 
 - ORPHANED rows (orphaned_rows): the files under the batch's Synapse folder that no row names,
   so in neither the sidecar nor S3. They are reported, never deleted.
@@ -8,14 +8,14 @@ A run's report, published by Finalize (finalize.py) to the bucket's Synapse proj
   spreadsheet would run as a formula starts with ' (_cell).
 - publish: uploads the CSV to Synapse's own storage (storage location 1), never to the
   provider bucket, and stores it as a new version of the batch's RecordSet,
-  `intake-report <sourceId> <batchId>` in the project's intake-reports folder, with one
+  `intake-report <sourceId> <batchId>` in the task's report folder, with one
   record per (batchId, relativePath): batchId is unique within the source, since a batch's
   folder is <sourceId>/<batchId>/ (receipt.check_sidecar). Then publish sends one Synapse
   message to the run's notify lists for its outcome: a notice, the report's link and the run ID,
   never a path or a finding, since Synapse delivers it by email.
 
-Every call is made as the bucket's data manager, with the run's token: the data manager uploads
-the CSV and so may use it (Synapse lets only a file handle's creator put it in an entity).
+Every call is made as the Upload Task's run-as user, with the run's token: that user uploads the
+CSV and so may use it (Synapse lets only a file handle's creator put it in an entity).
 """
 
 import csv
@@ -78,18 +78,18 @@ NOTICES = {
 MESSAGE_RETRY = {"retry_max_wait_before_failure": 120}
 
 
-def batch_folder(syn: Synapse, project_id: str, prefix: str) -> str | None:
+def batch_folder(syn: Synapse, data_folder_id: str, prefix: str) -> str | None:
     """
-    The batch's Synapse folder: the folder at its S3 prefix, as indexer.index_file mirrors
-    keys. None if there is none: nothing was ever indexed there, or the prefix is the bucket's
-    root (a rejected root-level sidecar).
+    The batch's Synapse folder: the folder at its S3 prefix under the data folder, as
+    indexer.index_file mirrors keys. None if there is none: nothing was ever indexed there, or
+    the prefix is the bucket's root (a rejected root-level sidecar).
     """
-    folder_id = project_id
+    folder_id = data_folder_id
     for name in filter(None, prefix.split("/")):
         folder_id = find_entity_id(name, folder_id, synapse_client=syn)
         if folder_id is None:
             return None
-    return None if folder_id == project_id else folder_id
+    return None if folder_id == data_folder_id else folder_id
 
 
 @telemetry.tracer.start_as_current_span("find orphaned files")

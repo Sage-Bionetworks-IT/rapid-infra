@@ -22,7 +22,7 @@ import pulumi_aws as aws  # noqa: E402
 import pulumi_docker_build as docker_build  # noqa: E402
 
 from src import rddc_sidecar  # noqa: E402
-from src.synapse_template import compile_tasks, load_template  # noqa: E402
+from src.synapse_template import compile_projects, load_template  # noqa: E402
 from src.utils import load_context_config  # noqa: E402
 
 from dashboard import dashboard  # noqa: E402
@@ -208,7 +208,7 @@ executors = Executors(
     ctx,
     sync=sync,
     synapse=config["SYNAPSE"],
-    tasks=compile_tasks(template, buckets),
+    projects=compile_projects(template, buckets),
     provider_buckets=providers,
     results_bucket=results_bucket,
     state_bucket=state_bucket,

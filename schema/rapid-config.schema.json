@@ -776,7 +776,7 @@
     },
     "RunContext": {
       "title": "Run context",
-      "description": "Prepare's output, the only input the run's later states read. The run context is also the `runContext` of the run's receipt, `runs/<runId>/receipt.json` in the results bucket. The project, account and IDs come from config, never from the sidecar.",
+      "description": "Prepare's output, the only input the run's later states read. The run context is also the `runContext` of the run's receipt, `runs/<runId>/receipt.json` in the results bucket. The project, bucket and IDs come from the run's Upload Task in Synapse, never from the sidecar or the invocation.",
       "type": "object",
       "properties": {
         "runId": {
@@ -797,17 +797,17 @@
         },
         "taskId": {
           "title": "Task",
-          "description": "The intake task the run was invoked for, `intake-<bucket>`, whose settings the run uses.",
-          "type": "string"
+          "description": "The ID of the Upload Task in Synapse whose run this is, and whose properties the run uses.",
+          "type": "integer"
         },
         "taskRunId": {
           "title": "Task run",
-          "description": "The ID of the task run that invoked the executor.",
-          "type": "string"
+          "description": "The ID of the Synapse task run that invoked the executor, which the run reports its progress and outcome to.",
+          "type": "integer"
         },
         "bucket": {
           "title": "Bucket",
-          "description": "The sidecar's bucket, a `BUCKETS` `bucket_name`.",
+          "description": "The bucket of the Upload Task's storage location, a `BUCKETS` `bucket_name`.",
           "type": "string"
         },
         "prefix": {
@@ -822,12 +822,12 @@
         },
         "sidecarEntityId": {
           "title": "Sidecar entity",
-          "description": "The Synapse ID of the submitted sidecar file, in the project's submissions folder.",
+          "description": "The run's `submissionEntityId`: the file in the Upload Task's submissions folder that Synapse stored the submitted sidecar as.",
           "type": "string"
         },
         "sidecarEntityVersion": {
           "title": "Sidecar entity version",
-          "description": "The version of the sidecar file the run read, which the run's provenance activity used.",
+          "description": "The run's `submissionVersionNumber`: the version of that file the run read, which the run's provenance activity used.",
           "type": "integer"
         },
         "sidecarVersionId": {
@@ -837,7 +837,7 @@
         },
         "sourceId": {
           "title": "Source",
-          "description": "The bucket's `source_id`.",
+          "description": "The Upload Task's `sourceId`.",
           "type": "string"
         },
         "contributorId": {
@@ -866,14 +866,9 @@
             "null"
           ]
         },
-        "projectName": {
-          "title": "Project",
-          "description": "The name of the bucket's Synapse project.",
-          "type": "string"
-        },
         "runAsPrincipalId": {
           "title": "Data manager",
-          "description": "The bucket's `data_manager_id`, the user every Synapse call is made as.",
+          "description": "The Upload Task's `runAsPrincipalId`, the user every Synapse call is made as.",
           "type": "string"
         },
         "tokenRef": {
@@ -883,12 +878,12 @@
         },
         "submitter": {
           "title": "Submitter",
-          "description": "Who submitted the sidecar version: `submittedBy`, that version's `modifiedBy` in Synapse.",
+          "description": "Who submitted the sidecar: the run's `submittedBy` in Synapse.",
           "type": "object",
           "properties": {
             "submittedBy": {
               "title": "Submitted by",
-              "description": "The Synapse user ID of who uploaded the sidecar version the run read.",
+              "description": "The Synapse user ID of who submitted the sidecar the run read.",
               "type": [
                 "string",
                 "null"
@@ -897,6 +892,48 @@
           },
           "required": [
             "submittedBy"
+          ],
+          "additionalProperties": false
+        },
+        "storage": {
+          "title": "Storage",
+          "description": "Where the run registers the batch and its report: the Upload Task's project, storage location and folders, then the run's provenance activity, which ResolveStorage adds.",
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "title": "Project",
+              "description": "The Upload Task's project, which the data manager created.",
+              "type": "string"
+            },
+            "dataStorageLocationId": {
+              "title": "Storage location",
+              "description": "The Upload Task's `dataStorageLocationId`: the data manager's storage location on the bucket, without STS, in which each file handle is created.",
+              "type": "integer"
+            },
+            "dataFolderId": {
+              "title": "Data folder",
+              "description": "The Upload Task's `dataFolderId`: the folder under which each file is registered at its S3 key.",
+              "type": "string"
+            },
+            "reportFolderId": {
+              "title": "Report folder",
+              "description": "The Upload Task's `reportFolderId`: the folder that receives the batch's report.",
+              "type": "string"
+            },
+            "activityId": {
+              "title": "Provenance activity",
+              "description": "The run's own provenance activity, which used the sidecar's version; null for a rejected batch. Set by ResolveStorage.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "projectId",
+            "dataStorageLocationId",
+            "dataFolderId",
+            "reportFolderId"
           ],
           "additionalProperties": false
         },
@@ -979,10 +1016,10 @@
         "batchId",
         "sidecarId",
         "sidecarVersion",
-        "projectName",
         "runAsPrincipalId",
         "tokenRef",
         "submitter",
+        "storage",
         "notify",
         "annotationKeys",
         "receiptKey",
@@ -1058,7 +1095,7 @@
             {
               "const": "SYNAPSE_SUBMISSION",
               "title": "Synapse submission",
-              "description": "`submittedBy` is the user who uploaded the sidecar's version to the project's submissions folder, as Synapse records it (the version's `modifiedBy`)."
+              "description": "`submittedBy` is the user who submitted the sidecar to the Upload Task, as Synapse records it (the run's `submittedBy`)."
             },
             {
               "const": "NOT_CHECKED",
@@ -1077,7 +1114,7 @@
         },
         "published": {
           "title": "Published",
-          "description": "What Finalize published to the project; null when it published nothing: the run had no storage (ResolveStorage failed), or publishing failed.",
+          "description": "What Finalize published to the project; null when publishing failed.",
           "type": [
             "object",
             "null"

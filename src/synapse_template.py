@@ -4,9 +4,10 @@ AWS config (config/aws/{env}.yaml) declares its AWS resources. A project names i
 $ref.BucketName.<bucket_name>, the BUCKETS entry with that bucket_name.
 
 The template follows the SynapseTemplate schema (schema/src/, docs/reference/schemas.md);
-config/synapse/example.yaml is an annotated example. compile_tasks() turns it into the
-executors' tasks: per project, a config task whose synapseformation template the apply executor
-applies as the project's data manager, and an upload task the intake executor runs.
+config/synapse/example.yaml is an annotated example. compile_projects() turns it into what the
+executors need that a Synapse task does not hold, by bucket: the synapseformation template the
+apply executor applies as the bucket's data manager, and the contributor and notify lists of the
+intake executor's runs of the project's Upload Task.
 """
 
 import re
@@ -77,8 +78,6 @@ def find_refs(value: Any, where: str) -> Iterator[Tuple[str, Ref]]:
 # credentials for the whole bucket. Files are indexed at the project root, mirroring S3.
 DEFAULT_STS_FOLDER = "sts"
 DEFAULT_SUBMISSIONS_FOLDER = "submissions"
-# Each project's folder of batch reports; ResolveStorage (src/lambda_sync/sync.py) finds it by
-# this name
 REPORT_FOLDER = "intake-reports"
 
 
@@ -159,12 +158,24 @@ def _validate_principals(where: str, project: Dict[str, Any]) -> None:
         )
 
 
-def project_settings(template: Dict[str, Any], buckets: list) -> Dict[str, Dict[str, Any]]:
+def _notify(project: Dict[str, Any]) -> Dict[str, list]:
+    """Every notify list of a project, to its principals' IDs, as strings."""
+    notify = project.get("notify") or {}
+    return {field: [str(p) for p in ids(notify.get(field, {}))] for field in NOTIFY_LISTS}
+
+
+def ids(principals: Dict[str, list]) -> list:
+    """A Principals' IDs, its teams' then its users'."""
+    return principals.get("team_ids", []) + principals.get("user_ids", [])
+
+
+def compile_projects(template: Dict[str, Any], buckets: list) -> Dict[str, Dict[str, Any]]:
     """
-    {BUCKETS bucket_name: its project's settings} for compile_tasks(): the intake executor indexes
-    each bucket's sidecars into the bucket's project, so every bucket must have a project. Settings:
-    project_name, and notify, which maps every notify list to its principals' IDs, as
-    strings.
+    By bucket_name, what its executors need that Synapse's tasks do not hold:
+    - an intake run: contributorId, the bucket's contributor_id, and notify (_notify());
+    - an apply run: dataManagerId, the bucket's data_manager_id, the only user it applies as, and
+      template, the project's synapseformation template.
+    Every bucket must have a project.
     """
     projects = {parse_ref(p["bucket"]).bucket: p for p in template["projects"]}
     missing = [b["bucket_name"] for b in buckets if b["bucket_name"] not in projects]
@@ -173,33 +184,9 @@ def project_settings(template: Dict[str, Any], buckets: list) -> Dict[str, Dict[
             f"BUCKETS {', '.join(missing)} have no project in the Synapse template "
             "(config/synapse/{env}.yaml): the pipeline would have nowhere to index them"
         )
-    return {b["bucket_name"]: _settings(projects[b["bucket_name"]]) for b in buckets}
-
-
-def _settings(project: Dict[str, Any]) -> Dict[str, Any]:
-    notify = project.get("notify") or {}
-    return {
-        "project_name": project["name"],
-        "notify": {field: [str(p) for p in ids(notify.get(field, {}))] for field in NOTIFY_LISTS},
-    }
-
-
-def ids(principals: Dict[str, list]) -> list:
-    """A Principals' IDs, its teams' then its users'."""
-    return principals.get("team_ids", []) + principals.get("user_ids", [])
-
-
-def compile_tasks(template: Dict[str, Any], buckets: list) -> Dict[str, Dict[str, Any]]:
-    """
-    The executors' tasks, by task ID: for each project, apply-<bucket> (kind apply) holds its
-    synapseformation template, and intake-<bucket> (kind intake) what an intake run needs. Each
-    task runs as the bucket's data_manager_id. Every bucket must have a project.
-    """
     by_name = {b["bucket_name"]: b for b in buckets}
-    settings = project_settings(template, buckets)
-    tasks = {}
-    for project in template["projects"]:
-        bucket_name = parse_ref(project["bucket"]).bucket
+    compiled = {}
+    for bucket_name, project in projects.items():
         if bucket_name not in by_name:
             raise ValueError(f"Project '{project['name']}' names {bucket_name}, not in BUCKETS")
         bucket = by_name[bucket_name]
@@ -211,25 +198,13 @@ def compile_tasks(template: Dict[str, Any], buckets: list) -> Dict[str, Dict[str
                     f"Project '{project['name']}': {at} lists the data manager "
                     f"{principal}, who administers the project already"
                 )
-        common = {
-            "bucket": bucket_name,
-            "project_name": project["name"],
-            "run_as": bucket["data_manager_id"],
-        }
-        tasks[f"apply-{bucket_name}"] = {
-            "kind": "apply",
-            **common,
+        compiled[bucket_name] = {
+            "contributorId": bucket["contributor_id"],
+            "notify": _notify(project),
+            "dataManagerId": bucket["data_manager_id"],
             "template": synapseformation_template(project, bucket_name),
         }
-        tasks[f"intake-{bucket_name}"] = {
-            "kind": "intake",
-            **common,
-            "source_id": bucket["source_id"],
-            "contributor_id": bucket["contributor_id"],
-            "notify": settings[bucket_name]["notify"],
-            "submissions_folder": project.get("submissions_folder", DEFAULT_SUBMISSIONS_FOLDER),
-        }
-    return tasks
+    return compiled
 
 
 def _grants(acl: Dict[str, Any]) -> list:

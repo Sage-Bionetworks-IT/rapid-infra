@@ -42,13 +42,15 @@ This design builds on the INTAKE 08, 09 and 10 baseline. It keeps the intake exe
     A Catch alone misses aborts and timeouts.
 
 - **One refresh owner per run.** A broker refreshes R under a conditional write on a DynamoDB item (INTAKE 10 §5 item 4, §6), and Distributed Map workers only read the current T2. The apply step starts only with a T2 that outlives the apply's timeout.
-- **Intake is invoked per submission.** The contributor uploads data files to `<sourceId>/<batchId>/` with STS credentials, then submits the sidecar as a file in the project's `submissions` folder (INTAKE 08 §4.1). The executor reads the sidecar through Synapse and lists the batch folder (ListObjectVersions, no object read). `submittedBy` is the submitted version's `modifiedBy` in Synapse, so the CloudTrail trail, WaitForSubmitter, the recorder and their queue are gone.
+- **Intake is invoked per submission.** The contributor uploads data files to `<sourceId>/<batchId>/` with STS credentials, then submits the sidecar to the project's Upload Task, which stores it in the `submissions` folder and starts a run (INTAKE 08 §4.1).
+    The executor reads the sidecar through Synapse and lists the batch folder (ListObjectVersions, no object read).
+    `submittedBy` is the run's `submittedBy`, the user who submitted, so the CloudTrail trail, WaitForSubmitter, the recorder and their queue are gone.
 - **Two storage locations, both the data manager's.** A non-STS location is the project's only upload destination, where files are registered. An STS location is the `sts` folder's, from which only `sts_acl`'s principals get upload credentials.
 - **Guards that replace "the service account is the boundary":**
-    - the project, bucket and IDs come from the task (config), never from the invocation body or the sidecar;
+    - the project, bucket and IDs come from the Synapse task in the run context, never from the invocation body or the sidecar;
     - the apply executor creates a project, and never adopts one (synapseformation fails on a name clash);
     - Prepare refuses a sidecar outside the task's `submissions` folder, or in a project its data manager did not create;
-    - ResolveStorage keeps the creator check on the project and storage location;
+    - Prepare keeps the creator check on the project and the storage location, which must be the data manager's own non-STS location on a configured bucket;
     - the schema rejects Synapse's public groups (273948, 273949) in any ACL.
 - **Vanta's AWS tests are enforced before the deploy, and confirmed after.**
     - `infra/functions.function()` is the only way the program makes a Lambda, and it always adds a 365-day log group and a plain `Errors` metric alarm.
@@ -90,8 +92,7 @@ Environment `poc` (`config/aws/poc.yaml`, `config/synapse/poc.yaml`) in the DPE 
 
 **Stand-ins, outside D-12, that demonstrate the mechanism and not compliance:**
 
-- Synapse's side (PLFM-10220) runs only on a developer stack that this account cannot reach, so there is no live run: Invoke is tested against fake Synapse answers, and the executors' client IDs in `config/aws/poc.yaml` are placeholders.
-- The invocation also names the submitted sidecar (`submission`), where Synapse's executor would fetch its run context (`GET /curation/task/{taskId}/run/{runId}`). Prepare checks the sidecar is in its task's submissions folder.
+- Synapse's side (PLFM-10220) runs only on a developer stack that this account cannot reach, so there is no live run: Invoke and Prepare are tested against fake Synapse answers, and the executors' client IDs in `config/aws/poc.yaml` are placeholders.
 - There is no heartbeat or `complete`: the outcome goes to `runs/<runId>/outcome.json` and the report RecordSet.
 - The provider bucket keeps SSE-S3. SSE-KMS (#6) needs Synapse's account granted the key.
 - One replica bucket (us-west-2) serves every bucket. Its Vanta replication entity is deactivated as a replica.
@@ -102,13 +103,13 @@ Environment `poc` (`config/aws/poc.yaml`, `config/synapse/poc.yaml`) in the DPE 
 ```
 AWS_PROFILE=dpe-prod-admin infra/bootstrap.sh poc
 cd infra && AWS_PROFILE=dpe-prod-admin pulumi up --stack poc
-python tools/contribute.py --sts-folder <sts> --submissions-folder <submissions> ./batch
+python tools/contribute.py --endpoint <Synapse> --sts-folder <sts> --task <Upload Task> --attest <version> ./batch
 python tools/check_no_token.py --env poc
 ```
 
 **Results of the baseline PoC (before the TaskRun contract), 2026-12-12:**
 
-The TaskRun-contract executors (Invoke and Cleanup) are proven only by unit tests against fake Synapse answers.
+The TaskRun-contract executors (Invoke, Prepare and Cleanup) are proven only by unit tests against fake Synapse answers.
 
 - **AWS:** 93 resources from one stack.
 - **Apply:** created the project and its 9 Synapse resources in 11 s. The live ACLs and both storage locations matched the template, and the stack's state held no token.

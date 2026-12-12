@@ -56,7 +56,7 @@
         {
           "const": "SYNAPSE_SUBMISSION",
           "title": "Synapse submission",
-          "description": "`submittedBy` is the user who uploaded the sidecar's version to the project's submissions folder, as Synapse records it (the version's `modifiedBy`)."
+          "description": "`submittedBy` is the user who submitted the sidecar to the Upload Task, as Synapse records it (the run's `submittedBy`)."
         },
         {
           "const": "NOT_CHECKED",
@@ -72,7 +72,7 @@
     },
     "published": {
       "title": "Published",
-      "description": "What Finalize published to the project; null when it published nothing: the run had no storage (ResolveStorage failed), or publishing failed.",
+      "description": "What Finalize published to the project; null when publishing failed.",
       "type": ["object", "null"],
       "properties": {
         "recordSetId": {

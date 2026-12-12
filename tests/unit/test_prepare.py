@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from synapseclient.models import StorageLocationType
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -16,6 +17,7 @@ import finalize
 import indexer
 import prepare
 import receipt
+import task_run
 import telemetry
 from src import rddc_sidecar
 from src.config_schema import check
@@ -23,10 +25,11 @@ from tests.unit.fakes import (
     FakeFile,
     FakeProject,
     FakeS3,
+    FakeStorageLocation,
     FakeSynapse,
     _World,
     client_error,
-    fake_find_entity_id,
+    upload_task,
 )
 
 sys.path.insert(0, str(Path(__file__).parents[2] / "tools"))
@@ -45,38 +48,22 @@ PATIENTS = "fhir/Patient.ndjson"
 README = "docs/README.txt"
 
 SECRET_A = "arn:aws:secretsmanager:us-east-1:111111111111:secret:rapid-dev/run/run-1"
-TASK = f"intake-{BUCKET}"
 # The Synapse user who submits each sidecar
 UPLOADER = "7000001"
 SUBMISSIONS = "submissions"
-TASKS = {
-    TASK: {
-        "kind": "intake",
-        "bucket": BUCKET,
-        "project_name": "RAPID A",
-        "run_as": "1234567",
-        "source_id": SOURCE,
-        "contributor_id": CONTRIBUTOR,
-        "notify": {},
-        "submissions_folder": SUBMISSIONS,
-    },
-    "intake-provider-b": {
-        "kind": "intake",
-        "bucket": "provider-b",
-        "project_name": "RAPID B",
-        "run_as": "7654321",
-        "source_id": "src-02",
-        "contributor_id": "org-02",
+# What config gives each bucket's runs (the intake state machine's projects)
+PROJECTS = {
+    BUCKET: {"contributorId": CONTRIBUTOR, "notify": {}},
+    "provider-b": {
+        "contributorId": "org-02",
         "notify": {"contributors": ["7000001"], "failure": ["3412395"], "success": []},
-        "submissions_folder": SUBMISSIONS,
     },
-    "apply-provider-a": {
-        "kind": "apply",
-        "bucket": BUCKET,
-        "project_name": "RAPID A",
-        "run_as": "1234567",
-        "template": {},
-    },
+}
+# Each bucket's project in Synapse, as the apply executor sets it up: its name, data manager,
+# source and storage location
+SETUP = {
+    BUCKET: ("RAPID A", "1234567", SOURCE, 9),
+    "provider-b": ("RAPID B", "7654321", "src-02", 10),
 }
 
 
@@ -103,40 +90,53 @@ def s3(monkeypatch, validator):
     return fake
 
 
+def set_up(world, bucket, name, run_as, source_id, location_id):
+    """
+    The project the apply executor sets up for the bucket, created by its data manager: its data,
+    submissions and report folders, its storage location on the bucket, and its Upload Task.
+    """
+    project_id = world.new_id()
+    world.entities[(None, name)] = {"id": project_id, "type": "project", "created_by": run_as}
+    folders = []
+    for folder in ("data", SUBMISSIONS, "intake-reports"):
+        world.entities[(project_id, folder)] = {"id": world.new_id(), "type": "folder"}
+        folders.append(world.entities[(project_id, folder)]["id"])
+    world.locations[location_id] = {"bucket": bucket, "type": StorageLocationType.EXTERNAL_S3}
+    world.readable.add(location_id)
+    world.tasks[bucket] = upload_task(
+        len(world.tasks) + 1,
+        project_id,
+        run_as=run_as,
+        location_id=location_id,
+        folders=folders,
+        source_id=source_id,
+    )
+
+
 @pytest.fixture(autouse=True)
 def syn(monkeypatch):
-    """
-    Synapse as the apply executor leaves it: each intake task's project, created by its data
-    manager, with its submissions folder.
-    """
+    """Synapse as apply and the data manager leave it: each bucket's project and its Upload Task."""
     world = FakeSynapse()
-    for task in TASKS.values():
-        if task["kind"] == "intake":
-            project_id = world.new_id()
-            world.entities[(None, task["project_name"])] = {
-                "id": project_id,
-                "type": "project",
-                "created_by": task["run_as"],
-            }
-            world.entities[(project_id, SUBMISSIONS)] = {"id": world.new_id(), "type": "folder"}
+    world.tasks = {}
+    for bucket, setup in SETUP.items():
+        set_up(world, bucket, *setup)
     _World.current = world
 
     class FakeSecrets:
         def get_secret_value(self, SecretId):
-            return {"SecretString": f"token-{SecretId}"}
+            return {"SecretString": json.dumps({"access_token": f"token-{SecretId}"})}
 
-    monkeypatch.setattr(prepare, "secrets", FakeSecrets())
+    monkeypatch.setattr(task_run, "secrets", FakeSecrets())
     monkeypatch.setattr(prepare.synapseclient, "Synapse", lambda **_: world)
-    monkeypatch.setattr(prepare, "find_entity_id", fake_find_entity_id)
     monkeypatch.setattr(prepare, "Project", FakeProject)
+    monkeypatch.setattr(prepare, "StorageLocation", FakeStorageLocation)
     monkeypatch.setattr(prepare, "File", FakeFile)
     yield world
     _World.current = None
 
 
-def submissions_folder(project="RAPID A"):
-    world = _World.current
-    return world.entities[(world.entities[(None, project)]["id"], SUBMISSIONS)]["id"]
+def submissions_folder(bucket=BUCKET):
+    return _World.current.tasks[bucket]["taskProperties"]["submissionsFolderId"]
 
 
 def good(batch_id=BATCH, bucket=BUCKET):
@@ -148,44 +148,37 @@ def item(sidecar, path):
     return make_fixtures.item((sidecar, None), path)
 
 
-def upload(
-    s3,
-    sidecar,
-    files,
-    prefix=PREFIX,
-    name="_sidecar.json",
-    bucket=BUCKET,
-    project="RAPID A",
-    user=UPLOADER,
-):
+def upload(s3, sidecar, files, prefix=PREFIX, name="_sidecar.json", bucket=BUCKET, user=UPLOADER):
     """
-    Upload the files to S3, then submit the sidecar (a dict, or its bytes) to the project's
-    submissions folder as name; returns the submission.
+    Upload the files to S3, then submit the sidecar (a dict, or its bytes), named name, to the
+    bucket's Upload Task; returns the submission.
     """
     for path, content in files.items():
         s3.put(bucket, prefix + path, content)
     body = sidecar if isinstance(sidecar, bytes) else json.dumps(sidecar).encode()
-    return _World.current.submit(submissions_folder(project), name, body, user)
+    return _World.current.submit(submissions_folder(bucket), name, body, user)
 
 
-def invocation(submission=None, task=TASK, traceparent=""):
-    """Invoke's input to the run: by default, for the last sidecar submitted."""
-    return {
-        "taskId": task,
-        "taskRunId": "taskrun-1",
-        "tokenRef": SECRET_A,
-        "traceparent": traceparent,
-        "submission": submission or _World.current.submissions[-1],
-    }
-
-
-def run(submission=None, task=TASK, execution_arn=ARN, traceparent="", tasks=TASKS):
+def run(submission=None, bucket=BUCKET, execution_arn=ARN, traceparent="", projects=PROJECTS):
+    """
+    The execution of the run Synapse made for the submission (by default the last one) to the
+    bucket's Upload Task, by whoever submitted last, as Invoke starts it.
+    """
+    world = _World.current
+    task_id, run_id = world.task_run(
+        world.tasks[bucket], submission or world.submissions[-1], world.submitters[-1]
+    )
     event = {
-        "invocation": invocation(submission, task, traceparent),
+        "invocation": {
+            "taskId": task_id,
+            "taskRunId": run_id,
+            "tokenRef": SECRET_A,
+            "traceparent": traceparent,
+        },
         "runId": "run-1",
         "executionArn": execution_arn,
         "startTime": STARTED,
-        "tasks": copy.deepcopy(tasks),
+        "projects": copy.deepcopy(projects),
     }
     return prepare.handler(event, None)
 
@@ -208,12 +201,15 @@ def test_good_batch(s3, syn):
 
     context = run()
 
+    task = syn.tasks[BUCKET]
+    properties = task["taskProperties"]
     assert context == {
         "runId": "run-1",
         "executionArn": ARN,
         "startTime": STARTED,
-        "taskId": TASK,
-        "taskRunId": "taskrun-1",
+        "taskId": task["taskId"],
+        "taskRunId": 1,
+        # The bucket of the task's storage location
         "bucket": BUCKET,
         "prefix": PREFIX,
         # Where the sidecar would be in its folder: it is only in Synapse
@@ -226,11 +222,17 @@ def test_good_batch(s3, syn):
         "batchId": BATCH,
         "sidecarId": sidecar["@id"],
         "sidecarVersion": "0.1.0",
-        "projectName": "RAPID A",
         "runAsPrincipalId": "1234567",
         "tokenRef": SECRET_A,
-        # The submitted version's uploader
+        # Who submitted the sidecar, as Synapse records the run
         "submitter": {"submittedBy": UPLOADER},
+        # Where the run registers the batch: the task's
+        "storage": {
+            "projectId": task["projectId"],
+            "dataStorageLocationId": 9,
+            "dataFolderId": properties["dataFolderId"],
+            "reportFolderId": properties["reportFolderId"],
+        },
         "notify": {},
         "annotationKeys": receipt.ANNOTATION_KEYS,
         "receiptKey": "runs/run-1/receipt.json",
@@ -285,8 +287,8 @@ def test_good_batch(s3, syn):
     # The report's columns, in order, then the annotations (more columns)
     assert list(rows(s3)[VISITS]) == [*receipt._COLUMNS, "annotations"]
     assert lock_holder(s3) == ARN
-    # Logged in with the token in the run's secret; the sidecar was read through Synapse, and
-    # only the folder's listing from S3
+    # Logged in with the access token in the run's secret; the sidecar was read through Synapse,
+    # and only the folder's listing from S3
     assert syn.logins == [f"token-{SECRET_A}"]
     assert s3.listed == [("list_object_versions", PREFIX)]
 
@@ -641,24 +643,27 @@ def test_a_value_of_the_wrong_type_rejects_the_batch(s3):
     assert written(s3, "items.json") == []
 
 
-def test_settings_come_from_the_invocations_task(s3):
+def test_settings_come_from_the_runs_task_and_its_buckets_config(s3, syn):
     sidecar, files = good(bucket="provider-b")
-    upload(s3, sidecar, files, bucket="provider-b", project="RAPID B")
-    context = run(task="intake-provider-b")
+    upload(s3, sidecar, files, bucket="provider-b")
+    context = run(bucket="provider-b")
     assert (context["bucket"], context["prefix"]) == ("provider-b", PREFIX)
-    assert context["projectName"] == "RAPID B"
+    assert context["storage"]["projectId"] == syn.tasks["provider-b"]["projectId"]
     assert context["runAsPrincipalId"] == "7654321"
     assert context["tokenRef"] == SECRET_A
-    assert context["notify"] == TASKS["intake-provider-b"]["notify"]
+    assert (context["contributorId"], context["notify"]) == (
+        "org-02",
+        PROJECTS["provider-b"]["notify"],
+    )
     # provider-b's source is src-02: the sidecar is for src-01
     assert context["sourceId"] == "src-02"
     assert context["rejected"] is True
 
 
-def test_project_comes_from_config_not_sidecar(s3):
+def test_project_comes_from_the_task_not_the_sidecar(s3, syn):
     sidecar, files = good()
     upload(s3, {**sidecar, "synapse_project_name": "Someone else's project"}, files)
-    assert run()["projectName"] == "RAPID A"
+    assert run()["storage"]["projectId"] == syn.tasks[BUCKET]["projectId"]
 
 
 @pytest.mark.parametrize(
@@ -715,66 +720,84 @@ def _move(world, entity_id, parent_id, name=None):
     world.entities[(parent_id, name or key[1])] = entity
 
 
+def _properties(world, bucket=BUCKET):
+    return world.tasks[bucket]["taskProperties"]
+
+
 @pytest.mark.parametrize(
     "change, message",
     [
-        (lambda world, tasks, s: tasks.pop(TASK), f"{TASK} is not an upload task"),
         (
-            lambda world, tasks, s: tasks.update({TASK: tasks["apply-provider-a"]}),
-            f"{TASK} is not an upload task",
-        ),
-        (
-            lambda world, tasks, s: world.entities.pop((None, "RAPID A")),
-            "The project 'RAPID A' is missing or was not created by the data manager",
+            lambda world, s: _properties(world).update(
+                concreteType="org.sagebionetworks.repo.model.curation.execution."
+                "ExternalExecutionTaskProperties"
+            ),
+            "is not an Upload Task",
         ),
         # A project of the same name that someone else made: the apply executor never set it up
         (
-            lambda world, tasks, s: world.entities[(None, "RAPID A")].update(created_by="7000003"),
-            "The project 'RAPID A' is missing or was not created by the data manager",
+            lambda world, s: world.entities[(None, "RAPID A")].update(created_by="7000003"),
+            "was not created by the run-as user 1234567",
         ),
+        # Synapse lets only a storage location's creator read it
         (
-            lambda world, tasks, s: _move(world, submissions_folder(), "syn1", "other"),
-            "is not in the project's 'submissions' folder",
+            lambda world, s: world.readable.discard(9),
+            "Storage location 9 is not the run-as user's",
         ),
-        # Another project's submission, whatever the invocation names
+        (lambda world, s: world.locations[9].update(sts=True), "is not the run-as user's"),
         (
-            lambda world, tasks, s: _move(
-                world, s["sidecarEntityId"], submissions_folder("RAPID B")
+            lambda world, s: world.locations[9].update(
+                type=StorageLocationType.EXTERNAL_GOOGLE_CLOUD
             ),
-            "is not in the project's 'submissions' folder",
+            "is not the run-as user's",
         ),
         (
-            lambda world, tasks, s: _move(
+            lambda world, s: world.locations[9].update(bucket="provider-z"),
+            "on a bucket of this environment",
+        ),
+        (
+            lambda world, s: _properties(world).update(submissionsFolderId="syn1"),
+            "is not in the task's submissions folder",
+        ),
+        # Another project's submission, whatever the task names
+        (
+            lambda world, s: _move(world, s["sidecarEntityId"], submissions_folder("provider-b")),
+            "is not in the task's submissions folder",
+        ),
+        (
+            lambda world, s: _move(
                 world, s["sidecarEntityId"], world.entities[(None, "RAPID A")]["id"]
             ),
-            "is not in the project's 'submissions' folder",
+            "is not in the task's submissions folder",
         ),
         (
-            lambda world, tasks, s: _move(
+            lambda world, s: _move(
                 world, s["sidecarEntityId"], submissions_folder(), "sidecar.json"
             ),
             re.escape("'sidecar.json' is not a *_sidecar.json"),
         ),
     ],
     ids=[
-        "no task",
-        "an apply task",
-        "no project",
+        "not an Upload Task",
         "someone else's project",
-        "no submissions folder",
+        "someone else's location",
+        "an STS location",
+        "not on S3",
+        "another environment's bucket",
+        "another submissions folder",
         "another project's submission",
         "outside the submissions folder",
         "not a sidecar",
     ],
 )
-def test_a_submission_that_is_not_the_tasks_sidecar_raises(s3, syn, change, message):
+def test_a_run_that_is_not_for_its_tasks_sidecar_raises(s3, syn, change, message):
     sidecar, files = good()
     submission = upload(s3, sidecar, files)
-    tasks = copy.deepcopy(TASKS)
-    change(syn, tasks, submission)
+    change(syn, submission)
 
     with pytest.raises(prepare.InvalidSidecarError, match=message):
-        run(submission, tasks=tasks)
+        # call under test
+        run(submission)
 
     # Nothing is locked or written
     assert not [k for b, k in s3.objects if b == RESULTS]
@@ -911,10 +934,10 @@ def test_the_same_sidecar_sent_again_resumes_its_batch(s3):
 
     context = run()
 
-    # Synapse keeps the same bytes as the same version, uploaded by whoever sent it first
+    # Synapse keeps the same bytes as the same version; the run's submitter is who sent it again
     assert again == first
     assert context["sidecarEntityVersion"] == 1
-    assert context["submitter"] == {"submittedBy": UPLOADER}
+    assert context["submitter"] == {"submittedBy": "7000123"}
     assert context["rejected"] is False
     assert context["itemCount"] == len(files)
 
@@ -1328,16 +1351,7 @@ def test_fixture_batches_get_the_outcomes_expected_md_names(s3, name):
 # The RDDC team's own fixture batches (the pinned rddc-sidecar's fixtures/), each drafted by its
 # generator as a contributor would: generate, then optionally confirm, then upload
 RDDC_BUCKET = "rddc-deposit-ta2"
-RDDC_TASK = {
-    "kind": "intake",
-    "bucket": RDDC_BUCKET,
-    "project_name": "RAPID TA2",
-    "run_as": "1234567",
-    "source_id": "src-ta2-01",
-    "contributor_id": "ta2-site-a",
-    "notify": {},
-    "submissions_folder": SUBMISSIONS,
-}
+RDDC_PROJECTS = {RDDC_BUCKET: {"contributorId": "ta2-site-a", "notify": {}}}
 
 
 def generated(tmp_path, batch, confirm=False, batch_id=None):
@@ -1376,17 +1390,11 @@ def generated(tmp_path, batch, confirm=False, batch_id=None):
 
 def run_generated(s3, sidecar, files):
     world = _World.current
-    if (None, "RAPID TA2") not in world.entities:
-        project_id = world.new_id()
-        world.entities[(None, "RAPID TA2")] = {
-            "id": project_id,
-            "type": "project",
-            "created_by": "1234567",
-        }
-        world.entities[(project_id, SUBMISSIONS)] = {"id": world.new_id(), "type": "folder"}
+    if RDDC_BUCKET not in world.tasks:
+        set_up(world, RDDC_BUCKET, "RAPID TA2", "1234567", "src-ta2-01", 11)
     prefix = sidecar["url"].removeprefix(f"s3://{RDDC_BUCKET}/")
-    submission = upload(s3, sidecar, files, prefix=prefix, bucket=RDDC_BUCKET, project="RAPID TA2")
-    context = run(submission, task="intake-rddc", tasks={"intake-rddc": RDDC_TASK})
+    submission = upload(s3, sidecar, files, prefix=prefix, bucket=RDDC_BUCKET)
+    context = run(submission, bucket=RDDC_BUCKET, projects=RDDC_PROJECTS)
     return context, {r["relativePath"]: r for r in written(s3, "receipt.json")["rows"]}
 
 

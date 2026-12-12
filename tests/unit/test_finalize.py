@@ -1,6 +1,7 @@
 import io
 import json
 from datetime import datetime
+from types import SimpleNamespace
 
 import pytest
 from botocore.exceptions import ClientError
@@ -19,6 +20,8 @@ STARTED = "2026-12-09T12:00:00.000Z"
 OUTCOME = "runs/run-1/outcome.json"
 # What report.publish returns
 IDS = {"recordSetId": "syn20", "recordSetVersion": 3}
+TOKEN_REF = "arn:secret:1234567"
+STORAGE = {"projectId": "syn1", "dataStorageLocationId": 42, "dataFolderId": "syn2"}
 
 
 class FakeS3:
@@ -60,7 +63,8 @@ def _state(**changes):
         "mapResultsPrefix": MAP,
         "sourceId": "src-01",
         "batchId": "fx-01",
-        "tokenRef": "arn:secret:1234567",
+        "tokenRef": TOKEN_REF,
+        "storage": {**STORAGE, "reportFolderId": "syn5", "activityId": None},
         "rejected": False,
         **changes,
     }
@@ -79,16 +83,25 @@ def published(monkeypatch):
     report.py's Synapse calls, faked (test_report.py tests them): what each was called with.
     orphaned: the ORPHANED rows to find; error: what publish() raises.
     """
-    calls = {"logins": [], "folders": [], "published": [], "orphaned": [], "error": None}
+    # Finalize's client, which only report.py's calls (faked) and the activity calls use
+    syn = SimpleNamespace()
+    calls = {
+        "logins": [],
+        "folders": [],
+        "published": [],
+        "orphaned": [],
+        "error": None,
+        "syn": syn,
+    }
     finalize._clients.clear()
 
     def fake_synapse(secret_arn):
         calls["logins"].append(secret_arn)
-        finalize._clients[secret_arn] = "syn"
-        return "syn"
+        finalize._clients[secret_arn] = syn
+        return syn
 
-    def fake_batch_folder(syn, project_id, prefix):
-        calls["folders"].append((project_id, prefix))
+    def fake_batch_folder(syn, data_folder_id, prefix):
+        calls["folders"].append((data_folder_id, prefix))
         return "syn7"
 
     def fake_orphaned_rows(syn, run, folder_id, rows):
@@ -463,23 +476,22 @@ def test_finalize_adds_no_sidecar_row(s3, changes):
     assert [row["relativePath"] for row in finalize.report_rows(_state(**changes))[0]] == ["f0"]
 
 
-STORAGE = {"projectId": "syn1", "dataStorageLocationId": 42}
 PUBLISHED = {"storage": {**STORAGE, "reportFolderId": "syn5", "activityId": None}}
 ORPHANED = {"relativePath": "gone.csv", "status": "ORPHANED", "message": "in Synapse, ..."}
 
 
-def test_publishes_the_report_as_the_service_account(s3, published):
+def test_publishes_the_report_as_the_run_as_user(s3, published):
     _receipt(s3, None)
     _map_run(s3, SUCCEEDED=[_succeeded(_registered("f0"))])
     state = _state(**PUBLISHED)
 
     assert finalize.handler(state, None) == {"outcome": "SUCCEEDED"}
 
-    assert published["logins"] == ["arn:secret:1234567"]
-    # The batch's Synapse folder is the one at its prefix
-    assert published["folders"] == [("syn1", "src-01/fx-01/")]
+    assert set(published["logins"]) == {TOKEN_REF}
+    # The batch's Synapse folder is the one at its prefix under the task's data folder
+    assert published["folders"] == [("syn2", "src-01/fx-01/")]
     # publish gets the outcome, for its message
-    assert published["published"] == [("syn", state, [_registered("f0")], "SUCCEEDED")]
+    assert published["published"] == [(published["syn"], state, [_registered("f0")], "SUCCEEDED")]
     assert LOCK not in s3.objects
 
 
@@ -510,15 +522,6 @@ def test_rejected_and_failed_runs_are_reported_too(s3, published, changes, outco
     assert messaged == outcome
 
 
-def test_a_run_whose_storage_failed_is_not_reported(s3, published):
-    # No project to report to
-    _receipt(s3, None)
-    state = _state(error={"Error": "IndexingError", "Cause": "{}"})
-    assert finalize.handler(state, None)["outcome"] == "FAILED"
-    assert published["logins"] == published["published"] == []
-    assert LOCK not in s3.objects
-
-
 def test_a_publishing_error_fails_the_run_and_still_releases_the_lock(s3, published):
     _receipt(s3, None)
     _map_run(s3, SUCCEEDED=[_succeeded(_registered("f0"))])
@@ -531,7 +534,7 @@ def test_a_publishing_error_fails_the_run_and_still_releases_the_lock(s3, publis
 
     assert LOCK not in s3.objects
     # The next run logs in again
-    assert "arn:secret:1234567" not in finalize._clients
+    assert TOKEN_REF not in finalize._clients
 
 
 class ActivitySynapse:
@@ -629,22 +632,17 @@ def test_every_run_records_its_outcome_its_rows_and_what_it_published(s3):
     assert rows[0]["annotations"] == {"modality": "imaging", "synthetic": True}
 
 
-@pytest.mark.parametrize("error", [None, RuntimeError("Synapse 503")], ids=["no storage", "failed"])
-def test_a_run_that_published_nothing_records_it_and_why_it_failed(s3, published, error):
+def test_a_run_that_published_nothing_records_it_and_why_it_failed(s3, published):
     _receipt(s3, None)
-    if error:
-        published["error"] = error
-        state = _state(**PUBLISHED)
-    else:
-        state = _state(error={"Error": "IndexingError", "Cause": "{}"})
+    published["error"] = RuntimeError("Synapse 503")
 
-    result = finalize.handler(state, None)
+    result = finalize.handler(_state(**PUBLISHED), None)
 
     record = json.loads(s3.objects[OUTCOME])
     assert (record["outcome"], record["published"]) == (result["outcome"], None) == ("FAILED", None)
     # The Fail state's cause
     assert record["cause"] == result["cause"]
-    assert ("report not published: RuntimeError" if error else "IndexingError: ") in record["cause"]
+    assert "report not published: RuntimeError" in record["cause"]
 
 
 @pytest.mark.parametrize(

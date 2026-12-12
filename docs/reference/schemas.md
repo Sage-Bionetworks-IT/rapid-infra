@@ -380,31 +380,36 @@ The records a run writes to the [results bucket](glossary.md#results-bucket) and
 **Run context.** [Prepare](../how-it-works/run.md#prepare)'s output, the only input the run's later states read.
 
 - The run context is also the [`runContext`](glossary.md#receipt) of the run's receipt, [`runs/<runId>/receipt.json`](glossary.md#receipt) in the [results bucket](glossary.md#results-bucket).
-- The project, account and IDs come from config, never from the [sidecar](glossary.md#sidecar).
+- The project, bucket and IDs come from the run's Upload Task in Synapse, never from the [sidecar](glossary.md#sidecar) or the invocation.
 
 | Field | Type | Description |
 |---|---|---|
 | <a id="runcontext.runid"></a>`runId` (required) | string | **Run ID.** The Step Functions execution's name. |
 | <a id="runcontext.executionarn"></a>`executionArn` (required) | string | **Execution ARN.** The Step Functions execution's ARN. |
 | <a id="runcontext.starttime"></a>`startTime` (required) | string<br>format date-time | **Start time.** When the execution started (ISO 8601), for [Finalize](../how-it-works/run.md#finalize)'s run duration. |
-| <a id="runcontext.taskid"></a>`taskId` (required) | string | **Task.** The intake task the run was invoked for, `intake-<bucket>`, whose settings the run uses. |
-| <a id="runcontext.taskrunid"></a>`taskRunId` (required) | string | **Task run.** The ID of the task run that invoked the executor. |
-| <a id="runcontext.bucket"></a>`bucket` (required) | string | **Bucket.** The sidecar's bucket, a [`BUCKETS`](#awsconfig.buckets) [`bucket_name`](#bucket.bucket_name). |
+| <a id="runcontext.taskid"></a>`taskId` (required) | integer | **Task.** The ID of the Upload Task in Synapse whose run this is, and whose properties the run uses. |
+| <a id="runcontext.taskrunid"></a>`taskRunId` (required) | integer | **Task run.** The ID of the Synapse task run that invoked the executor, which the run reports its progress and outcome to. |
+| <a id="runcontext.bucket"></a>`bucket` (required) | string | **Bucket.** The bucket of the Upload Task's [storage location](glossary.md#storage-location), a [`BUCKETS`](#awsconfig.buckets) [`bucket_name`](#bucket.bucket_name). |
 | <a id="runcontext.prefix"></a>`prefix` (required) | string | **Batch folder.** The sidecar's folder, which is the batch, ending in `/`; empty for a sidecar at the bucket's root, which is rejected. |
 | <a id="runcontext.sidecarkey"></a>`sidecarKey` (required) | string | **Sidecar key.** Where the sidecar would be in its folder: the folder, then the submitted sidecar file's name. The sidecar itself is only in Synapse. |
-| <a id="runcontext.sidecarentityid"></a>`sidecarEntityId` (required) | string | **Sidecar entity.** The Synapse ID of the submitted sidecar file, in the project's submissions folder. |
-| <a id="runcontext.sidecarentityversion"></a>`sidecarEntityVersion` (required) | integer | **Sidecar entity version.** The version of the sidecar file the run read, which the run's [provenance activity](glossary.md#provenance-activity) used. |
+| <a id="runcontext.sidecarentityid"></a>`sidecarEntityId` (required) | string | **Sidecar entity.** The run's `submissionEntityId`: the file in the Upload Task's submissions folder that Synapse stored the submitted sidecar as. |
+| <a id="runcontext.sidecarentityversion"></a>`sidecarEntityVersion` (required) | integer | **Sidecar entity version.** The run's `submissionVersionNumber`: the version of that file the run read, which the run's [provenance activity](glossary.md#provenance-activity) used. |
 | <a id="runcontext.sidecarversionid"></a>`sidecarVersionId` (required) | null | **Sidecar S3 version.** Always null: the sidecar is not an S3 object. |
-| <a id="runcontext.sourceid"></a>`sourceId` (required) | string | **Source.** The bucket's [`source_id`](#bucket.source_id). |
+| <a id="runcontext.sourceid"></a>`sourceId` (required) | string | **Source.** The Upload Task's [`sourceId`](https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar). |
 | <a id="runcontext.contributorid"></a>`contributorId` (required) | string | **Contributor.** The bucket's [`contributor_id`](#bucket.contributor_id). |
 | <a id="runcontext.batchid"></a>`batchId` (required) | string | **Batch.** The name of the batch's report: the sidecar's [`batchId`](https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar), or, for a rejected sidecar, a name made from its folder (`_root` for the bucket's root). |
 | <a id="runcontext.sidecarid"></a>`sidecarId` (required) | string or null | **Sidecar.** The sidecar's [`@id`](https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar), which every file the run indexes is annotated with; null for a rejected batch. |
 | <a id="runcontext.sidecarversion"></a>`sidecarVersion` (required) | string or null | **Sidecar version.** The sidecar's RDDC version, which every file the run indexes is annotated with; null for a rejected batch. |
-| <a id="runcontext.projectname"></a>`projectName` (required) | string | **Project.** The name of the bucket's Synapse project. |
-| <a id="runcontext.runasprincipalid"></a>`runAsPrincipalId` (required) | string | **Data manager.** The bucket's [`data_manager_id`](#bucket.data_manager_id), the user every Synapse call is made as. |
+| <a id="runcontext.runasprincipalid"></a>`runAsPrincipalId` (required) | string | **Data manager.** The Upload Task's `runAsPrincipalId`, the user every Synapse call is made as. |
 | <a id="runcontext.tokenref"></a>`tokenRef` (required) | string | **Token reference.** The ARN of the run's own Secrets Manager secret, which holds the token the run acts with. |
-| <a id="runcontext.submitter"></a>`submitter` (required) | object | **Submitter.** Who submitted the sidecar version: [`submittedBy`](glossary.md#submittedby), that version's `modifiedBy` in Synapse. |
-| <a id="runcontext.submitter.submittedby"></a>`submitter.submittedBy` (required) | string or null | **Submitted by.** The Synapse user ID of who uploaded the sidecar version the run read. |
+| <a id="runcontext.submitter"></a>`submitter` (required) | object | **Submitter.** Who submitted the sidecar: the run's [`submittedBy`](glossary.md#submittedby) in Synapse. |
+| <a id="runcontext.submitter.submittedby"></a>`submitter.submittedBy` (required) | string or null | **Submitted by.** The Synapse user ID of who submitted the sidecar the run read. |
+| <a id="runcontext.storage"></a>`storage` (required) | object | **Storage.** Where the run registers the batch and its report: the Upload Task's project, storage location and folders, then the run's provenance activity, which [ResolveStorage](../how-it-works/run.md#resolvestorage) adds. |
+| <a id="runcontext.storage.projectid"></a>`storage.projectId` (required) | string | **Project.** The Upload Task's project, which the data manager created. |
+| <a id="runcontext.storage.datastoragelocationid"></a>`storage.dataStorageLocationId` (required) | integer | **Storage location.** The Upload Task's `dataStorageLocationId`: the data manager's storage location on the bucket, without STS, in which each file handle is created. |
+| <a id="runcontext.storage.datafolderid"></a>`storage.dataFolderId` (required) | string | **Data folder.** The Upload Task's `dataFolderId`: the folder under which each file is registered at its S3 key. |
+| <a id="runcontext.storage.reportfolderid"></a>`storage.reportFolderId` (required) | string | **Report folder.** The Upload Task's `reportFolderId`: the folder that receives the batch's report. |
+| <a id="runcontext.storage.activityid"></a>`storage.activityId` | string or null | **Provenance activity.** The run's own provenance activity, which used the sidecar's version; null for a rejected batch. Set by ResolveStorage. |
 | <a id="runcontext.notify"></a>`notify` (required) | map of array of string | **Notify.** The project's [`notify`](#project.notify), every list with its principals' IDs, teams and users alike. |
 | <a id="runcontext.annotationkeys"></a>`annotationKeys` (required) | array of string | **Annotation keys.** The file annotations ([FileAnnotations](#fileannotations)) the run owns, sorted: every one that [`receipt.file_metadata`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/lambda_prepare/receipt.py) can set from a file's sidecar entry and class. |
 | <a id="runcontext.receiptkey"></a>`receiptKey` (required) | string | **Receipt.** The run's receipt in the results bucket: [`runs/<runId>/receipt.json`](glossary.md#receipt), with the run context, the issues and the report rows. |
@@ -443,7 +448,7 @@ The records a run writes to the [results bucket](glossary.md#results-bucket) and
 | <a id="runoutcome.submittedby"></a>`submittedBy` (required) | string or null | **Submitted by.** The Synapse user who uploaded the sidecar's version; null when it is unknown ([`submitter`](#runoutcome.submitter) says why). |
 | <a id="runoutcome.submitter"></a>`submitter` (required) | one of [`SYNAPSE_SUBMISSION`](#runoutcome.submitter.synapse_submission), [`NOT_CHECKED`](#runoutcome.submitter.not_checked) | **Uploader.** How [`submittedBy`](#runoutcome.submittedby) was decided. |
 | <a id="runoutcome.activityid"></a>`activityId` (required) | string or null | **Provenance activity.** The run's own [provenance activity](glossary.md#provenance-activity), which each file the run wrote is linked to. |
-| <a id="runoutcome.published"></a>`published` (required) | object or null | **Published.** What Finalize published to the project; null when it published nothing: the run had no storage (ResolveStorage failed), or publishing failed. |
+| <a id="runoutcome.published"></a>`published` (required) | object or null | **Published.** What Finalize published to the project; null when publishing failed. |
 | <a id="runoutcome.published.recordsetid"></a>`published.recordSetId` (required) | string | **Report.** The batch's [RecordSet](glossary.md#recordset), [`intake-report <sourceId> <batchId>`](glossary.md#report) in the project's [`intake-reports`](glossary.md#intake-reports-folder) folder. |
 | <a id="runoutcome.published.recordsetversion"></a>`published.recordSetVersion` (required) | integer | **Report version.** The RecordSet's version this run stored. |
 | <a id="runoutcome.published.batchfolderid"></a>`published.batchFolderId` (required) | string or null | **Synapse folder.** The Synapse folder at the batch's S3 folder, where its files are registered; null when there is none. |
@@ -453,7 +458,7 @@ Values of [`submitter`](#runoutcome.submitter):
 
 | Value | Description |
 |---|---|
-| <a id="runoutcome.submitter.synapse_submission"></a>`SYNAPSE_SUBMISSION` | **Synapse submission.** [`submittedBy`](#runoutcome.submittedby) is the user who uploaded the sidecar's version to the project's submissions folder, as Synapse records it (the version's `modifiedBy`). |
+| <a id="runoutcome.submitter.synapse_submission"></a>`SYNAPSE_SUBMISSION` | **Synapse submission.** [`submittedBy`](#runoutcome.submittedby) is the user who submitted the sidecar to the Upload Task, as Synapse records it (the run's [`submittedBy`](#runoutcome.submittedby)). |
 | <a id="runoutcome.submitter.not_checked"></a>`NOT_CHECKED` | **Not checked.** Prepare did not read the sidecar: a step before it failed. |
 
 ??? note "Details"

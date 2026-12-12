@@ -3,18 +3,9 @@ import inspect
 
 import pytest
 from synapseclient.core.exceptions import SynapseHTTPError
-from synapseclient.models import StorageLocationType
 
 import indexer
-from tests.unit.fakes import (
-    FakeFile,
-    FakeFolder,
-    FakeProject,
-    FakeStorageLocation,
-    FakeSynapse,
-    _World,
-    fake_find_entity_id,
-)
+from tests.unit.fakes import FakeFile, FakeFolder, FakeSynapse, _World, fake_find_entity_id
 
 
 @pytest.fixture
@@ -23,8 +14,6 @@ def syn(monkeypatch):
     _World.current = world
     for name, fake in [
         ("find_entity_id", fake_find_entity_id),
-        ("Project", FakeProject),
-        ("StorageLocation", FakeStorageLocation),
         ("Folder", FakeFolder),
         ("File", FakeFile),
     ]:
@@ -54,20 +43,11 @@ def _index(
         annotations=ANNOTATIONS if annotations is None else annotations,
         owned=OWNED,
         set_once={"submittedBy"},
-        project_id="syn1",
+        # The Upload Task's data folder
+        data_folder_id="syn1",
         storage_location_id=42,
         activity_id="act-1",
     )
-
-
-def _add_location(syn, location_id, bucket, mine=True, storage_type=None, sts=False):
-    syn.locations[location_id] = {
-        "bucket": bucket,
-        "type": storage_type or StorageLocationType.EXTERNAL_S3,
-        "sts": sts,
-    }
-    if mine:
-        syn.readable.add(location_id)
 
 
 # ---------- index_file
@@ -85,7 +65,7 @@ def test_takes_no_s3_client():
         "annotations",
         "owned",
         "set_once",
-        "project_id",
+        "data_folder_id",
         "storage_location_id",
         "activity_id",
     ]
@@ -374,75 +354,3 @@ def test_folder_created_concurrently_is_looked_up_not_updated(syn):
     assert syn.entities[(raced["id"], "data.csv")]
     # The folder the other worker made is the one cached
     assert indexer.folder_ids == {("syn1", "/batch1"): raced["id"]}
-
-
-# ---------- storage locations
-
-
-def test_resolve_storage_location_matches_bucket(syn):
-    syn.upload_locations = [1, 7, 8, 9]
-    _add_location(syn, 1, None, mine=False)  # Synapse default storage: not readable (403)
-    _add_location(syn, 7, "other")
-    _add_location(syn, 8, "provider-a", storage_type=StorageLocationType.EXTERNAL_GOOGLE_CLOUD)
-    _add_location(syn, 9, "provider-a")
-    assert indexer.resolve_storage_location(syn, "syn1", "provider-a") == 9
-
-
-def test_resolve_storage_location_ignores_sts_locations(syn):
-    # The shim folder's STS location is for contributors' credentials, not the index
-    syn.upload_locations = [8, 9]
-    _add_location(syn, 8, "provider-a", sts=True)
-    _add_location(syn, 9, "provider-a")
-    assert indexer.resolve_storage_location(syn, "syn1", "provider-a") == 9
-
-
-def test_resolve_storage_location_ignores_someone_elses(syn):
-    syn.upload_locations = [9]
-    _add_location(syn, 9, "provider-a", mine=False)
-    with pytest.raises(indexer.IndexingError, match="no upload storage location"):
-        indexer.resolve_storage_location(syn, "syn1", "provider-a")
-
-
-@pytest.mark.parametrize("locations", [None, [7]])
-def test_resolve_storage_location_missing(syn, locations):
-    syn.upload_locations = locations
-    _add_location(syn, 7, "other")
-    with pytest.raises(indexer.IndexingError, match="no upload storage location"):
-        indexer.resolve_storage_location(syn, "syn1", "provider-a")
-
-
-DATA_MANAGER = "1234567"
-PROJECT = {"id": "syn1", "type": "project", "created_by": DATA_MANAGER}
-
-
-def test_resolve_storage_finds_project_by_name_and_its_location(syn):
-    syn.entities[(None, "RAPID A")] = PROJECT
-    syn.upload_locations = [9]
-    _add_location(syn, 9, "provider-a")
-    assert indexer.resolve_storage(syn, "RAPID A", "provider-a", DATA_MANAGER) == ("syn1", 9)
-
-
-def test_resolve_storage_takes_only_a_project_the_data_manager_created(syn):
-    # A project made by hand and shared with the data manager, which the apply executor never
-    # set up
-    syn.entities[(None, "RAPID A")] = {**PROJECT, "created_by": "7000003"}
-    syn.upload_locations = [9]
-    _add_location(syn, 9, "provider-a")
-    with pytest.raises(indexer.IndexingError, match="not created by the data manager 1234567"):
-        indexer.resolve_storage(syn, "RAPID A", "provider-a", DATA_MANAGER)
-
-
-def test_resolve_storage_never_creates_the_project(syn):
-    with pytest.raises(indexer.IndexingError, match="The apply executor creates it: run the"):
-        indexer.resolve_storage(syn, "RAPID A", "provider-a", DATA_MANAGER)
-    assert syn.entities == {}
-
-
-@pytest.mark.parametrize("locations", [None, [1]])
-def test_resolve_storage_never_creates_the_location(syn, locations):
-    # No setting yet, or Synapse default storage (1): the apply executor has not run
-    syn.entities[(None, "RAPID A")] = PROJECT
-    syn.upload_locations = locations
-    with pytest.raises(indexer.IndexingError, match="The apply executor sets it up"):
-        indexer.resolve_storage(syn, "RAPID A", "provider-a", DATA_MANAGER)
-    assert syn.upload_locations == locations and syn.locations == {}

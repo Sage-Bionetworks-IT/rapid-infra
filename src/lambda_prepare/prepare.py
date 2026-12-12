@@ -1,26 +1,28 @@
 """
-First step of an intake run (rapid-intake): read a submitted sidecar through Synapse, check it
-and its folder, and build the run context, the only input that later states read.
+First step of an intake run (rapid-intake): read the run's Upload Task and submitted sidecar
+from Synapse, check the sidecar and its folder, and build the run context, the only input that
+later states read.
 
 Input (the state machine's payload):
-    {"invocation": {"taskId", "taskRunId", "tokenRef", "traceparent",
-                    "submission": {"sidecarEntityId", "versionNumber"}},
+    {"invocation": {"taskId", "taskRunId", "tokenRef", "traceparent"},
      "runId", "executionArn", "startTime" (the execution's, for Finalize's run duration),
-     "tasks": {<taskId>: {"kind": "intake", "bucket", "project_name", "run_as", "source_id",
-                          "contributor_id", "notify", "submissions_folder"}}}
+     "projects": {<bucket>: {"contributorId", "notify"}}}
 Output, the run context:
     {"runId", "executionArn", "startTime", "taskId", "taskRunId", "bucket", "prefix",
      "sidecarKey", "sidecarEntityId", "sidecarEntityVersion", "sidecarVersionId", "sourceId",
-     "contributorId", "batchId", "sidecarId", "sidecarVersion", "projectName",
-     "runAsPrincipalId", "tokenRef", "submitter", "notify", "annotationKeys", "receiptKey",
-     "itemsKey", "mapResultsPrefix", "itemCount", "rejected", "busy", "traceparent"}
+     "contributorId", "batchId", "sidecarId", "sidecarVersion", "runAsPrincipalId", "tokenRef",
+     "submitter", "storage": {"projectId", "dataStorageLocationId", "dataFolderId",
+     "reportFolderId"}, "notify", "annotationKeys", "receiptKey", "itemsKey",
+     "mapResultsPrefix", "itemCount", "rejected", "busy", "traceparent"}
 
-1. Download the submitted sidecar version from Synapse with the run's token (INTAKE 08 §2: the
-   executor holds no s3:GetObject on the bucket). The sidecar must be a file in the task's
-   project's submissions folder, a project the task's data manager created; anything else
-   raises InvalidSidecarError: a run never reads a sidecar from another project, whatever its
-   invocation names. Its uploader (that version's modifiedBy, which Synapse records) is the
-   run's submittedBy.
+1. Read the run context from Synapse with the run's token (GET /curation/task/{taskId}/run/
+   {taskRunId}). Its task must be an Upload Task in a project its run-as user created, whose
+   storage location is that user's, without STS, on a bucket of this environment (projects):
+   the bucket. Download the sidecar the run names (submissionEntityId at
+   submissionVersionNumber), which must be a *_sidecar.json in the task's submissions folder
+   (INTAKE 08 §2: the executor holds no s3:GetObject on the bucket). Anything else raises
+   InvalidSidecarError: a run never reads a sidecar from another project, whatever its
+   invocation names. The run's submittedBy is who submitted it.
 2. The batch folder is the sidecar's `url`, s3://<the task's bucket>/<prefix>. Take the
    folder's lock. If a running execution holds it, return busy: true and do nothing else.
 3. Run every sidecar-level and folder-level check (receipt.check_sidecar,
@@ -39,7 +41,7 @@ rejected batch. sidecarKey is <prefix><the sidecar file's name>, where the sidec
 the folder; the sidecar itself is only in Synapse.
 
 A rejected batch is an outcome, not an error. The project, the bucket and the IDs come from the
-task (config), never from the sidecar or the invocation's body.
+Upload Task, never from the sidecar or the invocation's body.
 
 The handler's span is a child of Invoke's, the root of the run's trace (telemetry.py), and
 traceparent names it, so that each later state's span is its child.
@@ -57,9 +59,10 @@ from opentelemetry import trace
 
 import receipt
 import synapseclient
+import task_run
 import telemetry
-from synapseclient.models import File, Project
-from synapseclient.operations import find_entity_id
+from synapseclient.core.exceptions import SynapseHTTPError
+from synapseclient.models import File, Project, StorageLocation, StorageLocationType
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
@@ -68,9 +71,10 @@ telemetry.setup("prepare")
 
 s3 = boto3.client("s3")
 sfn = boto3.client("stepfunctions")
-secrets = boto3.client("secretsmanager")
 
 RESULTS_BUCKET = os.environ["RESULTS_BUCKET"]
+SYNAPSE = os.environ["SYNAPSE_ENDPOINT"]
+UPLOAD_TASK = "org.sagebionetworks.repo.model.curation.execution.UploadTaskProperties"
 
 SIDECAR_SUFFIX = receipt.SIDECAR_SUFFIX
 
@@ -83,19 +87,25 @@ CHANGED = (
 
 
 class InvalidSidecarError(Exception):
-    """The invocation is not for a sidecar in its task's submissions folder; retrying will not help."""
+    """
+    The run is not for a sidecar in its Upload Task's submissions folder, on a bucket of this
+    environment; retrying will not help.
+    """
 
 
 @telemetry.traced("prepare")
 def handler(event, _context):
     span = trace.get_current_span()
     invocation = event["invocation"]
-    task = event["tasks"].get(invocation["taskId"])
-    if task is None or task["kind"] != "intake":
-        raise InvalidSidecarError(f"{invocation['taskId']} is not an upload task")
-    bucket = task["bucket"]
-    syn = _synapse(invocation["tokenRef"])
-    sidecar = _read_submission(syn, task, invocation["submission"])
+    token = task_run.tokens(invocation["tokenRef"])["access_token"]
+    syn = _synapse(token)
+    task_id, task_run_id = invocation["taskId"], invocation["taskRunId"]
+    run_context = syn.restGET(task_run.path(task_id, task_run_id))
+    task, run = run_context["task"], run_context["run"]
+    properties = task["taskProperties"]
+    bucket = _bucket(syn, task, event["projects"])
+    settings = event["projects"][bucket]
+    sidecar = _read_submission(syn, properties, run)
     body = sidecar["body"]
     doc, issues = _parse(body)
     prefix = _folder(doc, bucket)
@@ -105,7 +115,7 @@ def handler(event, _context):
             "rapid.bucket": bucket,
             "rapid.sidecar.key": key,
             "rapid.sidecar.size": len(body),
-            "rapid.source.id": task["source_id"],
+            "rapid.source.id": properties["sourceId"],
         }
     )
     run_id = event["runId"]
@@ -118,21 +128,25 @@ def handler(event, _context):
         "bucket": bucket,
         "prefix": prefix,
         "sidecarKey": key,
-        "sidecarEntityId": sidecar["id"],
-        "sidecarEntityVersion": sidecar["version"],
+        "sidecarEntityId": run["submissionEntityId"],
+        "sidecarEntityVersion": run["submissionVersionNumber"],
         # The sidecar is not an S3 object
         "sidecarVersionId": None,
-        "sourceId": task["source_id"],
-        "contributorId": task["contributor_id"],
+        "sourceId": properties["sourceId"],
+        "contributorId": settings["contributorId"],
         "batchId": None,
         "sidecarId": None,
         "sidecarVersion": None,
-        "projectName": task["project_name"],
-        "runAsPrincipalId": task["run_as"],
+        "runAsPrincipalId": str(properties["runAsPrincipalId"]),
         "tokenRef": invocation["tokenRef"],
-        # Who uploaded this version of the sidecar, as Synapse records it
-        "submitter": {"submittedBy": sidecar["modified_by"]},
-        "notify": task.get("notify", {}),
+        "submitter": {"submittedBy": run["submittedBy"]},
+        "storage": {
+            "projectId": task["projectId"],
+            "dataStorageLocationId": properties["dataStorageLocationId"],
+            "dataFolderId": properties["dataFolderId"],
+            "reportFolderId": properties["reportFolderId"],
+        },
+        "notify": settings["notify"],
         # The annotation keys Sync owns on each file; it also owns every key under
         # receipt.EXTENSION_PREFIX
         "annotationKeys": receipt.ANNOTATION_KEYS,
@@ -158,8 +172,8 @@ def handler(event, _context):
             body,
             bucket=bucket,
             prefix=prefix,
-            source_id=task["source_id"],
-            contributor_id=task["contributor_id"],
+            source_id=properties["sourceId"],
+            contributor_id=settings["contributorId"],
         )
     files, listing = None, {}
     # A root-level sidecar's folder is the whole bucket: it is neither listed nor compared
@@ -242,41 +256,73 @@ def handler(event, _context):
     return context
 
 
-def _synapse(token_ref: str) -> synapseclient.Synapse:
-    """A client logged in with the run's token, the only credential a run has."""
+def _synapse(token: str) -> synapseclient.Synapse:
+    """A client logged in with the run's access token, the only credential a run has."""
     # Not synapseclient's cached default client: a call that left out synapse_client would run as
     # whichever user logged in last, instead of failing
     syn = synapseclient.Synapse(
-        skip_checks=True, silent=True, cache_client=False, cache_root_dir="/tmp/.synapseCache"
+        repoEndpoint=f"{SYNAPSE}/repo/v1",
+        authEndpoint=f"{SYNAPSE}/auth/v1",
+        fileHandleEndpoint=f"{SYNAPSE}/file/v1",
+        skip_checks=True,
+        silent=True,
+        cache_client=False,
+        cache_root_dir="/tmp/.synapseCache",
     )
     with telemetry.tracer.start_as_current_span("synapse login"):
-        syn.login(
-            authToken=secrets.get_secret_value(SecretId=token_ref)["SecretString"], silent=True
-        )
+        syn.login(authToken=token, silent=True)
     return syn
 
 
-@telemetry.tracer.start_as_current_span("read sidecar")
-def _read_submission(syn, task: dict, submission: dict) -> dict:
+@telemetry.tracer.start_as_current_span("check task")
+def _bucket(syn, task: dict, projects: dict) -> str:
     """
-    The submitted sidecar version's bytes, name and uploader. Raises InvalidSidecarError, before
-    anything is downloaded, unless the sidecar is a *_sidecar.json in the task project's
-    submissions folder and the project is the data manager's.
+    The bucket of the Upload Task's storage location. Raises InvalidSidecarError unless the task
+    is an Upload Task, in a project its run-as user created, whose storage location is that
+    user's (Synapse lets only a location's creator read it), without STS, on a bucket of this
+    environment.
     """
-    project_id = find_entity_id(task["project_name"], None, synapse_client=syn)
-    if project_id is None or str(Project(id=project_id).get(synapse_client=syn).created_by) != str(
-        task["run_as"]
+    properties = task["taskProperties"]
+    if properties.get("concreteType") != UPLOAD_TASK:
+        raise InvalidSidecarError(f"task {task['taskId']} is not an Upload Task")
+    run_as = str(properties["runAsPrincipalId"])
+    project = Project(id=task["projectId"]).get(synapse_client=syn)
+    if str(project.created_by) != run_as:
+        raise InvalidSidecarError(
+            f"The project {task['projectId']} was not created by the run-as user {run_as}: run "
+            "the bucket's config task"
+        )
+    location_id = properties["dataStorageLocationId"]
+    try:
+        location = StorageLocation(storage_location_id=location_id).get(synapse_client=syn)
+    except SynapseHTTPError as e:
+        if getattr(e.response, "status_code", None) != 403:
+            raise
+        location = None
+    if (
+        location is None
+        or location.storage_type is not StorageLocationType.EXTERNAL_S3
+        or location.sts_enabled
+        or location.bucket not in projects
     ):
         raise InvalidSidecarError(
-            f"The project '{task['project_name']}' is missing or was not created by the data "
-            "manager: run the apply task"
+            f"Storage location {location_id} is not the run-as user's, without STS, on a bucket "
+            "of this environment"
         )
-    folder_id = find_entity_id(task["submissions_folder"], project_id, synapse_client=syn)
-    entity_id, version = submission["sidecarEntityId"], submission["versionNumber"]
+    return location.bucket
+
+
+@telemetry.tracer.start_as_current_span("read sidecar")
+def _read_submission(syn, properties: dict, run: dict) -> dict:
+    """
+    The bytes and name of the sidecar the run names. Raises InvalidSidecarError, before anything
+    is downloaded, unless the sidecar is a *_sidecar.json in the task's submissions folder.
+    """
+    entity_id, version = run["submissionEntityId"], run["submissionVersionNumber"]
     found = File(id=entity_id, version_number=version, download_file=False).get(synapse_client=syn)
-    if folder_id is None or found.parent_id != folder_id:
+    if found.parent_id != properties["submissionsFolderId"]:
         raise InvalidSidecarError(
-            f"{entity_id} is not in the project's '{task['submissions_folder']}' folder"
+            f"{entity_id} is not in the task's submissions folder {properties['submissionsFolderId']}"
         )
     if not found.name.endswith(SIDECAR_SUFFIX):
         raise InvalidSidecarError(f"'{found.name}' is not a *{SIDECAR_SUFFIX}")
@@ -286,13 +332,7 @@ def _read_submission(syn, task: dict, submission: dict) -> dict:
         ).get(synapse_client=syn)
         with open(sidecar.path, "rb") as f:
             body = f.read()
-    return {
-        "id": entity_id,
-        "version": version,
-        "name": found.name,
-        "modified_by": str(found.modified_by),
-        "body": body,
-    }
+    return {"name": found.name, "body": body}
 
 
 @telemetry.tracer.start_as_current_span("compare with the first sidecar")

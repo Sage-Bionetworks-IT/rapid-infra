@@ -23,6 +23,8 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from synapseclient.core.exceptions import SynapseHTTPError
 from synapseclient.models import RecordSet
 
+UPLOAD_TASK = "org.sagebionetworks.repo.model.curation.execution.UploadTaskProperties"
+
 
 def client_error(code, operation):
     return ClientError({"Error": {"Code": code, "Message": code}}, operation)
@@ -145,6 +147,8 @@ class FakeSynapse:
         self.generated_by = {}  # (entity ID, version) -> activity ID
         self.logins = []  # each login's auth token
         self.submissions = []  # each submit()'s {"sidecarEntityId", "versionNumber"}
+        self.submitters = []  # each submit()'s user
+        self.runs = {}  # "/curation/task/<taskId>/run/<runId>" → {"run", "task"}
         self._next = 100
 
     def login(self, authToken, silent):
@@ -174,11 +178,37 @@ class FakeSynapse:
             entity["history"][entity["versions"]] = {"handle_id": handle_id, "modified_by": user}
         submission = {"sidecarEntityId": entity["id"], "versionNumber": entity["versions"]}
         self.submissions.append(submission)
+        self.submitters.append(user)
         return submission
 
     def new_id(self):
         self._next += 1
         return f"syn{self._next}"
+
+    def task_run(self, task: dict, submission: dict, user: str) -> tuple:
+        """
+        A run of the task for the submission the user made, as the run context reads once the
+        token exchange has started it: (taskId, runId), whose run context restGET answers.
+        """
+        run_id = len(self.runs) + 1
+        self.runs[f"/curation/task/{task['taskId']}/run/{run_id}"] = {
+            "run": {
+                "runId": run_id,
+                "taskId": task["taskId"],
+                "trigger": "SUBMISSION",
+                "submittedBy": user,
+                "runAs": str(task["taskProperties"]["runAsPrincipalId"]),
+                "executorId": task["taskProperties"]["executorId"],
+                "state": "RUNNING",
+                "submissionEntityId": submission["sidecarEntityId"],
+                "submissionVersionNumber": submission["versionNumber"],
+            },
+            "task": task,
+        }
+        return task["taskId"], run_id
+
+    def restGET(self, uri):
+        return copy.deepcopy(self.runs[uri])
 
     def by_id(self, entity_id):
         return next(e for e in self.entities.values() if e["id"] == entity_id)
@@ -402,6 +432,30 @@ class FakeRecordSet:
         syn.record_sets.setdefault(entity["id"], []).append(kwargs)
         self.id, self.version_number = entity["id"], entity["version"]
         return self
+
+
+def upload_task(task_id, project_id, *, run_as, location_id, folders, source_id="src-01"):
+    """
+    An Upload Task as its data manager saves it, on what apply set up: folders are its data,
+    submissions and report folders' IDs.
+    """
+    data, submissions, report = folders
+    return {
+        "taskId": task_id,
+        "projectId": project_id,
+        "dataType": f"upload:{source_id}",
+        "taskProperties": {
+            "concreteType": UPLOAD_TASK,
+            "sourceId": source_id,
+            "dataStorageLocationId": location_id,
+            "dataFolderId": data,
+            "submissionsFolderId": submissions,
+            "reportFolderId": report,
+            "sidecarSchemaId": "example.org-Sidecar-1.0.0",
+            "executorId": "rapid-intake",
+            "runAsPrincipalId": int(run_as),
+        },
+    }
 
 
 # ---------- Synapse over HTTP, as the executors' front doors call it

@@ -28,7 +28,8 @@ import prepare
 import receipt
 import report
 import sync
-from src.synapse_template import compile_tasks
+import task_run
+from src.synapse_template import compile_projects
 from tests.unit.fakes import (
     FakeFile,
     FakeFolder,
@@ -40,6 +41,7 @@ from tests.unit.fakes import (
     _World,
     client_error,
     fake_find_entity_id,
+    upload_task,
 )
 
 sys.path.insert(0, str(Path(__file__).parents[2] / "tools"))
@@ -49,7 +51,8 @@ BUCKET, SOURCE, CONTRIBUTOR, BATCH = "rapid-test-a", "src-01", "org-01", "fx-01"
 PREFIX = f"{SOURCE}/{BATCH}/"
 DATA_MANAGER, PROJECT, PROJECT_ID = "1234567", "RAPID A", "syn1"
 NOTIFY = {"contributors": ["7000001"], "failure": ["3412395"], "success": ["3412396"]}
-TASK = f"intake-{BUCKET}"
+# The project's data folder, where each file is registered at its S3 key
+DATA = "data/"
 # The Synapse user who submits each sidecar
 UPLOADER = "7000009"
 # The run's token secret, which Invoke writes
@@ -98,7 +101,7 @@ def definition():
     """
     The rapid-intake state machine's definition, in which each Lambda function's ARN is its
     handler ("prepare.handler") and the results bucket's name is RESULTS_BUCKET, as the handlers
-    have it in these tests. Its tasks are compiled from a Synapse template with the bucket's
+    have it in these tests. Its projects are compiled from a Synapse template with the bucket's
     project, as the Pulumi program does.
     """
     template = {
@@ -118,7 +121,10 @@ def definition():
             "contributor_id": CONTRIBUTOR,
         }
     ]
-    tasks = {k: v for k, v in compile_tasks(template, buckets).items() if v["kind"] == "intake"}
+    projects = {
+        bucket: {k: v[k] for k in ("contributorId", "notify")}
+        for bucket, v in compile_projects(template, buckets).items()
+    }
     arns = {
         "prepare": "prepare.handler",
         "resolve": "sync.resolve_storage",
@@ -127,7 +133,7 @@ def definition():
         "bucket": RESULTS,
     }
     # As the Pulumi program serializes it
-    return json.loads(json.dumps(executor.intake_definition(arns, SYNC, tasks)))
+    return json.loads(json.dumps(executor.intake_definition(arns, SYNC, projects)))
 
 
 class StatesError(Exception):
@@ -237,8 +243,8 @@ class Pipeline:
         """
         Upload a batch as a contributor (the Synapse user uploader) does with tools/contribute.py:
         its files to S3, then its sidecar (by default the fixture's own) submitted, as
-        _sidecar.json, to the project's submissions folder. Returns the submission, which the
-        run's invocation names.
+        _sidecar.json, to the project's Upload Task, which stores it in its submissions folder.
+        Returns the submission, which the run names.
         """
         default_sidecar, default_files = BATCHES[name]
         sidecar = default_sidecar if sidecar is None else sidecar
@@ -251,19 +257,19 @@ class Pipeline:
 
     def run(self, submission):
         """
-        An execution started, as Invoke starts it, for the submission: its runId, status, the
-        states it entered.
+        An execution started, as Invoke starts it, for the run Synapse made for the submission:
+        its runId, status, the states it entered.
         """
         run_id = f"run-{next(self._runs)}"
         arn = f"arn:aws:states:us-east-1:111111111111:execution:rapid-dev-intake:{run_id}"
         context = {"Execution": {"Id": arn, "Name": run_id, "StartTime": STARTED}}
         execution = {"runId": run_id, "states": [], "status": "SUCCEEDED", "cause": None}
+        task_id, task_run_id = self.syn.task_run(self.syn.task, submission, self.syn.submitters[-1])
         invocation = {
-            "taskId": TASK,
-            "taskRunId": f"taskrun-{run_id}",
+            "taskId": task_id,
+            "taskRunId": task_run_id,
             "tokenRef": TOKEN_REF,
             "traceparent": "",
-            "submission": submission,
         }
         self.statuses[arn] = "RUNNING"
         try:
@@ -425,6 +431,8 @@ class PipelineSynapse(FakeSynapse):
         return {"id": str(len(self.messages))}
 
     def restGET(self, uri):
+        if uri.startswith("/curation/"):
+            return super().restGET(uri)
         if uri.endswith("/annotations2"):
             entity_id = uri.removeprefix("/entity/").removesuffix("/annotations2")
             annotations = self.record_sets[entity_id][-1]["annotations"]
@@ -471,7 +479,7 @@ async def fake_upload(syn, text, **kwargs):
 
 class FakeSecrets:
     def get_secret_value(self, SecretId):
-        return {"SecretString": f"pat-{SecretId}"}
+        return {"SecretString": json.dumps({"access_token": f"pat-{SecretId}"})}
 
 
 @pytest.fixture
@@ -479,37 +487,42 @@ def pipeline(definition, monkeypatch, validator):
     """The pipeline, each Lambda module's AWS and Synapse clients patched to the fakes."""
     s3, syn = FakeS3(), PipelineSynapse()
     _World.current = syn
-    # What the apply executor sets up: the data manager's project, its only upload location (on
-    # the bucket, not STS), and the project's intake-reports and submissions folders
+    # What the apply executor sets up: the data manager's project, its storage location on the
+    # bucket (not STS), its data, submissions and intake-reports folders, and its Upload Task
     syn.entities[(None, PROJECT)] = {
         "id": PROJECT_ID,
         "type": "project",
         "created_by": DATA_MANAGER,
     }
-    syn.upload_locations = [42]
     syn.locations[42] = {"bucket": BUCKET, "type": StorageLocationType.EXTERNAL_S3, "sts": False}
     syn.readable.add(42)
-    syn.entities[(PROJECT_ID, sync.REPORT_FOLDER)] = {"id": syn.new_id(), "type": "folder"}
-    syn.entities[(PROJECT_ID, SUBMISSIONS)] = {"id": syn.new_id(), "type": "folder"}
+    for name in (DATA.rstrip("/"), SUBMISSIONS, "intake-reports"):
+        syn.entities[(PROJECT_ID, name)] = {"id": syn.new_id(), "type": "folder"}
+    syn.task = upload_task(
+        1,
+        PROJECT_ID,
+        run_as=DATA_MANAGER,
+        location_id=42,
+        folders=[syn.entity(name)["id"] for name in (DATA, SUBMISSIONS, "intake-reports")],
+        source_id=SOURCE,
+    )
     pipeline = Pipeline(definition, s3, syn)
 
     for module in (prepare, finalize):
         monkeypatch.setattr(module, "s3", s3)
     monkeypatch.setattr(prepare, "sfn", pipeline)
-    for module in (prepare, sync):
-        monkeypatch.setattr(module, "secrets", FakeSecrets())
+    monkeypatch.setattr(task_run, "secrets", FakeSecrets())
     # Prepare's client and sync's (Finalize's too) are both synapseclient.Synapse
     monkeypatch.setattr(sync.synapseclient, "Synapse", lambda **_: syn)
-    for module in (prepare, indexer, sync, report):
+    for module in (indexer, report):
         monkeypatch.setattr(module, "find_entity_id", fake_find_entity_id)
-    monkeypatch.setattr(prepare, "Project", FakeProject)
-    monkeypatch.setattr(prepare, "File", FakeFile)
     for name, fake in [
         ("Project", FakeProject),
         ("StorageLocation", FakeStorageLocation),
-        ("Folder", FakeFolder),
         ("File", FakeFile),
     ]:
+        monkeypatch.setattr(prepare, name, fake)
+    for name, fake in [("Folder", FakeFolder), ("File", FakeFile)]:
         monkeypatch.setattr(indexer, name, fake)
     for name, fake in [
         ("Folder", FakeFolder),
@@ -583,13 +596,13 @@ def test_a_new_batch_registers_every_file_and_publishes_its_report(pipeline):
         "submittedBy": UPLOADER,
     }
     for row in outcome["rows"]:
-        entity = syn.entity(PREFIX + row["relativePath"])
+        entity = syn.entity(DATA + PREFIX + row["relativePath"])
         assert row["entityId"] == f"{entity['id']}.1"
         assert entity["annotations"] == as_synapse({**row["annotations"], **attribution})
         assert syn.generated_by[(entity["id"], 1)] == activity_id
     # The sidecar's item, and the file set whose hasPart lists it
     assert (
-        syn.entity(PREFIX + PATIENTS)["annotations"].items()
+        syn.entity(DATA + PREFIX + PATIENTS)["annotations"].items()
         >= {
             "resourceType": ["Patient"],
             "recordCount": [30],
@@ -640,7 +653,7 @@ def test_a_rejected_sidecar_over_a_registered_batch_leaves_its_report_and_files(
     syn = pipeline.syn
     first = pipeline.outcome(pipeline.run(pipeline.upload("good")))
     report_versions = {k: len(v) for k, v in syn.record_sets.items()}
-    registered = {path: syn.entity(PREFIX + path) for path in BATCHES["good"][1]}
+    registered = {path: syn.entity(DATA + PREFIX + path) for path in BATCHES["good"][1]}
     before = deepcopy(registered)
 
     rejected = pipeline.outcome(pipeline.run(pipeline.upload("good", sidecar=sidecar, files={})))
@@ -651,7 +664,7 @@ def test_a_rejected_sidecar_over_a_registered_batch_leaves_its_report_and_files(
     assert reason in syn.report(rejected["batchId"])["_sidecar.json"]["message"]
     assert all(len(syn.record_sets[k]) == n for k, n in report_versions.items())
     # Each file keeps its ID, versions and annotations
-    assert {path: syn.entity(PREFIX + path) for path in registered} == before
+    assert {path: syn.entity(DATA + PREFIX + path) for path in registered} == before
     # and its provenance still names the sidecar its run read, now an earlier version of the
     # submitted file
     reference = syn.activities[first["activityId"]]["used"][0]["reference"]
@@ -666,15 +679,15 @@ def test_a_batch_resumed_by_someone_else_keeps_its_first_uploader(pipeline):
     pipeline.run(first)
 
     # Another user sends the same sidecar again, e.g. to resume the batch after a failure:
-    # Synapse keeps the same bytes as the same version, whose uploader is the first
+    # Synapse keeps the same bytes as the same version, and the new run is that user's
     again = pipeline.upload("good", files={}, uploader="7000123")
     resumed = pipeline.outcome(pipeline.run(again))
 
     assert again == first
-    assert resumed["submittedBy"] == UPLOADER
+    assert resumed["submittedBy"] == "7000123"
     assert results(resumed) == {path: ("REGISTERED", "unchanged") for path in BATCHES["good"][1]}
     assert {
-        pipeline.syn.entity(PREFIX + path)["annotations"]["submittedBy"][0]
+        pipeline.syn.entity(DATA + PREFIX + path)["annotations"]["submittedBy"][0]
         for path in BATCHES["good"][1]
     } == {UPLOADER}
 
@@ -693,7 +706,7 @@ def test_a_missing_file_is_reported_then_registers_once_uploaded(pipeline):
         **{path: ("REGISTERED", "created") for path in files},
     }
     assert pipeline.syn.report(batch_id)[LABS]["status"] == "MISSING"
-    assert pipeline.syn.entity(folder(name) + LABS) is None
+    assert pipeline.syn.entity(DATA + folder(name) + LABS) is None
 
     # The missing file, then the same sidecar again
     second = pipeline.outcome(pipeline.run(pipeline.upload(name, files={LABS: LABS_CONTENT})))
@@ -709,7 +722,7 @@ def test_a_missing_file_is_reported_then_registers_once_uploaded(pipeline):
 def test_a_file_added_by_hand_to_the_batchs_synapse_folder_is_orphaned_and_kept(pipeline):
     syn = pipeline.syn
     pipeline.run(pipeline.upload("good"))
-    docs = syn.entity(PREFIX + "docs")
+    docs = syn.entity(DATA + PREFIX + "docs")
     notes = {"id": syn.new_id(), "type": "file", "handle_id": None, "versions": 1}
     syn.entities[(docs["id"], "curator-notes.txt")] = notes
 
@@ -727,7 +740,7 @@ def test_a_file_added_by_hand_to_the_batchs_synapse_folder_is_orphaned_and_kept(
     assert orphaned["entityId"] == f"{notes['id']}.1"
     assert syn.report(BATCH)["docs/curator-notes.txt"]["status"] == "ORPHANED"
     # Reported, never deleted
-    assert syn.entity(PREFIX + "docs/curator-notes.txt")["id"] == notes["id"]
+    assert syn.entity(DATA + PREFIX + "docs/curator-notes.txt")["id"] == notes["id"]
 
 
 @pytest.mark.parametrize(
@@ -773,7 +786,7 @@ def test_a_rejected_batch_registers_nothing_and_its_report_says_why(
     for path, row in rows.items():
         if path != "_sidecar.json":
             assert (row["status"], row["message"]) == ("ERROR", prepare.REJECTED)
-    assert syn.entity(folder(name)) is None
+    assert syn.entity(DATA + folder(name)) is None
     # Another folder's report of the batchId is untouched
     assert all(len(syn.record_sets[k]) == n for k, n in report_versions.items())
     (message,) = syn.messages
@@ -809,16 +822,16 @@ def test_a_run_while_another_holds_the_batch_lock_is_turned_away(pipeline, monke
 
 
 @pytest.mark.parametrize(
-    "state, published",
+    "state",
     [
-        # No storage: Finalize has no project to report to
-        ("ResolveStorage", False),
+        # The run's activity: Finalize still reports, to the task's report folder
+        "ResolveStorage",
         # A batch of the Map: the Map fails
-        ("SyncFile", True),
+        "SyncFile",
     ],
 )
 def test_a_caught_error_still_reaches_finalize_which_records_it_and_releases_the_lock(
-    pipeline, state, published
+    pipeline, state
 ):
     pipeline.failing.add(state)
 
@@ -832,13 +845,9 @@ def test_a_caught_error_still_reaches_finalize_which_records_it_and_releases_the
     assert f"RuntimeError: {state} failed" in outcome["cause"]
     assert all(row["status"] == "ERROR" for row in outcome["rows"])
     syn = pipeline.syn
-    if published:
-        assert set(syn.report(BATCH)) == set(BATCHES["good"][1])
-        (message,) = syn.messages
-        assert message["recipients"] == NOTIFY["failure"]
-    else:
-        assert outcome["published"] is None
-        assert syn.record_sets == {}
+    assert set(syn.report(BATCH)) == set(BATCHES["good"][1])
+    (message,) = syn.messages
+    assert message["recipients"] == NOTIFY["failure"]
     assert locks(pipeline) == []
 
 

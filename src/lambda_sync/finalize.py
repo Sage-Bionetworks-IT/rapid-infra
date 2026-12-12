@@ -3,18 +3,17 @@ Last step of every intake execution that Prepare did not turn away as busy: it b
 rows, publishes the report to Synapse (report.py), records the run's outcome in outcome.json, and
 releases the batch's lock.
 
-Input:  the execution's state: Prepare's run context (its "submitter": {"submittedBy"}, the
-        sidecar version's uploader in Synapse), "storage" (ResolveStorage's result) unless that
-        failed, and "error" ({"Error", "Cause"}) when a later step failed and was caught.
+Input:  the execution's state: Prepare's run context (its "submitter": {"submittedBy"}, who
+        submitted the sidecar, and "storage", with ResolveStorage's activityId unless that
+        failed), and "error" ({"Error", "Cause"}) when a later step failed and was caught.
 Output: {"outcome": "SUCCEEDED" | "SUCCEEDED_WITH_FINDINGS" | "FAILED"}, and a FAILED run's
         "cause" (failure_cause), the Fail state's cause
 
-Every run that has storage, rejected and failed runs included, publishes its report, logged in
-as the bucket's data manager (the run's token in tokenRef). It also deletes each provenance
-activity that no file links to: the run's own, and any earlier activity that the run's in-place
-updates left without a file. A run without storage (ResolveStorage failed) has no project to
-report to, so it is FAILED. An error while publishing is logged and fails the run, and the lock
-is still released.
+Every run, rejected and failed runs included, publishes its report, logged in as the Upload
+Task's run-as user (the run's token in tokenRef). It also deletes each provenance activity that
+no file links to: the run's own, and any earlier activity that the run's in-place updates left
+without a file. An error while publishing is logged and fails the run, and the lock is still
+released.
 
 Every run writes runs/<runId>/outcome.json to the results bucket (write_outcome): its outcome,
 its rows, what it published, and how its uploader was decided.
@@ -67,9 +66,7 @@ def handler(event, _context):
     try:
         rows, failed_batches = report_rows(event)
         failed = "error" in event
-        published, report_error = (
-            _publish(event, rows, failed=failed) if "storage" in event else (None, None)
-        )
+        published, report_error = _publish(event, rows, failed=failed)
         failed = failed or report_error is not None
         result = {"outcome": outcome(rows, rejected=event["rejected"], failed=failed)}
         if result["outcome"] == "FAILED":
@@ -204,7 +201,7 @@ def _publish(event: dict, rows: list, *, failed: bool) -> tuple[dict | None, str
             row.get("previousActivityId") for row in rows
         }:
             _drop_unused_activity(syn, activity_id, event["runId"])
-        folder_id = report.batch_folder(syn, event["storage"]["projectId"], event["prefix"])
+        folder_id = report.batch_folder(syn, event["storage"]["dataFolderId"], event["prefix"])
         rows.extend(report.orphaned_rows(syn, event, folder_id, rows))
         run_outcome = outcome(rows, rejected=event["rejected"], failed=failed)
         published = {
@@ -309,7 +306,7 @@ def write_outcome(event: dict, rows: list, result: dict, published: dict | None)
         "rejected": event["rejected"],
         "submittedBy": event.get("submitter", {}).get("submittedBy"),
         "submitter": submitter(event),
-        "activityId": event.get("storage", {}).get("activityId"),
+        "activityId": event["storage"].get("activityId"),
         "published": published,
         "rows": [{key: row.get(key) for key in ROW_KEYS} for row in rows],
     }
