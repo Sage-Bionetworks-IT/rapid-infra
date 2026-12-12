@@ -16,11 +16,11 @@ Changes from upstream:
   gets a new file handle, and one whose annotations differ gets them, both without a new version
 - The project and its storage location are resolved once per run, and the location must be an
   external S3 location on this bucket (upstream took the project's first upload location,
-  whatever it pointed at). Both are looked up, never created: the apply executor
-  sets them up after each deploy (resolve_storage). Contributors upload with read-write STS
-  credentials from a separate, empty "shim" folder whose STS location covers the whole bucket
-  (also set up by the script); files are indexed at the project root, mirroring their S3 keys,
-  on the project's non-STS location
+  whatever it pointed at). Both are looked up, never created: the apply executor sets them up
+  (resolve_storage). Contributors upload with read-write STS credentials from a separate, empty
+  "shim" folder whose STS location covers the whole bucket (also set up by the apply executor);
+  files are indexed at the project root, mirroring their S3 keys, on the project's non-STS
+  location
 - Each file it writes is linked to the run's provenance activity
 - Empty path segments (a//b) are skipped instead of creating unnamed folders
 - A folder created concurrently by another worker is looked up, not updated

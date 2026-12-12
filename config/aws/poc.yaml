@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=../../schema/rapid-config.schema.json#/definitions/AwsEnvConfig
 # The executor proof of concept (docs/design/executor-model.md) in the DPE prod account (profile
-# dpe-prod-admin), apart from the CDK sandbox: its own bucket, project and names (rapid-poc-*).
+# dpe-prod-admin), apart from the sandbox: its own bucket, project and names (rapid-poc-*).
 # Deployed from a laptop, never by CI (docs/develop/deploy.md):
 #   AWS_PROFILE=dpe-prod-admin infra/bootstrap.sh poc
 #   cd infra && AWS_PROFILE=dpe-prod-admin pulumi up --stack poc

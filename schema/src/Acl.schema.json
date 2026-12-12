@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Sharing settings",
-  "description": "Synapse sharing settings, by permission level: the levels of Synapse's sharing dialog, each with the principals that get it. The setup script makes the project's or `sts` folder's own sharing settings match these exactly, as CloudFormation makes a stack match its template. Each principal gets exactly its level's access types. Every other principal, such as anyone shared by hand or public access, is removed, except the service account, whose access is never changed. A principal is under one level only, and the service account under none.",
+  "description": "Synapse sharing settings, by permission level: the levels of Synapse's sharing dialog, each with the principals that get it. The apply executor makes the project's or `sts` folder's own sharing settings match these exactly (an exclusive ACL). Each principal gets exactly its level's access types. Every other principal, such as anyone shared by hand or public access, is removed, except the data manager, who keeps the administrator access it created the project with. A principal is under one level only, and the data manager under none.",
   "type": "object",
   "properties": {
     "view": {

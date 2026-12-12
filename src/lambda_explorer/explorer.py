@@ -45,7 +45,7 @@ STATE_MACHINE_ARN = os.environ["STATE_MACHINE_ARN"]
 RESULTS_BUCKET = os.environ["RESULTS_BUCKET"]
 FINALIZE_LOGS = os.environ["FINALIZE_LOG_GROUP"]
 SYNC_LOGS = os.environ["SYNC_LOG_GROUP"]
-# The log groups of the Lambdas whose lines name a run (every Lambda but the CloudTrail recorder)
+# The log groups of the intake Lambdas, whose lines name a run
 RUN_LOGS = os.environ["RUN_LOG_GROUPS"].split(",")
 STATE_MACHINE_LOGS = os.environ["STATE_MACHINE_LOG_GROUP"]
 # aws/spans, with TELEMETRY.enabled; else empty

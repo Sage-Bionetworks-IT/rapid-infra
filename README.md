@@ -199,9 +199,6 @@ other file under `./my-batch` to `s3://<bucket>/<folder>/…`, then the sidecar 
 own name. The sidecar's arrival indexes the folder, and the files appear in the project at
 `<folder>/…`.
 
-`python tools/contribute_mock_data.py` contributes a mock FHIR dataset to the dev project with
-`contribute.py`, under `<sourceId>/<timestamp>/`.
-
 To upload with other tools, get the credentials yourself
 (`Folder(id=<sts>).get_sts_storage_token(permission="read_write", output_format="shell")`) and
 note:

@@ -10,8 +10,8 @@ from the RDDC model, so no part of the model is copied into this repo:
 - its fixture batches, which the tests generate real sidecars from.
 
 prepare_files(target) writes the validator binary, the schema and the class table to
-CACHE/<target>/. CDK bundling copies those three files into the Prepare bundle, and the tests
-set RDDC_FILES to the directory for linux_target().
+CACHE/<target>/. The Pulumi program copies those three files into the Prepare bundle, and the
+tests set RDDC_FILES to the directory for linux_target().
 
     python -m src.rddc_sidecar [--target aarch64-unknown-linux-musl]
 """

@@ -244,7 +244,6 @@ class Executors:
                 timeout=APPLY_TIMEOUT_SECONDS,
                 memory=3008,
                 environment={
-                    **results_env,
                     "ENVIRONMENT": ctx.environment,
                     "PULUMI_BACKEND_URL": f"s3://{state_bucket}/synapse",
                     "PULUMI_SECRETS_PROVIDER": f"awskms://alias/{p}-pulumi?region={region}",
@@ -268,7 +267,6 @@ class Executors:
                         "Action": ["kms:Encrypt", "kms:Decrypt", "kms:GenerateDataKey"],
                         "Resource": pulumi_key_arn,
                     },
-                    {"Effect": "Allow", "Action": "s3:PutObject", "Resource": runs},
                 ],
             )
 

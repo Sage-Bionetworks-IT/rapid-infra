@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=../../schema/rapid-config.schema.json#/definitions/SynapseTemplate
-# Synapse resources of the dev environment, set up after every deploy by
-# tools/setup_synapse_projects.py. config/synapse/example.yaml explains every key
+# Synapse resources of the dev environment, which the apply executor sets up as each bucket's
+# data manager. config/synapse/example.yaml explains every key
 projects:
   - name: RAPID dev provider example
     bucket: $ref.BucketName.rapid-dev-provider-example

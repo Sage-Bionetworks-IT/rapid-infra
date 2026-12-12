@@ -64,7 +64,7 @@ A batch that outgrows a resource fails or times out. Each resource below is a co
 | Prepare's, Sync's and Finalize's memory | [`SYNC.prepare_memory_mb`](../reference/schemas.md#sync.prepare_memory_mb) (2048), [`sync_memory_mb`](../reference/schemas.md#sync.sync_memory_mb) (1024), [`finalize_memory_mb`](../reference/schemas.md#sync.finalize_memory_mb) (2048) | Config, 128 to 10,240 MB. Prepare holds the whole sidecar, Finalize the whole report, and Sync one [Map batch](../reference/glossary.md#map-batch). |
 | One run | [`SYNC.run_timeout_hours`](../reference/schemas.md#sync.run_timeout_hours) (24) | Config, at most 8,760. The [state machine](run.md) times the run out. |
 | Throughput | [`SYNC.max_concurrency`](../reference/schemas.md#sync.max_concurrency) (20) Sync invocations at once | Config. Synapse's request rate is the real limit, and runs at the same time share it. |
-| Waiting for the uploader | [`SYNC.submitter_wait_seconds`](../reference/schemas.md#sync.submitter_wait_seconds) (300) | Config, at most 840, so that the waiting function stays within Lambda's 15 minutes. |
+| Waiting for the uploader | `SYNC.submitter_wait_seconds` (300) | Config, at most 840, so that the waiting function stays within Lambda's 15 minutes. |
 | Message recipients | 50 distinct team or user IDs per project | Synapse's limit per message, a team counting as one. Config validation enforces it. |
 | Messages | 10 a minute from one sender | Synapse's limit. A throttled message is retried for up to 2 minutes, then the run is [`FAILED`](../reference/schemas.md#outcome.failed), with its report already stored. |
 | [Upload credentials](../reference/glossary.md#upload-credentials) | 12 hours | Synapse's STS credentials. |

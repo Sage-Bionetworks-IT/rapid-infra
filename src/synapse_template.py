@@ -18,8 +18,8 @@ import yaml
 from src import config_schema
 from src.utils import _BUCKET_NAME
 
-# $ref.<Output>.<bucket_name>: the output (a CloudFormation output's logical ID) of the stack of
-# the BUCKETS entry with that bucket_name (which has no dots)
+# $ref.<Output>.<bucket_name>: the output (BucketName) of the BUCKETS entry with that bucket_name
+# (which has no dots)
 _REF = re.compile(r"^\$ref\.(?P<output>[A-Za-z0-9]+)\.(?P<bucket>[^.]+)$")
 
 # The permission levels of Synapse's sharing settings dialog, as access types
@@ -161,8 +161,8 @@ def _validate_principals(where: str, project: Dict[str, Any]) -> None:
 
 def project_settings(template: Dict[str, Any], buckets: list) -> Dict[str, Dict[str, Any]]:
     """
-    {BUCKETS bucket_name: its project's settings} for the CDK app, whose pipeline indexes each
-    bucket's sidecars into the bucket's project: every bucket must have a project. Settings:
+    {BUCKETS bucket_name: its project's settings} for compile_tasks(): the intake executor indexes
+    each bucket's sidecars into the bucket's project, so every bucket must have a project. Settings:
     project_name, and notify, which maps every notify list to its principals' IDs, as
     strings.
     """

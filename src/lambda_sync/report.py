@@ -14,8 +14,8 @@ A run's report, published by Finalize (finalize.py) to the bucket's Synapse proj
   message to the run's notify lists for its outcome: a notice, the report's link and the run ID,
   never a path or a finding, since Synapse delivers it by email.
 
-Every call is made as the bucket's service account, which uploads the CSV and so may use it
-(Synapse lets only a file handle's creator put it in an entity).
+Every call is made as the bucket's data manager, with the run's token: the data manager uploads
+the CSV and so may use it (Synapse lets only a file handle's creator put it in an entity).
 """
 
 import csv

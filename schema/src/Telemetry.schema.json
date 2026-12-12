@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Telemetry",
-  "description": "`TELEMETRY`: OpenTelemetry traces of every pipeline Lambda, exported to CloudWatch. Enabled, the pipeline stack also turns on X-Ray Transaction Search, a setting of the whole account and region.",
+  "description": "`TELEMETRY`: OpenTelemetry traces of every pipeline Lambda, exported to CloudWatch through X-Ray Transaction Search, a setting of the whole account and region that `infra/bootstrap.sh` checks is on.",
   "type": "object",
   "properties": {
     "enabled": {

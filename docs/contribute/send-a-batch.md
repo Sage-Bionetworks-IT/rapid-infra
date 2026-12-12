@@ -262,7 +262,7 @@ uploaded s3://rapid-dev-provider-example/example-source-dev/first-batch-01/_side
 
 ## 6. Wait for the message { #wait-for-the-message }
 
-1. Wait for the run. It first waits up to [`SYNC.submitter_wait_seconds`][submitter-wait] (300 by default) for CloudTrail's record of who uploaded the sidecar, then registers the files. A larger batch takes longer.
+1. Wait for the run. It first waits up to `SYNC.submitter_wait_seconds` (300 by default) for CloudTrail's record of who uploaded the sidecar, then registers the files. A larger batch takes longer.
 2. Read the message that Synapse emails to the project's [`notify`][notify] lists for the run's outcome. Its subject names the outcome, and its body links to the batch's [report][report].
 3. If you are on none of the outcome's lists, open the report in the project's [`intake-reports`][intake-reports] folder instead.
 
@@ -310,7 +310,6 @@ The run registered the file as a Synapse file at `example-source-dev/first-batch
 [sidecar]: ../reference/glossary.md#sidecar
 [status]: ../reference/schemas.md#reportrow.status
 [sts]: ../reference/glossary.md#sts-folder
-[submitter-wait]: ../reference/schemas.md#sync.submitter_wait_seconds
 [synapseconfig]: https://python-docs.synapse.org/en/stable/tutorials/authentication/#use-synapseconfig
 [synthetic]: ../reference/schemas.md#fileannotations.synthetic
 [upload-credentials]: ../reference/glossary.md#upload-credentials

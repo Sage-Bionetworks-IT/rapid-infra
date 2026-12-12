@@ -20,14 +20,14 @@
     },
     "source_id": {
       "title": "Source",
-      "description": "The source the bucket is registered for: every sidecar's `sourceId` must equal it. Synth checks the ID matches the pinned RDDC sidecar schema's `sourceId` pattern. The source ID labels every file, and names each batch's report. A batch's `batchId` is unique within its source.",
+      "description": "The source the bucket is registered for: every sidecar's `sourceId` must equal it. The Pulumi program checks the ID matches the pinned RDDC sidecar schema's `sourceId` pattern. The source ID labels every file, and names each batch's report. A batch's `batchId` is unique within its source.",
       "type": "string",
       "pattern": "^[A-Za-z0-9 _.+'()-]{1,256}$",
       "examples": ["example-source-dev"]
     },
     "contributor_id": {
       "title": "Contributor",
-      "description": "The contributor the bucket is registered for: every sidecar's `contributorId` must equal it. Synth checks the ID matches the pinned RDDC sidecar schema's `contributorId` pattern. The contributor ID labels every file.",
+      "description": "The contributor the bucket is registered for: every sidecar's `contributorId` must equal it. The Pulumi program checks the ID matches the pinned RDDC sidecar schema's `contributorId` pattern. The contributor ID labels every file.",
       "type": "string",
       "examples": ["example-contributor-dev"]
     },

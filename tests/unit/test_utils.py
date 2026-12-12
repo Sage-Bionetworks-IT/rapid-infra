@@ -13,19 +13,17 @@ VALID = {
         "files_per_batch": 25,
         "max_concurrency": 20,
         "tolerated_failure_percentage": 0,
-        "submitter_wait_seconds": 300,
         "prepare_memory_mb": 2048,
         "sync_memory_mb": 1024,
         "finalize_memory_mb": 2048,
         "run_timeout_hours": 24,
         "runs_retention_days": 365,
-        "trail_retention_days": 365,
     },
     "TELEMETRY": {
         "enabled": True,
         "redact_attributes": ["rapid.file.path"],
     },
-    # One service account can serve several buckets
+    # One data manager can serve several buckets
     "BUCKETS": [
         {
             "bucket_name": "rapid-test-a",
@@ -67,9 +65,9 @@ class TestDeepMerge:
         assert _deep_merge({"a": 1, "b": 2}, {"b": 3, "c": 4}) == {"a": 1, "b": 3, "c": 4}
 
     def test_nested_merge_preserves_base_keys(self):
-        base = {"SYNC": {"max_concurrency": 10, "trail_retention_days": 365}}
+        base = {"SYNC": {"max_concurrency": 10, "runs_retention_days": 365}}
         result = _deep_merge(base, {"SYNC": {"max_concurrency": 5}})
-        assert result == {"SYNC": {"max_concurrency": 5, "trail_retention_days": 365}}
+        assert result == {"SYNC": {"max_concurrency": 5, "runs_retention_days": 365}}
 
     def test_lists_are_replaced(self):
         assert _deep_merge({"a": [1, 2]}, {"a": [3]}) == {"a": [3]}
@@ -186,18 +184,8 @@ def test_lambda_memory_and_run_timeout_bounds_are_valid(changes):
     validate_config(_with(**changes))
 
 
-def test_base_config_sets_the_submitter_wait_and_trail_retention():
-    sync = load_context_config("dev")["SYNC"]
-    assert (sync["submitter_wait_seconds"], sync["trail_retention_days"]) == (300, 365)
-
-
 def test_base_config_keeps_run_files_365_days():
     assert load_context_config("dev")["SYNC"]["runs_retention_days"] == 365
-
-
-@pytest.mark.parametrize("seconds", [0, 840])
-def test_submitter_wait_bounds_are_valid(seconds):
-    validate_config(_with(SYNC__submitter_wait_seconds=seconds))
 
 
 def test_telemetry_is_off_by_default_and_on_in_every_environment():
@@ -237,7 +225,7 @@ def test_missing_project_name_rejected():
     [
         ({"BUCKETS__1__bucket_name": "rapid-test-a"}, "used by another bucket"),
         ({"BUCKETS__0__bucket_name": "Not_A_Bucket"}, r"BUCKETS\[0\].bucket_name: "),
-        # Dots break stack names
+        # Dots break $ref.BucketName.<bucket_name>
         ({"BUCKETS__0__bucket_name": "rapid.test.a"}, r"BUCKETS\[0\].bucket_name: "),
         (
             {"BUCKETS__0__synapse_owners": {"user_ids": ["jdoe"]}},
@@ -254,11 +242,6 @@ def test_missing_project_name_rejected():
         ({"BUCKETS__0__source_id": "src:01"}, r"BUCKETS\[0\].source_id: 'src:01' does not match"),
         ({"BUCKETS__1__contributor_id": ""}, r"BUCKETS\[1\].contributor_id must match"),
         ({"BUCKETS__1__contributor_id": 7}, r"BUCKETS\[1\].contributor_id: 7 is not of type"),
-        # SYNC.submitter_wait_seconds: its Lambda's timeout is a minute more, within 15 minutes
-        ({"SYNC__submitter_wait_seconds": 841}, "submitter_wait_seconds: "),
-        ({"SYNC__submitter_wait_seconds": -1}, "submitter_wait_seconds: "),
-        ({"SYNC__submitter_wait_seconds": "300"}, "submitter_wait_seconds: "),
-        ({"SYNC__submitter_wait_seconds": True}, "submitter_wait_seconds: "),
         ({"TELEMETRY__enabled": "true"}, "TELEMETRY.enabled: "),
         ({"TELEMETRY__redact_attributes": "rapid.file.path"}, "TELEMETRY.redact_attributes: "),
         ({"TELEMETRY__redact_attributes": ["a,b"]}, r"TELEMETRY.redact_attributes\[0\]: "),

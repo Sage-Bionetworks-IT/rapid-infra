@@ -4,7 +4,7 @@
 # does; the SynapseTemplate table of docs/reference/schemas.md describes each key in full
 projects:
   - name: RAPID dev provider example # the Synapse project's name, unique across Synapse
-    bucket: $ref.BucketName.rapid-dev-provider-example  # the BucketName output of the bucket's stack
+    bucket: $ref.BucketName.rapid-dev-provider-example  # the BUCKETS entry with this bucket_name
     sts_folder: sts                  # optional: the name of the folder that issues upload credentials
     project_acl:                     # optional: the project's exact sharing settings
       view:                          # a permission level: view, download, edit, edit_delete or admin

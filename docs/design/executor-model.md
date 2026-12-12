@@ -1,7 +1,7 @@
 # rapid-infra as a Synapse executor
 
 !!! warning "Proposal"
-    A design under review, on branch `dpe-1874-executor-poc`. Where it differs from the rest of this site (the service account, the setup script, the sidecar in the bucket), the rest of the site describes what runs today.
+    A design under review, on branch `dpe-1874-executor-poc`.
 
 rapid-infra is the bridge into the RAPID ecosystem: YAML config in this repo, validated by the JSON Schemas in [`schema/src/`](https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/schema/src), declares a provider's AWS resources and its Synapse project. Synapse owns identity, consent, audit and task state. Two executors registered with Synapse do the work, each acting only as the user who consented, with that user's delegated token for one run.
 

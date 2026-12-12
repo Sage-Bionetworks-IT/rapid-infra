@@ -18,8 +18,7 @@ trace, rooted at Prepare's span. Every span started in a stage span gets its rap
 
 Importing this module removes every query string (a presigned URL's signature) from httpx's
 line per HTTP request, `HTTP Request: <method> <url> "HTTP/1.1 <code> <reason>"`, which
-synapseclient's calls log at INFO: in every Lambda, tracing on or off, and in
-tools/setup_synapse_projects.py.
+synapseclient's calls log at INFO: in every Lambda, tracing on or off.
 """
 
 import functools
@@ -185,7 +184,6 @@ def setup(stage: str) -> bool:
 
 def _signed_session() -> requests.Session:
     """A session that signs each request with SigV4 for X-Ray, with this process's credentials."""
-    # Here, not at the top: tools/setup_synapse_projects.py imports this module without botocore
     from botocore.auth import SigV4Auth
     from botocore.awsrequest import AWSRequest
     from botocore.session import get_session

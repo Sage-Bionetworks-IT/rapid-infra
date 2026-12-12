@@ -5,14 +5,13 @@ TELEMETRY:
   enabled: true
 
 BUCKETS:
-  # Globally unique S3 bucket name (lowercase, digits, dashes). Also names the stack
-  # (rapid-dev-bucket-rapid-dev-provider-example) and is how config/synapse/dev.yaml refers to it
+  # Globally unique S3 bucket name (lowercase, digits, dashes), and how config/synapse/dev.yaml
+  # refers to it
   - bucket_name: rapid-dev-provider-example
-    # The Synapse user the pipeline logs in as for this bucket; one account can serve many
-    # buckets. It is added to owner.txt, must be certified, and must be the account that sets up
-    # this bucket's project (tools/setup_synapse_projects.py logs in as it), since only a storage
-    # location's creator can index into it. Its personal access token (PAT) is the GitHub secret
-    # SYNAPSE_AUTH_TOKEN_<id>.
+    # The bucket's data manager: the Synapse user whose consent the apply and intake executors act
+    # on, with a token of each run; one user can serve many buckets. It is added to owner.txt, must
+    # be certified, and creates this bucket's project (the apply executor acts as it), since only a
+    # storage location's creator can index into it.
     data_manager_id: "3631461"  # rapid-dev-infra-service
     # The source this bucket is registered for (a placeholder here). Every sidecar's sourceId
     # must equal it; it labels every file and names each batch's report. Each batch's S3 folder
@@ -21,6 +20,6 @@ BUCKETS:
     # The contributor this bucket is registered for (a placeholder here). Every sidecar's
     # contributorId must equal it, and it labels every file
     contributor_id: example-contributor-dev
-    # Synapse teams and users written to owner.txt (the service account is added for you)
+    # Synapse teams and users written to owner.txt (the data manager is added for you)
     synapse_owners:
       team_ids: [3627882]  # "RAPID Test" team

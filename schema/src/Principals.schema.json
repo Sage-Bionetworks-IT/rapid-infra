@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Principals",
-  "description": "Synapse principals, by kind: teams and users. Team IDs and user IDs share one ID space, so each ID's kind is stated. Synth rejects an ID that a project lists as a team in one place and as a user in another, and Synapse's public groups (273948 all signed-in users, 273949 the public): RAPID data is never shared with them. Either list may be left out.",
+  "description": "Synapse principals, by kind: teams and users. Team IDs and user IDs share one ID space, so each ID's kind is stated. The Pulumi program rejects an ID that a project lists as a team in one place and as a user in another, and Synapse's public groups (273948 all signed-in users, 273949 the public): RAPID data is never shared with them. Either list may be left out.",
   "type": "object",
   "properties": {
     "team_ids": {

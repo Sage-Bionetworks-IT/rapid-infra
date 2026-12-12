@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Run notifications",
-  "description": "Who is messaged after each run, by outcome. A run sends one Synapse message (`POST /message`), which Synapse delivers by email, with a notice, the report's link and the run ID, never a path or a finding. Each principal gets the message once, and so does each member of a team. A message goes to at most 50 recipients, counted before a team is expanded, so the lists hold at most 50 distinct IDs together. The setup script checks the service account may message each team. No message is sent when the lists are empty.",
+  "description": "Who is messaged after each run, by outcome. A run sends one Synapse message (`POST /message`), which Synapse delivers by email, with a notice, the report's link and the run ID, never a path or a finding. Each principal gets the message once, and so does each member of a team. A message goes to at most 50 recipients, counted before a team is expanded, so the lists hold at most 50 distinct IDs together. No message is sent when the lists are empty.",
   "type": "object",
   "properties": {
     "contributors": {

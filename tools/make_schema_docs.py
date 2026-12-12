@@ -35,7 +35,7 @@ from src.config_schema import SCHEMA_DIR, bundle  # noqa: E402
 
 # The config files' root objects; any object they do not use is one the pipeline writes
 ROOTS = ["AwsConfig", "SynapseTemplate"]
-# A provider's entry in each config file, by root: a unit test loads each as synth does
+# A provider's entry in each config file, by root: a unit test loads each as infra/ does
 EXAMPLES = {
     "AwsConfig": SCHEMA_DIR.parent / "config" / "aws" / "example.yaml",
     "SynapseTemplate": SCHEMA_DIR.parent / "config" / "synapse" / "example.yaml",
@@ -101,7 +101,6 @@ LINKS = {
     "MaxConcurrency": MAP_FIELDS,
     "POST /message": SYNAPSE_REST + "POST/message.html",
     "POST /teamList": SYNAPSE_REST + "POST/teamList.html",
-    "SYNAPSE_AUTH_TOKEN_<id>": GITHUB + "tools/setup_synapse_projects.py",
     "SyncFailedRule": "../how-it-works/observability.md#alarms",
     "ToleratedFailurePercentage": MAP_FIELDS,
     "additionalProperty": EXTENSION,
@@ -159,10 +158,7 @@ LINKS = {
     "subjectIds": RDDC + "data-classes.html#datafile-abstract",
     "submittedBy": "glossary.md#submittedby",
     "synapse-setup": "../develop/deploy.md#ship-a-change",
-    "tools/setup_synapse_projects.py": GITHUB + "tools/setup_synapse_projects.py",
     "url": SIDECAR,
-    "{PROJECT_NAME}-{env}-bucket-{bucket_name}": "glossary.md#bucket-stack",
-    "{PROJECT_NAME}-{env}-pipeline": "glossary.md#pipeline-stack",
 }
 # A code span that names something else in one description: {(object or object.key, span): link}
 AT = {
@@ -199,10 +195,8 @@ WORDS = {
     "provenance activity": "glossary.md#provenance-activity",
     "sidecar": "glossary.md#sidecar",
     "certified": "glossary.md#certified-user",
-    "personal access token": "glossary.md#personal-access-token",
     "sharing settings": "glossary.md#sharing-settings",
     "upload credentials": "glossary.md#upload-credentials",
-    "CloudTrail": "../how-it-works/run.md#waitforsubmitter",
     "OpenTelemetry traces": "../how-it-works/observability.md#one-trace-per-run",
     "X-Ray Transaction Search": "../how-it-works/observability.md#a-setting-of-the-whole-account",
     "modality": RDDC + "data-overview.html#the-modalities",
@@ -235,15 +229,15 @@ def outputs() -> dict:
 def env_config(definitions: dict) -> dict:
     """
     The schema of one config/aws/{env}.yaml file on its own: AwsConfig with no key of a mapping
-    required, since synth deep-merges the file over base.yaml before it checks AwsConfig. A list
-    item keeps its required keys, since the env file's list replaces base.yaml's.
+    required, since the Pulumi program deep-merges the file over base.yaml before it checks
+    AwsConfig. A list item keeps its required keys, since the env file's list replaces base.yaml's.
     """
     found = _optional(definitions["AwsConfig"], definitions)
     found["title"] = "AWS env config"
     found["description"] = (
         "One `config/aws/{env}.yaml` file: the AwsConfig keys the environment changes, each "
-        "optional. Synth deep-merges the file over `config/aws/base.yaml`, then checks the result "
-        "against AwsConfig."
+        "optional. The Pulumi program deep-merges the file over `config/aws/base.yaml`, then "
+        "checks the result against AwsConfig."
     )
     return found
 

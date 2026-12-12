@@ -3,9 +3,6 @@
 # Safer bash scripts
 set -euxo pipefail
 
-# Install Node.js dependencies
-npm install -g aws-cdk
-
 # Install Python dependencies
 python -m venv .venv
 source .venv/bin/activate

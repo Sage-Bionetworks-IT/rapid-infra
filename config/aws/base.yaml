@@ -1,13 +1,13 @@
 # yaml-language-server: $schema=../../schema/rapid-config.schema.json#/definitions/AwsConfig
-# AWS resources (the CDK app). This file is loaded for every environment, then deep-merged with
-# config/aws/{env}.yaml: the env file wins, nested mappings merge key by key (an env file only
-# lists the keys it changes), and lists are replaced. Synapse resources are in
+# AWS resources (the Pulumi program, infra/). This file is loaded for every environment, then
+# deep-merged with config/aws/{env}.yaml: the env file wins, nested mappings merge key by key (an
+# env file only lists the keys it changes), and lists are replaced. Synapse resources are in
 # config/synapse/{env}.yaml.
 
-# Stack names are {PROJECT_NAME}-{env}-pipeline and {PROJECT_NAME}-{env}-bucket-{bucket_name}
+# Every resource name but a provider bucket's (its bucket_name) holds {PROJECT_NAME}-{env}
 PROJECT_NAME: rapid
 
-# Tags added to every resource of every stack
+# Tags added to every resource
 TAGS:
   CostCenter: RAPID - ARPA-H - BP01 / 126500
 
@@ -42,13 +42,6 @@ SYNC:
   # Days each run's files (runs/<runId>/) are kept in the results bucket. The run's report, in
   # Synapse, is kept for good
   runs_retention_days: 365
-  # Seconds a run waits for CloudTrail's record of who uploaded its sidecar (submittedBy) before
-  # it goes on without it, and the sidecar's report row is METADATA_MISSING. CloudTrail usually
-  # delivers within 5 minutes. At most 840: the waiting Lambda's timeout is a minute more, within
-  # Lambda's 15-minute limit
-  submitter_wait_seconds: 300
-  # Days the CloudTrail logs of sidecar writes are kept
-  trail_retention_days: 365
 
 # Where every alarm is emailed (README "Alarms"). SNS first sends the address a subscription
 # confirmation, and emails no alarm until it is confirmed. Leave empty for no email.
@@ -59,8 +52,8 @@ ALARM_EMAIL: ""
 LAMBDA_ERROR_ALARMS:
   errors_per_5_minutes: 1
 
-# OpenTelemetry traces of every pipeline Lambda, to CloudWatch (README "Telemetry"). Enabled, the
-# pipeline stack also turns on X-Ray Transaction Search, a setting of the whole account and region
+# OpenTelemetry traces of every pipeline Lambda, to CloudWatch (README "Telemetry") through X-Ray
+# Transaction Search, a setting of the whole account and region that infra/bootstrap.sh checks is on
 TELEMETRY:
   enabled: false
   # Span and event attributes whose values are replaced with [REDACTED] before export, e.g. the
@@ -68,6 +61,6 @@ TELEMETRY:
   # exception.message. Listing span.name cuts every span name at its first ": "
   redact_attributes: []
 
-# Synapse-connected buckets. One stack per entry; see config/aws/dev.yaml for the fields. Each
-# one's Synapse project is in config/synapse/{env}.yaml.
+# Synapse-connected buckets; see config/aws/dev.yaml for the fields. Each one's Synapse project is
+# in config/synapse/{env}.yaml.
 BUCKETS: []

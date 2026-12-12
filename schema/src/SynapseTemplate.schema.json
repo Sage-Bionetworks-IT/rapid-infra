@@ -1,12 +1,12 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Synapse template",
-  "description": "`config/synapse/{env}.yaml`: the Synapse resources of an environment, as `config/aws/{env}.yaml` declares its AWS resources. `tools/setup_synapse_projects.py` sets up the template's projects after every deploy, from the deploy's CDK outputs. An empty file has no projects.",
+  "description": "`config/synapse/{env}.yaml`: the Synapse resources of an environment, as `config/aws/{env}.yaml` declares its AWS resources. The apply executor sets up each project, acting as its bucket's data manager. An empty file has no projects.",
   "type": "object",
   "properties": {
     "projects": {
       "title": "Projects",
-      "description": "One project per `BUCKETS` entry of the AWS config: synth fails for a bucket with none.",
+      "description": "One project per `BUCKETS` entry of the AWS config: the Pulumi program fails for a bucket with none.",
       "type": "array",
       "items": {"$ref": "#/definitions/Project"},
       "default": []

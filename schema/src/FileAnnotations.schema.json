@@ -106,7 +106,7 @@
     },
     "submittedBy": {
       "title": "Submitted by",
-      "description": "The Synapse user who uploaded the sidecar with Synapse STS credentials, from the upload's CloudTrail record (the STS session name), when known. A file keeps the first `submittedBy` it gets, so whoever sends the same sidecar again does not replace it.",
+      "description": "The Synapse user who uploaded the sidecar's version to the project's submissions folder, as Synapse records it (the version's `modifiedBy`). A file keeps the first `submittedBy` it gets, so whoever sends the same sidecar again does not replace it.",
       "type": "string"
     }
   }

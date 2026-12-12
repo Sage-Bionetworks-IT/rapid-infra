@@ -1,12 +1,12 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "AWS config",
-  "description": "The CDK app's config: `config/aws/base.yaml` deep-merged with `config/aws/{env}.yaml`. The env file wins, nested mappings merge key by key, and lists are replaced. Synth validates the merged config. Each default is the value in `base.yaml`.",
+  "description": "The Pulumi program's config (`infra/`): `config/aws/base.yaml` deep-merged with `config/aws/{env}.yaml`. The env file wins, nested mappings merge key by key, and lists are replaced. The program validates the merged config. Each default is the value in `base.yaml`.",
   "type": "object",
   "properties": {
     "PROJECT_NAME": {
       "title": "Project name",
-      "description": "The first part of every stack's name: `{PROJECT_NAME}-{env}-pipeline` and `{PROJECT_NAME}-{env}-bucket-{bucket_name}`.",
+      "description": "Part of every resource name, `{PROJECT_NAME}-{env}`, except a provider bucket's, which is its `bucket_name`.",
       "type": "string",
       "pattern": "^[A-Za-z][A-Za-z0-9-]*$",
       "default": "rapid"
@@ -20,7 +20,7 @@
     },
     "TAGS": {
       "title": "Tags",
-      "description": "Tags added to every resource of every stack.",
+      "description": "Tags added to every resource.",
       "type": "object",
       "additionalProperties": {
         "title": "Tag value",
@@ -99,7 +99,7 @@
     },
     "BUCKETS": {
       "title": "Buckets",
-      "description": "The Synapse-connected provider buckets, one stack each. With no buckets, no pipeline stack is deployed.",
+      "description": "The Synapse-connected provider buckets.",
       "type": "array",
       "items": {
         "$ref": "#/definitions/Bucket"

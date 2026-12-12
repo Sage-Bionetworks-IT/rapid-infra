@@ -13,11 +13,11 @@ A provider needs one entry in each config file, added in one pull request into t
 # example names and fake IDs (100000N is a Synapse team, 200000N a user). Each comment says what
 # its key does; the Bucket table of docs/reference/schemas.md describes each key in full
 BUCKETS:
-  - bucket_name: rapid-dev-provider-example  # the S3 bucket's name, globally unique; it also ends the stack's name
+  - bucket_name: rapid-dev-provider-example  # the S3 bucket's name, globally unique
     data_manager_id: "2000003"    # the Synapse user the pipeline runs as for this bucket
     source_id: example-source-dev    # a sidecar's sourceId must equal it
     contributor_id: example-contributor-dev  # a sidecar's contributorId must equal it
-    synapse_owners:                  # the principals in owner.txt, plus the service account
+    synapse_owners:                  # the principals in owner.txt, plus the data manager
       team_ids: [1000006]            # Synapse team IDs
 ```
 
@@ -27,7 +27,7 @@ BUCKETS:
 # does; the SynapseTemplate table of docs/reference/schemas.md describes each key in full
 projects:
   - name: RAPID dev provider example # the Synapse project's name, unique across Synapse
-    bucket: $ref.BucketName.rapid-dev-provider-example  # the BucketName output of the bucket's stack
+    bucket: $ref.BucketName.rapid-dev-provider-example  # the BUCKETS entry with this bucket_name
     sts_folder: sts                  # optional: the name of the folder that issues upload credentials
     project_acl:                     # optional: the project's exact sharing settings
       view:                          # a permission level: view, download, edit, edit_delete or admin
@@ -54,17 +54,17 @@ The keys of [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rap
 
 ### AwsConfig
 
-**AWS config.** The CDK app's config: [`config/aws/base.yaml`](https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/config/aws/base.yaml) deep-merged with [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/config/aws).
+**AWS config.** The Pulumi program's config (`infra/`): [`config/aws/base.yaml`](https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/config/aws/base.yaml) deep-merged with [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/config/aws).
 
 - The env file wins, nested mappings merge key by key, and lists are replaced.
-- Synth validates the merged config.
+- The program validates the merged config.
 - Each default is the value in [`base.yaml`](https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/config/aws/base.yaml).
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| <a id="awsconfig.project_name"></a>`PROJECT_NAME` (required) | string<br>matches `^[A-Za-z][A-Za-z0-9-]*$` | `"rapid"` | **Project name.** The first part of every stack's name: [`{PROJECT_NAME}-{env}-pipeline`](glossary.md#pipeline-stack) and [`{PROJECT_NAME}-{env}-bucket-{bucket_name}`](glossary.md#bucket-stack). |
+| <a id="awsconfig.project_name"></a>`PROJECT_NAME` (required) | string<br>matches `^[A-Za-z][A-Za-z0-9-]*$` | `"rapid"` | **Project name.** Part of every resource name, `{PROJECT_NAME}-{env}`, except a provider bucket's, which is its [`bucket_name`](#bucket.bucket_name). |
 | <a id="awsconfig.aws_account"></a>`AWS_ACCOUNT` | string<br>matches `^[0-9]{12}$` |  | **AWS account.** The AWS account ID the environment deploys to: a deploy with credentials for any other account fails. Unset, the deploy's credentials choose the account. Example: `"123456789012"`. |
-| <a id="awsconfig.tags"></a>`TAGS` | map of string<br>each value at most 256 characters | `{"CostCenter": "RAPID - ARPA-H - BP01 / 126500"}` | **Tags.** Tags added to every resource of every stack. |
+| <a id="awsconfig.tags"></a>`TAGS` | map of string<br>each value at most 256 characters | `{"CostCenter": "RAPID - ARPA-H - BP01 / 126500"}` | **Tags.** Tags added to every resource. |
 | <a id="awsconfig.data_store_tags"></a>`DATA_STORE_TAGS` | map of string<br>each value matches `^[A-Za-z0-9 +=._:/@-]*$`<br>each value at most 256 characters | `{"VantaContainsUserData": "true", "VantaUserDataStored": "Data provider contributions that can contain controlled access data"}` | **Data store tags.** Tags added to the provider buckets only, where contributed data is stored. The compliance tool Vanta reads them to classify the data. |
 | <a id="awsconfig.synapse"></a>`SYNAPSE` (required) | object |  | **Synapse.** Synapse's own AWS resources. |
 | <a id="awsconfig.synapse.aws_account_id"></a>`SYNAPSE.aws_account_id` (required) | string<br>matches `^[0-9]{12}$` | `"325565585839"` | **Synapse's AWS account.** Synapse's AWS account ID, which reads and writes the buckets for Synapse uploads and downloads: <https://help.synapse.org/docs/Custom-Storage-Locations.2048327803.html> |
@@ -73,7 +73,7 @@ The keys of [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rap
 | <a id="awsconfig.lambda_error_alarms"></a>`LAMBDA_ERROR_ALARMS` | object |  | **Lambda error alarms.** The [`Errors`](../how-it-works/observability.md#alarms) alarm every Lambda function gets, which emails [`ALARM_EMAIL`](#awsconfig.alarm_email). |
 | <a id="awsconfig.lambda_error_alarms.errors_per_5_minutes"></a>`LAMBDA_ERROR_ALARMS.errors_per_5_minutes` | integer<br>at least 1 | `1` | **Errors per 5 minutes.** The number of errors in 5 minutes at which a function's alarm fires. |
 | <a id="awsconfig.telemetry"></a>`TELEMETRY` | [Telemetry](#telemetry) |  | **Telemetry.** The pipeline's traces. None: off. |
-| <a id="awsconfig.buckets"></a>`BUCKETS` | array of [Bucket](#bucket) | `[]` | **Buckets.** The Synapse-connected provider buckets, one stack each. With no buckets, no pipeline stack is deployed. |
+| <a id="awsconfig.buckets"></a>`BUCKETS` | array of [Bucket](#bucket) | `[]` | **Buckets.** The Synapse-connected provider buckets. |
 
 ### Sync
 
@@ -89,20 +89,15 @@ The keys of [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rap
 | <a id="sync.finalize_memory_mb"></a>`finalize_memory_mb` (required) | integer<br>128 to 10240 | `2048` | **Finalize memory.** Memory (MB) of the [Finalize](../how-it-works/run.md#finalize) Lambda, which builds the whole report, within Lambda's range. |
 | <a id="sync.run_timeout_hours"></a>`run_timeout_hours` (required) | integer<br>1 to 8760 | `24` | **Run timeout.** Hours a run may take before the [state machine](../how-it-works/run.md) times it out: up to a year. |
 | <a id="sync.runs_retention_days"></a>`runs_retention_days` (required) | integer<br>at least 1 | `365` | **Run files retention.** Days each run's files ([`runs/<runId>/`](glossary.md#results-bucket): its [receipt](glossary.md#receipt), items, Map results and outcome) are kept in the results bucket. The run's report, in Synapse, is kept for good. |
-| <a id="sync.submitter_wait_seconds"></a>`submitter_wait_seconds` (required) | integer<br>0 to 840 | `300` | **Submitter wait.** Seconds a run waits for [CloudTrail](../how-it-works/run.md#waitforsubmitter)'s record of who uploaded its sidecar ([`submittedBy`](glossary.md#submittedby)) before it goes on without it, and the sidecar's report row is [`METADATA_MISSING`](#filestatus.metadata_missing). |
-| <a id="sync.trail_retention_days"></a>`trail_retention_days` (required) | integer<br>at least 1 | `365` | **Trail retention.** Days the CloudTrail logs of sidecar writes are kept. |
 
 ???+ note "Details"
 
     [`tolerated_failure_percentage`](#sync.tolerated_failure_percentage)
     :   Any failed file still makes the run [`FAILED`](#outcome.failed). 0: the first failed batch stops the Map.
 
-    [`submitter_wait_seconds`](#sync.submitter_wait_seconds)
-    :   CloudTrail usually delivers within 5 minutes. At most 840: the waiting Lambda's timeout is a minute more, within Lambda's 15 minutes.
-
 ### Telemetry
 
-**Telemetry.** [`TELEMETRY`](#awsconfig.telemetry): [OpenTelemetry traces](../how-it-works/observability.md#one-trace-per-run) of every pipeline Lambda, exported to CloudWatch. Enabled, the pipeline stack also turns on [X-Ray Transaction Search](../how-it-works/observability.md#a-setting-of-the-whole-account), a setting of the whole account and region.
+**Telemetry.** [`TELEMETRY`](#awsconfig.telemetry): [OpenTelemetry traces](../how-it-works/observability.md#one-trace-per-run) of every pipeline Lambda, exported to CloudWatch through [X-Ray Transaction Search](../how-it-works/observability.md#a-setting-of-the-whole-account), a setting of the whole account and region that `infra/bootstrap.sh` checks is on.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
@@ -132,10 +127,10 @@ The keys of [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rap
     :   Written to [`owner.txt`](glossary.md#owner-txt), since only a [storage location](glossary.md#storage-location)'s creator can register file handles in it, and the executors refuse a token for any other user. Never a [service account](glossary.md#service-account).
 
     [`source_id`](#bucket.source_id)
-    :   Synth checks the ID matches the pinned RDDC sidecar schema's [`sourceId`](https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar) pattern. The source ID labels every file, and names each batch's report. A batch's [`batchId`](https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar) is unique within its source.
+    :   The Pulumi program checks the ID matches the pinned RDDC sidecar schema's [`sourceId`](https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar) pattern. The source ID labels every file, and names each batch's report. A batch's [`batchId`](https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar) is unique within its source.
 
     [`contributor_id`](#bucket.contributor_id)
-    :   Synth checks the ID matches the pinned RDDC sidecar schema's [`contributorId`](https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar) pattern. The contributor ID labels every file.
+    :   The Pulumi program checks the ID matches the pinned RDDC sidecar schema's [`contributorId`](https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar) pattern. The contributor ID labels every file.
 
     [`synapse_owners`](#bucket.synapse_owners)
     :   The data manager is always added. Synapse matches a user, or any team the user is in.
@@ -145,7 +140,7 @@ The keys of [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rap
 **Principals.** Synapse principals, by kind: teams and users.
 
 - Team IDs and user IDs share one ID space, so each ID's kind is stated.
-- Synth rejects an ID that a project lists as a team in one place and as a user in another, and Synapse's public groups (273948 all signed-in users, 273949 the public): RAPID data is never shared with them.
+- The Pulumi program rejects an ID that a project lists as a team in one place and as a user in another, and Synapse's public groups (273948 all signed-in users, 273949 the public): RAPID data is never shared with them.
 - Either list may be left out.
 
 | Field | Type | Default | Description |
@@ -164,12 +159,12 @@ user_ids: [2000001]
 
 **Synapse template.** [`config/synapse/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/config/synapse): the Synapse resources of an environment, as [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/config/aws) declares its AWS resources.
 
-- [`tools/setup_synapse_projects.py`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/setup_synapse_projects.py) sets up the template's projects after every deploy, from the deploy's CDK outputs.
+- The apply executor sets up each project, acting as its bucket's data manager.
 - An empty file has no projects.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| <a id="synapsetemplate.projects"></a>`projects` (required) | array of [Project](#project) | `[]` | **Projects.** One project per [`BUCKETS`](#awsconfig.buckets) entry of the AWS config: synth fails for a bucket with none. |
+| <a id="synapsetemplate.projects"></a>`projects` (required) | array of [Project](#project) | `[]` | **Projects.** One project per [`BUCKETS`](#awsconfig.buckets) entry of the AWS config: the Pulumi program fails for a bucket with none. |
 
 ### Project
 
@@ -210,10 +205,10 @@ user_ids: [2000001]
 
 **Sharing settings.** Synapse [sharing settings](glossary.md#sharing-settings), by permission level: the levels of Synapse's sharing dialog, each with the principals that get it.
 
-- The setup script makes the project's or [`sts`](glossary.md#sts-folder) folder's own sharing settings match these exactly, as CloudFormation makes a stack match its template.
+- The apply executor makes the project's or [`sts`](glossary.md#sts-folder) folder's own sharing settings match these exactly (an exclusive ACL).
 - Each principal gets exactly its level's access types.
-- Every other principal, such as anyone shared by hand or public access, is removed, except the [service account](glossary.md#service-account), whose access is never changed.
-- A principal is under one level only, and the service account under none.
+- Every other principal, such as anyone shared by hand or public access, is removed, except the data manager, who keeps the administrator access it created the project with.
+- A principal is under one level only, and the data manager under none.
 
 | Field | Type | Description |
 |---|---|---|
@@ -239,7 +234,6 @@ edit_delete:
 - A run sends one Synapse message ([`POST /message`](https://rest-docs.synapse.org/rest/POST/message.html)), which Synapse delivers by email, with a notice, the report's link and the run ID, never a path or a finding.
 - Each principal gets the message once, and so does each member of a team.
 - A message goes to at most 50 recipients, counted before a team is expanded, so the lists hold at most 50 distinct IDs together.
-- The setup script checks the [service account](glossary.md#service-account) may message each team.
 - No message is sent when the lists are empty.
 
 | Field | Type | Description |
@@ -293,7 +287,7 @@ The records a run writes to the [results bucket](glossary.md#results-bucket) and
 | <a id="fileannotations.contributorid"></a>`contributorId` | string | **Contributor.** The batch's [`contributorId`](https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar). |
 | <a id="fileannotations.sidecarid"></a>`sidecarId` | string | **Sidecar.** The sidecar's [`@id`](https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar). |
 | <a id="fileannotations.sidecarversion"></a>`sidecarVersion` | string | **Sidecar version.** The sidecar's RDDC version, `0.1.0`. |
-| <a id="fileannotations.submittedby"></a>`submittedBy` | string | **Submitted by.** The Synapse user who uploaded the sidecar with Synapse STS credentials, from the upload's [CloudTrail](../how-it-works/run.md#waitforsubmitter) record (the STS session name), when known. |
+| <a id="fileannotations.submittedby"></a>`submittedBy` | string | **Submitted by.** The Synapse user who uploaded the sidecar's version to the project's submissions folder, as Synapse records it (the version's `modifiedBy`). |
 
 ??? note "Details"
 

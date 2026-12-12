@@ -12,8 +12,8 @@ from src import config_schema, rddc_sidecar
 VALID_ENVS = {"dev", "poc", "prod", "sandbox"}
 
 # https://docs.aws.amazon.com/AmazonS3/latest/userguide/bucketnamingrules.html (the common subset),
-# without dots: the bucket name is in its stack's name, where dots are not allowed (and AWS
-# advises against them, as they break virtual-hosted-style HTTPS)
+# without dots, the separator of $ref.BucketName.<bucket_name> (and AWS advises against them, as
+# they break virtual-hosted-style HTTPS)
 _BUCKET_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$")
 
 
@@ -45,7 +45,7 @@ def _deep_merge(base: dict, override: dict) -> dict:
 
 def load_context_config(env_name: str, config_dir: str = "config/aws") -> Dict[str, Any]:
     """
-    Load AWS CDK context configuration from a YAML or JSON file.
+    Load the Pulumi program's AWS config from a YAML or JSON file.
 
     Supports:
 
@@ -101,9 +101,9 @@ def _read_file(path: Path) -> Dict[str, Any]:
 
 def validate_config(config: Dict[str, Any]) -> None:
     """
-    Fail synth early, naming the offending key, instead of at deploy time: the config must follow
-    the AwsConfig schema (schema/src/), no two buckets may have the same bucket_name, and each
-    bucket's source_id and contributor_id must match the pinned RDDC schema's patterns.
+    Fail the Pulumi program early, naming the offending key, instead of at deploy time: the config
+    must follow the AwsConfig schema (schema/src/), no two buckets may have the same bucket_name,
+    and each bucket's source_id and contributor_id must match the pinned RDDC schema's patterns.
     """
     config_schema.check("AwsConfig", config)
     seen = set()
