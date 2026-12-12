@@ -21,6 +21,10 @@ VALID = {
         "runs_retention_days": 365,
         "trail_retention_days": 365,
     },
+    "TELEMETRY": {
+        "enabled": True,
+        "redact_attributes": ["rapid.file.path"],
+    },
     # One service account can serve several buckets
     "BUCKETS": [
         {
@@ -196,6 +200,33 @@ def test_submitter_wait_bounds_are_valid(seconds):
     validate_config(_with(SYNC__submitter_wait_seconds=seconds))
 
 
+def test_telemetry_is_off_by_default_and_on_in_every_environment():
+    with open("config/aws/base.yaml") as base:
+        assert yaml.safe_load(base)["TELEMETRY"] == {
+            "enabled": False,
+            "redact_attributes": [],
+        }
+    # What can identify someone is redacted in prod
+    assert load_context_config("prod")["TELEMETRY"] == {
+        "enabled": True,
+        "redact_attributes": [
+            "rapid.file.path",
+            "rapid.file.name",
+            "rapid.sidecar.key",
+            "synapse.file.name",
+            "span.name",
+        ],
+    }
+    assert load_context_config("dev")["TELEMETRY"]["enabled"] is True
+    assert load_context_config("sandbox")["TELEMETRY"]["enabled"] is True
+
+
+def test_telemetry_is_optional():
+    config = copy.deepcopy(VALID)
+    del config["TELEMETRY"]
+    validate_config(config)
+
+
 def test_missing_project_name_rejected():
     with pytest.raises(ValueError, match="'PROJECT_NAME' is a required property"):
         validate_config({})
@@ -228,6 +259,11 @@ def test_missing_project_name_rejected():
         ({"SYNC__submitter_wait_seconds": -1}, "submitter_wait_seconds: "),
         ({"SYNC__submitter_wait_seconds": "300"}, "submitter_wait_seconds: "),
         ({"SYNC__submitter_wait_seconds": True}, "submitter_wait_seconds: "),
+        ({"TELEMETRY__enabled": "true"}, "TELEMETRY.enabled: "),
+        ({"TELEMETRY__redact_attributes": "rapid.file.path"}, "TELEMETRY.redact_attributes: "),
+        ({"TELEMETRY__redact_attributes": ["a,b"]}, r"TELEMETRY.redact_attributes\[0\]: "),
+        ({"TELEMETRY__redact_attributes": [""]}, r"TELEMETRY.redact_attributes\[0\]: "),
+        ({"TELEMETRY__redact_attributes": [7]}, r"TELEMETRY.redact_attributes\[0\]: "),
         # Lambda's memory range, in MB
         ({"SYNC__prepare_memory_mb": 127}, "SYNC.prepare_memory_mb: 127 is less than"),
         ({"SYNC__finalize_memory_mb": 10241}, "SYNC.finalize_memory_mb: 10241 is greater than"),

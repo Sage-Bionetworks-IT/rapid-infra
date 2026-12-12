@@ -134,6 +134,11 @@
       "title": "Busy",
       "description": "Whether another execution holds the batch folder's lock: then this one ends at once, as `BatchBusy`, and does nothing else.",
       "type": "boolean"
+    },
+    "traceparent": {
+      "title": "Trace parent",
+      "description": "The W3C traceparent of Prepare's span, the root of the run's trace, so that each later state's span is its child; empty when tracing is off.",
+      "type": "string"
     }
   },
   "required": [
@@ -159,7 +164,8 @@
     "mapResultsPrefix",
     "itemCount",
     "rejected",
-    "busy"
+    "busy",
+    "traceparent"
   ],
   "additionalProperties": false
 }
