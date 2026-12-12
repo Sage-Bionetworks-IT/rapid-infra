@@ -64,6 +64,21 @@
       "type": "integer",
       "minimum": 1,
       "default": 90
+    },
+    "submitter_wait_seconds": {
+      "title": "Submitter wait",
+      "description": "Seconds a run waits for CloudTrail's record of who uploaded its sidecar (`submittedBy`) before it goes on without it, and the sidecar's report row is `METADATA_MISSING`. CloudTrail usually delivers within 5 minutes. At most 840: the waiting Lambda's timeout is a minute more, within Lambda's 15 minutes.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 840,
+      "default": 300
+    },
+    "trail_retention_days": {
+      "title": "Trail retention",
+      "description": "Days the CloudTrail logs of sidecar writes are kept.",
+      "type": "integer",
+      "minimum": 1,
+      "default": 365
     }
   },
   "required": [
@@ -71,7 +86,8 @@
     "prepare_memory_mb",
     "sync_memory_mb",
     "finalize_memory_mb",
-    "run_timeout_hours"
+    "run_timeout_hours",
+    "submitter_wait_seconds"
   ],
   "additionalProperties": false
 }

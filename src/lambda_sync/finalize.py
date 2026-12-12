@@ -2,8 +2,9 @@
 Last step of every sync execution that Prepare did not turn away as busy: the report rows, the
 run's outcome, and the batch's lock released.
 
-Input:  the execution's state: Prepare's run context, plus "error" ({"Error", "Cause"}) when a
-        later step failed and was caught.
+Input:  the execution's state: Prepare's run context, "storage" (ResolveStorage's result)
+        unless that failed, "submitter" (WaitForSubmitter's: {"submittedBy", "recorded"}) if
+        that ran, and "error" ({"Error", "Cause"}) when a later step failed and was caught.
 Output: {"outcome": "SUCCEEDED" | "SUCCEEDED_WITH_FINDINGS" | "FAILED"}
 
 The lock is deleted only if it still names this execution. Reading it, then deleting it, cannot
@@ -26,6 +27,10 @@ s3 = boto3.client("s3")
 RESULTS_BUCKET = os.environ["RESULTS_BUCKET"]
 
 NOT_PROCESSED = {"status": "ERROR", "message": "not processed"}
+NO_SUBMITTER = (
+    "`submittedBy` is unknown: the sidecar was not uploaded with Synapse STS credentials, or "
+    "CloudTrail's record of the upload did not come in time"
+)
 
 
 def handler(event, _context):
@@ -42,13 +47,27 @@ def report_rows(event: dict) -> list:
     """
     The receipt's rows, each that qualified (status None) completed with its file's Map
     result: REGISTERED or ERROR, its message, fileHandleId and entityId. A file without a result
-    (its batch never ran, or the Map did not) is ERROR "not processed".
+    (its batch never ran, or the Map did not) is ERROR "not processed". When WaitForSubmitter
+    found no uploader, the sidecar's row comes first, METADATA_MISSING, missing submittedBy:
+    a batch that WaitForSubmitter ran for was not rejected, so Prepare wrote no row for
+    it.
     """
-    rows = json.loads(_read(event["receiptKey"]))["rows"]
+    saved = json.loads(_read(event["receiptKey"]))
+    rows = saved["rows"]
     results = map_results(event["mapResultsPrefix"])
     for row in rows:
         if row["status"] is None:
             row.update(results.get(row["relativePath"], NOT_PROCESSED))
+    if "submitter" in event and event["submitter"]["submittedBy"] is None:
+        rows.insert(
+            0,
+            {
+                **saved["sidecarRow"],
+                "status": "METADATA_MISSING",
+                "missingMetadata": ["submittedBy"],
+                "message": NO_SUBMITTER,
+            },
+        )
     return rows
 
 

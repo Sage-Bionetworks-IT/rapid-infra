@@ -11,7 +11,7 @@
     {
       "const": "REGISTERED",
       "title": "Registered",
-      "description": "The file is in Synapse: `message` is `created`, `new version` or `unchanged`."
+      "description": "The file is in Synapse: `message` is `created`, `new version`, `metadata updated`, `annotations updated`, `provenance linked` or `unchanged`."
     },
     {
       "const": "MISSING",
@@ -32,6 +32,11 @@
       "const": "UNEXPECTED",
       "title": "Unexpected",
       "description": "The file is in S3, not in the sidecar, or is another sidecar. Not registered."
+    },
+    {
+      "const": "METADATA_MISSING",
+      "title": "Metadata missing",
+      "description": "The sidecar's row when no `submittedBy` is known: `missingMetadata` is `[\"submittedBy\"]`."
     },
     {
       "const": "ERROR",

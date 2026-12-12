@@ -1,3 +1,4 @@
+import copy
 import hashlib
 import inspect
 import json
@@ -16,10 +17,10 @@ def _http_error(status):
 
 class FakeSynapse:
     """
-    In-memory Synapse behind fake synapseclient.models classes. Their methods are keyword-only,
-    like the real ones (whose tracing wrapper rejects positional arguments). (patched into indexer below):
+    In-memory Synapse behind fake synapseclient.models classes (patched into indexer below):
     entities by (parent, name), file handles, the project's upload setting and storage locations.
-    It is also the `syn` passed to indexer, for the one REST call (creating S3 file handles).
+    The fakes' methods are keyword-only, like the real ones (whose tracing wrapper rejects
+    positional arguments). FakeSynapse is also the `syn` passed to indexer, for its REST calls.
     Projects and storage locations can only be read: the indexer must never create them.
     """
 
@@ -33,6 +34,10 @@ class FakeSynapse:
         self.readable = set()  # location ids this user created (the only ones it can get)
         self.folder_stores = []  # (name, create_or_update)
         self.file_stores = 0
+        self.annotation_stores = 0
+        self.activities = {}
+        self.links = []  # (entity ID, activity ID): PUT generatedBy
+        self.generated_by = {}  # (entity ID, version) -> activity ID
         self._next = 100
 
     def new_id(self):
@@ -43,10 +48,31 @@ class FakeSynapse:
         return next(e for e in self.entities.values() if e["id"] == entity_id)
 
     async def rest_post_async(self, uri, body=None, endpoint=None):
+        if uri == "/activity":
+            activity = {**json.loads(body), "id": f"act-{len(self.activities) + 1}"}
+            self.activities[activity["id"]] = activity
+            return activity
         assert uri == "/externalFileHandle/s3" and endpoint == self.fileHandleEndpoint
         handle = {**json.loads(body), "id": str(len(self.handles) + 1)}
+        # As Synapse does for a handle created without a content type
+        handle["contentType"] = handle.get("contentType") or "NOT_SET"
         self.handles[handle["id"]] = handle
         return handle
+
+    async def rest_put_async(self, uri, body=None):
+        path, _, query = uri.partition("?generatedBy=")
+        entity_id = path.removeprefix("/entity/").removesuffix("/generatedBy")
+        assert path == f"/entity/{entity_id}/generatedBy" and query
+        self.links.append((entity_id, query))
+        self.generated_by[(entity_id, self.by_id(entity_id)["versions"])] = query
+
+    async def rest_get_async(self, uri):
+        entity_id = uri.removeprefix("/entity/").removesuffix("/generatedBy")
+        assert uri == f"/entity/{entity_id}/generatedBy"
+        activity_id = self.generated_by.get((entity_id, self.by_id(entity_id)["versions"]))
+        if activity_id is None:
+            raise _http_error(404)
+        return {"id": activity_id}
 
 
 class _World:
@@ -123,21 +149,37 @@ class FakeFile:
         synapse_store=True,
         create_or_update=True,
         download_file=True,
+        annotations=None,
     ):
         assert download_file is False or id is None, "indexer must never download"
         self.id, self.parent_id, self.name = id, parent_id, name
         self.data_file_handle_id, self.synapse_store = data_file_handle_id, synapse_store
         self.create_or_update, self.file_handle, self.version_number = create_or_update, None, None
+        self.annotations, self.force_version = annotations or {}, True
 
     def get(self, *, synapse_client):
         w = client(synapse_client)
         entity = w.by_id(self.id)
+        if entity["type"] != "file":
+            # As synapseclient's File.get() of another entity type: no file handle
+            self.data_file_handle_id = self.file_handle = None
+            return self
         self.data_file_handle_id, self.version_number = entity["handle_id"], entity["versions"]
         handle = w.handles[entity["handle_id"]]
         self.file_handle = SimpleNamespace(
-            content_md5=handle["contentMd5"], content_size=handle["contentSize"]
+            content_md5=handle["contentMd5"],
+            content_size=handle["contentSize"],
+            content_type=handle["contentType"],
         )
+        self.annotations = copy.deepcopy(entity.get("annotations", {}))
         return self
+
+    def _store_annotations(self, world, entity):
+        # As Synapse returns annotations: each value a list
+        stored = {k: v if isinstance(v, list) else [v] for k, v in self.annotations.items()}
+        if stored != entity.get("annotations", {}):
+            world.annotation_stores += 1
+            entity["annotations"] = stored
 
     def store(self, *, synapse_client):
         w = client(synapse_client)
@@ -146,7 +188,15 @@ class FakeFile:
         if self.id:
             entity = w.by_id(self.id)
             if entity["handle_id"] != self.data_file_handle_id:
-                entity.update(handle_id=self.data_file_handle_id, versions=entity["versions"] + 1)
+                # As Synapse does: a new file handle is a new version unless it has the same MD5
+                # and no new version is asked for
+                old, new = (
+                    w.handles[h]["contentMd5"]
+                    for h in (entity["handle_id"], self.data_file_handle_id)
+                )
+                versions = entity["versions"] + (self.force_version or old != new)
+                entity.update(handle_id=self.data_file_handle_id, versions=versions)
+            self._store_annotations(w, entity)
             self.version_number = entity["versions"]
             return self
         if (self.parent_id, self.name) in w.entities and not self.create_or_update:
@@ -158,6 +208,7 @@ class FakeFile:
             "versions": 1,
         }
         w.entities[(self.parent_id, self.name)] = entity
+        self._store_annotations(w, entity)
         self.id, self.version_number = entity["id"], 1
         return self
 
@@ -181,17 +232,27 @@ def syn(monkeypatch):
 
 
 MD5 = hashlib.md5(b"hello").hexdigest()
+ANNOTATIONS = {"modality": "clinical_tabular", "recordCount": 3, "sourceId": "src-01"}
+# The annotations the run owns: the run context's annotationKeys and sync._ATTRIBUTION
+OWNED = {"modality", "recordCount", "sourceId", "submittedBy"}
 
 
-def _index(syn, key="batch1/sub/data.csv", size=5, md5=MD5):
+def _index(
+    syn, key="batch1/sub/data.csv", size=5, md5=MD5, content_type="text/csv", annotations=None
+):
     return indexer.index_file(
         syn,
         bucket="provider-a",
         key=key,
         size=size,
         md5=md5,
+        content_type=content_type,
+        annotations=ANNOTATIONS if annotations is None else annotations,
+        owned=OWNED,
+        set_once={"submittedBy"},
         project_id="syn1",
         storage_location_id=42,
+        activity_id="act-1",
     )
 
 
@@ -216,8 +277,13 @@ def test_takes_no_s3_client():
         "key",
         "size",
         "md5",
+        "content_type",
+        "annotations",
+        "owned",
+        "set_once",
         "project_id",
         "storage_location_id",
+        "activity_id",
     ]
     assert not hasattr(indexer, "boto3")
 
@@ -239,6 +305,11 @@ def test_creates_folders_and_file(syn):
         "key": "batch1/sub/data.csv",
         "storageLocationId": 42,
         "id": "1",
+    }
+    assert file["annotations"] == {
+        "modality": ["clinical_tabular"],
+        "recordCount": [3],
+        "sourceId": ["src-01"],
     }
 
 
@@ -263,10 +334,145 @@ def test_new_md5_or_size_adds_a_version(syn, change):
     entity = syn.by_id(entity_id)
     assert entity["versions"] == 2
     handle = syn.handles[entity["handle_id"]]
-    assert (handle["contentMd5"], handle["contentSize"]) == (
+    assert (handle["contentMd5"], handle["contentSize"], handle["contentType"]) == (
         change.get("md5", MD5),
         change.get("size", 5),
+        "text/csv",
     )
+
+
+@pytest.mark.parametrize("annotations", [None, {**ANNOTATIONS, "recordCount": 4}])
+def test_new_content_type_is_a_new_file_handle_without_a_new_version(syn, annotations):
+    first = _index(syn)
+    entity_id = first["entityId"].split(".")[0]
+
+    second = _index(syn, content_type="text/plain", annotations=annotations)
+
+    assert second == {
+        "message": "metadata updated",
+        "fileHandleId": "2",
+        "entityId": first["entityId"],
+        "previousActivityId": "act-1",
+    }
+    entity = syn.by_id(entity_id)
+    assert entity["versions"] == 1
+    assert syn.handles[entity["handle_id"]]["contentType"] == "text/plain"
+    assert entity["annotations"]["recordCount"] == [(annotations or ANNOTATIONS)["recordCount"]]
+    assert syn.links[-1] == (entity_id, "act-1")
+    assert _index(syn, content_type="text/plain", annotations=annotations)["message"] == "unchanged"
+
+
+def test_new_annotations_are_stored_without_a_new_version(syn):
+    first = _index(syn)
+    entity_id = first["entityId"].split(".")[0]
+
+    second = _index(syn, annotations={**ANNOTATIONS, "recordCount": 4})
+
+    assert second == {**first, "message": "annotations updated", "previousActivityId": "act-1"}
+    entity = syn.by_id(entity_id)
+    assert entity["versions"] == 1
+    assert len(syn.handles) == 1
+    assert entity["annotations"]["recordCount"] == [4]
+
+
+def test_only_the_pipelines_annotations_are_compared_and_replaced(syn):
+    extended = {**ANNOTATIONS, "ext.ta2_fdna.cohort": "a"}
+    first = _index(syn, annotations=extended)
+    entity = syn.by_id(first["entityId"].split(".")[0])
+    entity["annotations"]["assay"] = ["rnaSeq"]  # set in Synapse
+
+    assert _index(syn, annotations=extended)["message"] == "unchanged"
+
+    # An owned annotation missing from the next sidecar is removed, as is any extension's,
+    # whatever its name; the one set in Synapse is kept
+    without_count = {k: v for k, v in ANNOTATIONS.items() if k != "recordCount"}
+    assert _index(syn, annotations=without_count)["message"] == "annotations updated"
+    assert entity["annotations"] == {
+        "assay": ["rnaSeq"],
+        "modality": ["clinical_tabular"],
+        "sourceId": ["src-01"],
+    }
+    assert entity["versions"] == 1
+
+
+def test_a_files_submitted_by_is_set_once_by_the_first_run_that_knows_it(syn):
+    # The batch's first run did not know its uploader: CloudTrail's record came late
+    first = _index(syn)
+    entity = syn.by_id(first["entityId"].split(".")[0])
+    assert "submittedBy" not in entity["annotations"]
+
+    # A later run that knows it sets it
+    assert _index(syn, annotations={**ANNOTATIONS, "submittedBy": "7000001"})["message"] == (
+        "annotations updated"
+    )
+    # and no run changes or removes it after: someone else who resumes the batch, or a run that
+    # does not know its uploader
+    assert _index(syn, annotations={**ANNOTATIONS, "submittedBy": "7000003"})["message"] == (
+        "unchanged"
+    )
+    assert _index(syn)["message"] == "unchanged"
+    assert entity["annotations"]["submittedBy"] == ["7000001"]
+    assert entity["versions"] == 1
+
+
+def test_each_file_written_is_linked_to_the_activity_and_no_other(syn):
+    entity_id = _index(syn)["entityId"].split(".")[0]
+    assert syn.links == [(entity_id, "act-1")]  # created
+
+    _index(syn)  # unchanged: no write
+    assert len(syn.links) == 1
+
+    _index(syn, annotations={**ANNOTATIONS, "recordCount": 4})
+    _index(syn, md5=hashlib.md5(b"v2").hexdigest())
+    assert syn.links[1:] == [(entity_id, "act-1"), (entity_id, "act-1")]
+    # Linking makes no version: only the new file handle did
+    assert syn.by_id(entity_id)["versions"] == 2
+
+
+def test_an_update_in_place_names_the_activity_its_version_had(syn):
+    # An in-place update relinks the file's version, so the activity it had may be left with no
+    # file; a new version leaves the old version's link as it is
+    _index(syn, key="b/data.csv")
+    entity_id = syn.entities[(syn.entities[("syn1", "b")]["id"], "data.csv")]["id"]
+    syn.generated_by[(entity_id, 1)] = "act-0"
+
+    updated = _index(syn, key="b/data.csv", annotations={**ANNOTATIONS, "recordCount": 4})
+    assert (updated["message"], updated["previousActivityId"]) == ("annotations updated", "act-0")
+    assert "previousActivityId" not in _index(syn, key="b/data.csv", size=6)
+
+
+def test_a_file_whose_link_failed_is_linked_by_the_next_run(syn):
+    entity_id = _index(syn)["entityId"].split(".")[0]
+    syn.generated_by.clear()  # the store succeeded, the PUT generatedBy did not
+
+    assert _index(syn)["message"] == "provenance linked"
+    assert syn.links[-1] == (entity_id, "act-1")
+    assert syn.by_id(entity_id)["versions"] == 1
+    assert _index(syn)["message"] == "unchanged"
+
+
+def test_create_activity_uses_the_url():
+    world = FakeSynapse()
+    activity_id = indexer.create_activity(
+        world,
+        name="intake src-01 b-01",
+        description="RAPID intake run run-1",
+        url="https://provider-a.s3.amazonaws.com/src-01/b-01/_sidecar.json",
+        url_name="urn:uuid:5f0c6a1e-2b7d-4c39-9a51-0d2e8f4b7c10",
+    )
+    assert world.activities[activity_id] == {
+        "id": activity_id,
+        "name": "intake src-01 b-01",
+        "description": "RAPID intake run run-1",
+        "used": [
+            {
+                "concreteType": "org.sagebionetworks.repo.model.provenance.UsedURL",
+                "name": "urn:uuid:5f0c6a1e-2b7d-4c39-9a51-0d2e8f4b7c10",
+                "url": "https://provider-a.s3.amazonaws.com/src-01/b-01/_sidecar.json",
+                "wasExecuted": False,
+            }
+        ],
+    }
 
 
 def test_concurrent_create_of_the_same_file_conflicts(syn):
@@ -290,15 +496,30 @@ def test_concurrent_create_of_the_same_file_conflicts(syn):
         _index(syn, key="b/data.csv")
 
 
+def test_a_non_file_at_the_files_path_fails_it_without_a_write(syn):
+    # A folder has the file's name: storing a File over it would get a 500 that synapseclient
+    # retries
+    _index(syn, key="b/other.csv")
+    folder_b = syn.entities[("syn1", "b")]["id"]
+    syn.entities[(folder_b, "data.csv")] = {"id": syn.new_id(), "type": "folder"}
+    stores = syn.file_stores
+
+    with pytest.raises(ValueError, match="is not a file"):
+        _index(syn, key="b/data.csv")
+    assert syn.file_stores == stores
+
+
 def test_empty_path_segments_are_skipped(syn):
     _index(syn, key="batch1//data.csv")
     assert ("syn1", "") not in syn.entities
     assert syn.entities[(syn.entities[("syn1", "batch1")]["id"], "data.csv")]
 
 
-def test_unknown_extension_has_no_content_type(syn):
-    _index(syn, key="b/data.zzz-unknown")
-    assert next(iter(syn.handles.values()))["contentType"] is None
+def test_no_content_type_is_none_not_a_guess(syn):
+    _index(syn, key="b/data.csv", content_type=None)
+    assert next(iter(syn.handles.values()))["contentType"] == "NOT_SET"
+    # Synapse's NOT_SET is no content type, so a re-run changes nothing
+    assert _index(syn, key="b/data.csv", content_type=None)["message"] == "unchanged"
 
 
 def test_folder_key_rejected(syn):

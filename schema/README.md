@@ -7,7 +7,7 @@ The config files of rapid-infra (AwsConfig, SynapseTemplate) and the objects its
 Every schema, as one draft-07 document: [rapid-config.schema.json](rapid-config.schema.json); as OpenAPI 3.1 components: [openapi.json](openapi.json).
 
 - Configuration: [AwsConfig](#awsconfig), [Sync](#sync), [Bucket](#bucket), [Principals](#principals), [SynapseTemplate](#synapsetemplate), [Project](#project), [Acl](#acl)
-- Pipeline objects: [FileStatus](#filestatus), [Outcome](#outcome), [ReportRow](#reportrow), [RunContext](#runcontext)
+- Pipeline objects: [FileAnnotations](#fileannotations), [FileStatus](#filestatus), [Outcome](#outcome), [ReportRow](#reportrow), [RunContext](#runcontext)
 
 ## Adding a provider
 
@@ -72,6 +72,8 @@ projects:
 | `finalize_memory_mb` (required) | integer<br>128 to 10240 | `1024` | **Finalize memory.** Memory (MB) of the Finalize Lambda: Lambda's range. |
 | `run_timeout_hours` (required) | integer<br>1 to 8760 | `24` | **Run timeout.** Hours a run may take before the state machine times it out: up to a year. |
 | `results_retention_days` | integer<br>at least 1 | `90` | **Results retention.** Days the per-run result files are kept in the results bucket. |
+| `submitter_wait_seconds` (required) | integer<br>0 to 840 | `300` | **Submitter wait.** Seconds a run waits for CloudTrail's record of who uploaded its sidecar (`submittedBy`) before it goes on without it, and the sidecar's report row is `METADATA_MISSING`. CloudTrail usually delivers within 5 minutes. At most 840: the waiting Lambda's timeout is a minute more, within Lambda's 15 minutes. |
+| `trail_retention_days` | integer<br>at least 1 | `365` | **Trail retention.** Days the CloudTrail logs of sidecar writes are kept. |
 
 ## Bucket
 
@@ -141,6 +143,32 @@ edit_delete:
   team_ids: [1000007]
 ```
 
+## FileAnnotations
+
+**File annotations.** The Synapse annotations the pipeline sets on each file it registers, the same as the file's row's `annotations` in the receipt. Besides these, each field of the file's class in the pinned sidecar schema that holds a string, number, boolean or list of strings is an annotation of the same name, except `description`, `subjectIds` and the fields the file's Synapse file handle holds (such as `contentSize` and `md5`). Each `additionalProperty` extension `ext:<namespace>:<key>` is the annotation `ext.<namespace>.<key>`, a list when the file gives it more than once. A key with no value is left out. Only the pipeline's keys are compared and replaced (the run context's `annotationKeys`, the run's attribution annotations `sourceId` to `submittedBy` below, and every key that starts with `ext.`): any other annotation on a file, added in Synapse, is kept. A file's Synapse file handle also gets `contentType`, the file's `encodingFormat`.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `modality` | string |  | **Modality.** The file's class's modality, from `rddc_classes.json` (not a sidecar field). |
+| `resourceType` | string |  | **Resource type.** The sidecar's `resourceType`, for a `FhirNdjsonFile` or `FhirResourceFile`. |
+| `recordCount` | integer |  | **Record count.** The sidecar's `recordCount`, when given. |
+| `rddcFileId` | string |  | **RDDC file.** The file's `@id` in the sidecar. |
+| `rddcClass` | string |  | **RDDC class.** The file's `additionalType`, without `rddc:`. |
+| `fileSetId` | string or array |  | **File set.** The `@id` of each file set the file is a member of (its `hasPart` lists the file, or its `includes` globs match the file's `contentUrl` and no `excludes` glob does); a list when several. |
+| `conformsTo` | string or array |  | **Conforms to.** The `conformsTo` of each file set the file is a member of (see `fileSetId`); a list when several. |
+| `directIdentifiersRemoved` | boolean |  | **Direct identifiers removed.** Sensitivity flag: the value the file's class fixes, else the file's own, else the batch's, else the class's default, else `false`. |
+| `synthetic` | boolean |  | **Synthetic.** Sensitivity flag: the value the file's class fixes, else the file's own, else the batch's, else the class's default, else `false`. |
+| `containsDates` | boolean |  | **Contains dates.** Sensitivity flag: the value the file's class fixes, else the file's own, else the batch's, else the class's default, else `true`. |
+| `containsSubStateGeography` | boolean |  | **Contains sub-state geography.** Sensitivity flag: the value the file's class fixes, else the file's own, else the batch's, else the class's default, else `true`. |
+| `containsFreeText` | boolean |  | **Contains free text.** Sensitivity flag: the value the file's class fixes, else the file's own, else the batch's, else the class's default, else `true`. |
+| `containsBiometricIdentifiers` | boolean |  | **Contains biometric identifiers.** Sensitivity flag: the value the file's class fixes, else the file's own, else the batch's, else the class's default, else `true`. |
+| `sourceId` | string |  | **Source.** The batch's `sourceId`. |
+| `batchId` | string |  | **Batch.** The batch's `batchId`. |
+| `contributorId` | string |  | **Contributor.** The batch's `contributorId`. |
+| `sidecarId` | string |  | **Sidecar.** The sidecar's `@id`. |
+| `sidecarVersion` | string |  | **Sidecar version.** The sidecar's RDDC version, `0.1.0`. |
+| `submittedBy` | string |  | **Submitted by.** The Synapse user who uploaded the sidecar with Synapse STS credentials, from the upload's CloudTrail record (the STS session name), when known. Set once: a file keeps the first one it gets, so whoever sends the same sidecar again does not replace it. |
+
 ## FileStatus
 
 **File status.** A report row's `status`: what its file is after the run.
@@ -148,11 +176,12 @@ edit_delete:
 | Value | Description |
 |---|---|
 | `null` | **Qualifies.** In the receipt only: the file has no finding, so it is listed for registering. |
-| `REGISTERED` | **Registered.** The file is in Synapse: `message` is `created`, `new version` or `unchanged`. |
+| `REGISTERED` | **Registered.** The file is in Synapse: `message` is `created`, `new version`, `metadata updated`, `annotations updated`, `provenance linked` or `unchanged`. |
 | `MISSING` | **Missing.** The file is in the sidecar, not in S3. Not registered. |
 | `SIZE_MISMATCH` | **Size mismatch.** The file has an S3 size other than its `contentSize`, or a `contentSize` that is not `<n> B`. Not registered. |
 | `CHECKSUM_MISSING` | **Checksum missing.** The file has no `md5`, or one that is not 32 lowercase hex digits. Not registered. |
 | `UNEXPECTED` | **Unexpected.** The file is in S3, not in the sidecar, or is another sidecar. Not registered. |
+| `METADATA_MISSING` | **Metadata missing.** The sidecar's row when no `submittedBy` is known: `missingMetadata` is `["submittedBy"]`. |
 | `ERROR` | **Error.** The sidecar's row of a rejected batch, with every issue in `message`, a file not registered because the batch was rejected, or a file that failed (`indexing failed`) or was not processed (`not processed`). |
 
 ## Outcome
@@ -167,7 +196,7 @@ edit_delete:
 
 ## ReportRow
 
-**Report row.** One row of a run's report, in its receipt's `rows`: one per file in the sidecar or in S3, plus the sidecar's own row when the batch is rejected. Its columns are in this order. Open: a row may have more keys.
+**Report row.** One row of a run's report, in its receipt's `rows`: one per file in the sidecar or in S3, plus the sidecar's own row when the batch is rejected. Its columns are in this order, then its file's `annotations` (FileAnnotations). Open: a row may have more keys.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
@@ -195,15 +224,17 @@ edit_delete:
 | `bucket` (required) | string |  | **Bucket.** The sidecar's bucket, a `BUCKETS` `bucket_name`. |
 | `prefix` (required) | string |  | **Batch folder.** The sidecar's folder, which is the batch, ending in `/`; empty for a sidecar at the bucket's root, which is rejected. |
 | `sidecarKey` (required) | string |  | **Sidecar key.** The sidecar's S3 key. |
-| `sidecarETag` (required) | string |  | **Sidecar ETag.** The sidecar's S3 ETag, without quotes. |
 | `sidecarVersionId` (required) | string |  | **Sidecar version.** The sidecar's S3 version ID. |
 | `sourceId` (required) | string |  | **Source.** The bucket's `source_id`. |
 | `contributorId` (required) | string |  | **Contributor.** The bucket's `contributor_id`. |
 | `batchId` (required) | string |  | **Batch.** The name of the batch's report: the sidecar's `batchId`, or, for a rejected sidecar, a name made from its folder (`_root` for the bucket's root). |
+| `sidecarId` (required) | string or null |  | **Sidecar.** The sidecar's `@id`, which every file the run indexes is annotated with; null for a rejected batch. |
+| `sidecarVersion` (required) | string or null |  | **Sidecar version.** The sidecar's RDDC version, which every file the run indexes is annotated with; null for a rejected batch. |
 | `projectName` (required) | string |  | **Project.** The name of the bucket's Synapse project. |
 | `runAsPrincipalId` (required) | string |  | **Service account.** The bucket's `service_account_id`, which every Synapse call is made as. |
 | `patSecretArn` (required) | string |  | **PAT secret.** The ARN of the pipeline's secret holding the service account's Synapse personal access token (PAT). |
 | `notify` (required) | map of array of string |  | **Notify.** The principals messaged after the run, by list. |
+| `annotationKeys` (required) | array of string |  | **Annotation keys.** The file annotations (FileAnnotations) the run owns, sorted: every one that `receipt.file_metadata` can set from a file's sidecar entry and class. Sync compares and replaces only these, those under `ext.` and the run's own attribution annotations. |
 | `receiptKey` (required) | string |  | **Receipt.** The run's receipt in the results bucket: `runs/<runId>/receipt.json`, with the run context, the issues and the report rows. |
 | `itemsKey` (required) | string |  | **Items.** The files to register, in the results bucket: `runs/<runId>/items.json`; empty when the batch is rejected. |
 | `mapResultsPrefix` (required) | string |  | **Map results.** Where the Distributed Map writes its results, for Finalize: `runs/<runId>/map` in the results bucket. |

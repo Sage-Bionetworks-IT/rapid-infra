@@ -29,11 +29,6 @@
       "description": "The sidecar's S3 key.",
       "type": "string"
     },
-    "sidecarETag": {
-      "title": "Sidecar ETag",
-      "description": "The sidecar's S3 ETag, without quotes.",
-      "type": "string"
-    },
     "sidecarVersionId": {
       "title": "Sidecar version",
       "description": "The sidecar's S3 version ID.",
@@ -53,6 +48,16 @@
       "title": "Batch",
       "description": "The name of the batch's report: the sidecar's `batchId`, or, for a rejected sidecar, a name made from its folder (`_root` for the bucket's root).",
       "type": "string"
+    },
+    "sidecarId": {
+      "title": "Sidecar",
+      "description": "The sidecar's `@id`, which every file the run indexes is annotated with; null for a rejected batch.",
+      "type": ["string", "null"]
+    },
+    "sidecarVersion": {
+      "title": "Sidecar version",
+      "description": "The sidecar's RDDC version, which every file the run indexes is annotated with; null for a rejected batch.",
+      "type": ["string", "null"]
     },
     "projectName": {
       "title": "Project",
@@ -82,6 +87,16 @@
           "description": "A Synapse team or user ID.",
           "type": "string"
         }
+      }
+    },
+    "annotationKeys": {
+      "title": "Annotation keys",
+      "description": "The file annotations (FileAnnotations) the run owns, sorted: every one that `receipt.file_metadata` can set from a file's sidecar entry and class. Sync compares and replaces only these, those under `ext.` and the run's own attribution annotations.",
+      "type": "array",
+      "items": {
+        "title": "Annotation key",
+        "description": "An annotation's name.",
+        "type": "string"
       }
     },
     "receiptKey": {
@@ -122,15 +137,17 @@
     "bucket",
     "prefix",
     "sidecarKey",
-    "sidecarETag",
     "sidecarVersionId",
     "sourceId",
     "contributorId",
     "batchId",
+    "sidecarId",
+    "sidecarVersion",
     "projectName",
     "runAsPrincipalId",
     "patSecretArn",
     "notify",
+    "annotationKeys",
     "receiptKey",
     "itemsKey",
     "mapResultsPrefix",
