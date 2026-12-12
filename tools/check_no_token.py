@@ -1,12 +1,15 @@
 """
-Check that the tester's Synapse token appears nowhere an executor run leaves data: every recent
-execution's history (inputs and outputs included) of both state machines, the executors' log
-groups, aws/spans, every object under runs/ in the results bucket, the apply executor's Pulumi
-state, and the run secrets left (there should be none).
+Check that no token appears anywhere an executor run leaves data: every recent execution's
+history (inputs and outputs included) of both state machines, the executors' log groups,
+aws/spans, every object under runs/ in the results bucket, the apply executor's Pulumi state, and
+the run secrets left (there should be none).
 
-The token is read from ~/.synapseConfig (or SYNAPSE_AUTH_TOKEN) and only compared here, in this
-process: it is never sent anywhere, so no query (whose text CloudTrail keeps) carries any of it.
-Prints a count per place and exits 1 if any is not 0.
+A run's tokens are known only to Synapse and the run's secret, so they are found by shape
+(leaks()): a JWT, as the subject token (T1) and the run's access token (T2) are, and a refresh
+token (R). The tester's own token, read from ~/.synapseConfig (or SYNAPSE_AUTH_TOKEN), is also
+found by its value, which is only compared here, in this process: it is never sent anywhere, so
+no query (whose text CloudTrail keeps) carries any of it. Prints a count per place and exits 1 if
+any is not 0, or 2 if no execution started in the window, since then nothing was checked.
 
     AWS_PROFILE=dpe-prod-admin python tools/check_no_token.py --env poc [--hours 24]
 """
@@ -14,11 +17,22 @@ Prints a count per place and exits 1 if any is not 0.
 import argparse
 import configparser
 import os
+import re
 import sys
 import time
 from pathlib import Path
 
 import boto3
+
+# Three base64url segments, the first a JSON header ({" is eyJ)
+JWT = re.compile(r"eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+")
+# 32 random bytes in base64url without padding (Synapse's PBKDF2Utils.generateSecureRandomString):
+# 43 characters with upper and lower case letters, as random ones all but always have, and not
+# part of a longer run of base64 or a dotted name
+REFRESH_TOKEN = re.compile(
+    r"(?<![A-Za-z0-9_+/.-])(?=[A-Za-z0-9_-]{0,42}[A-Z])(?=[A-Za-z0-9_-]{0,42}[a-z])"
+    r"[A-Za-z0-9_-]{43}(?![A-Za-z0-9_+/=.-])"
+)
 
 
 def token() -> str:
@@ -30,6 +44,11 @@ def token() -> str:
         if config.has_option(section, "authtoken"):
             return config.get(section, "authtoken")
     sys.exit("No Synapse token: set SYNAPSE_AUTH_TOKEN or authtoken in ~/.synapseConfig")
+
+
+def leaks(text: str, secret: str) -> int:
+    """How many tokens the text holds: JWTs, refresh tokens, and the tester's own token."""
+    return len(JWT.findall(text)) + len(REFRESH_TOKEN.findall(text)) + text.count(secret)
 
 
 def _executions(sfn, arn: str, since: float, secret: str) -> tuple[int, int]:
@@ -45,7 +64,7 @@ def _executions(sfn, arn: str, since: float, secret: str) -> tuple[int, int]:
                 executionArn=execution["executionArn"], includeExecutionData=True
             ):
                 text += str(history["events"])
-            hits += text.count(secret)
+            hits += leaks(text, secret)
     return hits, scanned
 
 
@@ -57,7 +76,7 @@ def _log_events(logs, group: str, since: float, secret: str) -> tuple[int, int]:
     ):
         for event in page["events"]:
             events += 1
-            hits += event["message"].count(secret)
+            hits += leaks(event["message"], secret)
     return hits, events
 
 
@@ -67,9 +86,8 @@ def _objects(s3, bucket: str, prefix: str, secret: str) -> tuple[int, int]:
     for page in s3.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix):
         for item in page.get("Contents", []):
             objects += 1
-            hits += (
-                s3.get_object(Bucket=bucket, Key=item["Key"])["Body"].read().count(secret.encode())
-            )
+            body = s3.get_object(Bucket=bucket, Key=item["Key"])["Body"].read()
+            hits += leaks(body.decode(errors="replace"), secret)
     return hits, objects
 
 
@@ -85,9 +103,11 @@ def main(argv=None) -> int:
     found = {}
 
     sfn = boto3.client("stepfunctions")
+    executions = 0
     for kind in ("apply", "intake"):
         arn = f"arn:aws:states:{sfn.meta.region_name}:{account}:stateMachine:{prefix}-{kind}"
         hits, scanned = _executions(sfn, arn, since, secret)
+        executions += scanned
         found[f"{kind} executions ({scanned}): history, input, output"] = hits
 
     logs = boto3.client("logs")
@@ -123,7 +143,12 @@ def main(argv=None) -> int:
 
     for place, hits in found.items():
         print(f"{hits:>4}  {place}")
-    return 1 if any(found.values()) else 0
+    if any(found.values()):
+        return 1
+    if not executions:
+        print(f"No execution started in the last {args.hours:g} hours: nothing was checked")
+        return 2
+    return 0
 
 
 if __name__ == "__main__":

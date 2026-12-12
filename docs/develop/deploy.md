@@ -24,7 +24,7 @@ The [executor design](../design/executor-model.md) replaces the CDK app with a P
 5. As the bucket's data manager, `python tools/data_manager.py --env <env> --bucket <bucket> apply` saves the bucket's config task in the control project (`control_project_id`) and starts its run, which invokes the apply executor to set up the project.
 6. Once that run has completed, `python tools/data_manager.py --env <env> --bucket <bucket> upload-task` saves the project's Upload Task, as the data manager: Synapse refuses a run's token there.
 7. Contribute a batch with `tools/contribute.py --sts-folder <sts> --task <Upload Task ID> --attest <version>`: the submission starts its intake run.
-8. `python tools/check_no_token.py --env <env>` checks that the token is in none of the runs' histories, logs, spans, records or Pulumi state.
+8. `python tools/check_no_token.py --env <env>` checks that no token is in the runs' histories, logs, spans, records or Pulumi state.
 
 ## Ship a change
 
