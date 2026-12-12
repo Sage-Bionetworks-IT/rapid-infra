@@ -48,15 +48,16 @@ def load_context_config(env_name: str, config_dir: str = "config/aws") -> Dict[s
     Load AWS CDK context configuration from a YAML or JSON file.
 
     Supports:
-      - .yaml/.yml OR .json (but not both)
-      - base.yaml deep-merged with the environment config (env wins; nested dicts are
-        merged key by key, lists and scalars are replaced)
-      - Only the environments in VALID_ENVS
+
+    - .yaml/.yml OR .json (but not both)
+    - base.yaml deep-merged with the environment config (env wins; nested dicts are
+      merged key by key, lists and scalars are replaced)
+    - Only the environments in VALID_ENVS
 
     Raises:
-      - ValueError if the environment is invalid, multiple config files exist, or the merged
-        config is invalid
-      - FileNotFoundError if the expected config file is not found
+        ValueError: if the environment is invalid, multiple config files exist, or the merged
+            config is invalid
+        FileNotFoundError: if the expected config file is not found
     """
     if env_name not in VALID_ENVS:
         raise ValueError(

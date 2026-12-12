@@ -1,16 +1,37 @@
-# The GitHub Pages site, built by Zensical (zensical build) from the generated Markdown in schema/
-# (tools/make_schema_docs.py). README.md becomes index.html, and using.md becomes using.html.
+# The GitHub Pages site, built by Zensical (python -m zensical build) from docs/. One of its pages,
+# reference/schemas.md, is generated from schema/src/ by tools/make_schema_docs.py.
 site_name: RAPID intake
+site_description: How RAPID intake registers data uploaded to S3 as files in Synapse
 site_url: https://sage-bionetworks-it.github.io/rapid-infra/
 repo_url: https://github.com/Sage-Bionetworks-IT/rapid-infra
-docs_dir: schema
+repo_name: rapid-infra
+docs_dir: docs
 site_dir: site
 use_directory_urls: false
-exclude_docs: |
-  src/
 nav:
-  - Reference: README.md
-  - Using intake: using.md
+  - Home: index.md
+  - Contribute data:
+      - Before you start: contribute/index.md
+      - Sending a batch: contribute/send-a-batch.md
+      - Uploading with other tools: contribute/upload-with-other-tools.md
+      - After the run: contribute/after-the-run.md
+      - Finding your files: contribute/find-your-files.md
+      - What rejects a batch: contribute/checks.md
+  - How it works:
+      - how-it-works/index.md
+      - A run, step by step: how-it-works/run.md
+      - Storage and access: how-it-works/access.md
+      - What Synapse gets: how-it-works/synapse.md
+      - Observability: how-it-works/observability.md
+  - Develop:
+      - develop/index.md
+      - Adding a provider: develop/add-a-provider.md
+      - Changing the configuration: develop/change-config.md
+      - Deploying: develop/deploy.md
+  - Reference:
+      - reference/index.md
+      - Configuration and records: reference/schemas.md
+      - Glossary: reference/glossary.md
 theme:
   name: material
   palette:
@@ -18,13 +39,36 @@ theme:
     accent: custom
   features:
     - navigation.tabs
+    - navigation.sections
+    - navigation.indexes
+    - navigation.path
+    - navigation.footer
+    - navigation.top
+    - toc.follow
+    - search.suggest
+    - search.highlight
     - content.code.copy
 extra_css:
   - stylesheets/synapse.css
 markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - md_in_html
   - tables
   - toc:
       permalink: true
+  - pymdownx.details
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+  - pymdownx.tabbed:
+      alternate_style: true
+plugins:
+  - search
 validation:
   links:
     anchors: warn

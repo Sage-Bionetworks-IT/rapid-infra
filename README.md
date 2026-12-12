@@ -195,7 +195,7 @@ Config is split by the system it configures:
   `$ref.BucketName.<bucket_name>`. Synth and the setup script validate the file against its
   schema, `SynapseTemplate`. A unit test checks every reference names a bucket in the AWS config.
 
-[Adding a provider](schema/README.md#adding-a-provider) shows a provider's annotated entry in
+[Adding a provider](docs/reference/schemas.md#adding-a-provider) shows a provider's annotated entry in
 each file. Its sources are `config/aws/example.yaml` and `config/synapse/example.yaml`, which a
 unit test loads the same way synth and the setup script load config.
 
@@ -224,22 +224,21 @@ account can serve any number of buckets, and there can be many accounts.
 
 ### Configuration reference
 
-[`schema/README.md`](schema/README.md) describes every config key, and every object the pipeline
-writes, in a table per object. Its source is `schema/src/`, a JSON Schema (draft-07) per object,
-which synth validates the configs against (`src/config_schema.py`). From them,
-`tools/make_schema_docs.py` writes `schema/README.md`, `schema/rapid-config.schema.json` (one
-draft-07 document) and `schema/openapi.json` (OpenAPI 3.1 components). It also writes
-`schema/using.md`: how intake is used, step by step, from `schema/src/using.yaml`. A unit test
-fails when they are stale, so after editing a schema or `using.yaml`:
+[`docs/reference/schemas.md`](docs/reference/schemas.md) describes every config key, and every
+object the pipeline writes, in a table per object. Its source is `schema/src/`, a JSON Schema
+(draft-07) per object, which synth validates the configs against (`src/config_schema.py`). From
+them, `tools/make_schema_docs.py` writes `docs/reference/schemas.md`,
+`schema/rapid-config.schema.json` (one draft-07 document) and `schema/openapi.json` (OpenAPI 3.1
+components). A unit test fails when they are stale, so after editing a schema:
 
 ```console
 python tools/make_schema_docs.py
 ```
 
-[Zensical](https://zensical.org/) builds the GitHub Pages site from `schema/` (`mkdocs.yml`): a
-Reference tab from `schema/README.md` and a Using intake tab from `schema/using.md`, in Synapse's
-colors (`schema/stylesheets/synapse.css`). A unit test builds it with `--strict`, which fails on a
-broken link or anchor. To preview it, run `python -m zensical serve`.
+[Zensical](https://zensical.org/) builds the GitHub Pages site from `docs/` (`mkdocs.yml`), in
+Synapse's colors (`docs/stylesheets/synapse.css`): pages for contributors, for changing the
+config and deploying, and on how intake works, and the generated reference above. A unit test
+builds it with `--strict`, which fails on a broken link or anchor. To preview it, run `python -m zensical serve`.
 
 To publish the site: in the repository's settings, set Pages' source to GitHub Actions, then add
 the repository variable `PAGES_ENABLED` = `true` (Secrets and variables → Actions → Variables).
@@ -410,7 +409,7 @@ writes no report. Finalize releases the batch's lock whatever happens while publ
 
 Every run that reaches Finalize, rejected and failed runs too, also records its outcome in
 `runs/<runId>/outcome.json` in the results bucket
-([`RunOutcome`](schema/README.md#runoutcome)). The dashboard's [run explorer](#run-explorer)
+([`RunOutcome`](docs/reference/schemas.md#runoutcome)). The dashboard's [run explorer](#run-explorer)
 reads this file. It holds:
 
 - the outcome, and a `FAILED` run's cause;
@@ -708,7 +707,8 @@ For a dev → stage → prod flow, e.g. to try real provider data before prod:
    credentials without DELETE). Synapse issues upload credentials only to the principals in
    `sts_acl`.
 3. Each contributor needs the `sts` folder's ID, which the job summary lists, and the bucket's
-   `bucket_name`, `source_id` and `contributor_id`.
+   `bucket_name`, `source_id` and `contributor_id`
+   ([Your values](docs/contribute/index.md#your-values)).
 
 The pipeline never creates a project, storage location or folder of reports: each execution's
 `ResolveStorage` step looks up the bucket's project by name, its non-STS storage location on the
@@ -772,7 +772,7 @@ The run explorer is a CloudWatch custom widget: its Lambda, `customWidget-<stack
 (`src/lambda_explorer/`), returns the widget's HTML. CloudWatch runs no script in a widget, so
 each link is a `cwdb-action` call to the same Lambda with the next level's parameters. Each
 column, label and badge has its help in a tooltip, from the field's or value's `title` and
-`description` in [the schema](schema/README.md), and a **?** shows more on hover. Allow the
+`description` in [the schema](docs/reference/schemas.md), and a **?** shows more on hover. Allow the
 widget to run once (CloudWatch asks before it runs any custom widget). The explorer has three
 levels:
 

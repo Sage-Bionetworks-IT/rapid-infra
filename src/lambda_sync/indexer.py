@@ -6,6 +6,7 @@ s3_synapse_sync/lambda_function.py at d309a37), Copyright 2020 Institute for Sys
 licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0).
 
 Changes from upstream:
+
 - One entry point, index_file(), that takes a bucket/key with its MD5, size, content type and
   annotations instead of an S3 notification event, and reports whether it created the file,
   added a version, updated its annotations or left it unchanged

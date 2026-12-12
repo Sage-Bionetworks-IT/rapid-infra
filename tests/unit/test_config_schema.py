@@ -28,7 +28,7 @@ def test_generated_files_are_current():
 
 def test_the_site_builds_with_every_link_resolving(tmp_path):
     # Zensical takes only a relative docs_dir, so build a copy
-    shutil.copytree(make_schema_docs.SCHEMA_DIR, tmp_path / "schema")
+    shutil.copytree("docs", tmp_path / "docs")
     shutil.copy("mkdocs.yml", tmp_path)
     built = subprocess.run(
         [sys.executable, "-m", "zensical", "build", "--strict"],
