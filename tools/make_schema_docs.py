@@ -87,6 +87,11 @@ def _enum(schema: dict) -> bool:
     return "oneOf" in schema and all("const" in value for value in schema["oneOf"])
 
 
+def _const(value: dict) -> str:
+    """An enumeration value's const, as written in a config or a report: null for None."""
+    return value["const"] if isinstance(value["const"], str) else json.dumps(value["const"])
+
+
 def rows(schema: dict, prefix: str = "") -> list:
     """
     One row per property, an inline object's properties after it (SYNAPSE.aws_account_id):
@@ -121,7 +126,7 @@ def _type(schema: dict) -> list:
     if "$ref" in schema:
         name = schema["$ref"].rpartition("/")[2]
         return [(name, name)]
-    kind = schema.get("type")
+    kind = schema.get("type") or ("string" if isinstance(schema.get("const"), str) else None)
     if kind == "array":
         return [("array of ", None)] + _type(schema["items"])
     if kind == "object" and isinstance(schema.get("additionalProperties"), dict):
@@ -220,7 +225,7 @@ def markdown(document: dict) -> str:
         if _enum(schema):
             lines += ["| Value | Description |", "|---|---|"]
             lines += [
-                f"| `{v['const']}` | **{_md(v['title'])}.** {_md(v['description'])} |"
+                f"| `{_const(v)}` | **{_md(v['title'])}.** {_md(v['description'])} |"
                 for v in schema["oneOf"]
             ]
         else:

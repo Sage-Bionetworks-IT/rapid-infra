@@ -20,16 +20,19 @@ provider (contribute.py, STS credentials from <project>/sts)
   uploads        s3://<provider-bucket>/<folder>/...files...
   then writes    s3://<provider-bucket>/<folder>/<name>_sidecar.json   ← written LAST
   → S3 "Object Created" → EventBridge rule (*_sidecar.json, configured buckets only)
-    → Step Functions  rapid-{env}-pipeline
-        Prepare         validate the sidecar, take the bucket's Synapse project and service
-                        account (from config)
+    → Step Functions  the rapid-{env}-pipeline stack's state machine
+        Prepare         take the folder's lock (BatchBusy if another run holds it), check the
+                        sidecar and the folder, write the receipt; the bucket's Synapse project
+                        and service account come from config
         ResolveStorage  look up the project and its (non-STS) storage location on the bucket
                         (set up after each deploy by tools/setup_synapse_projects.py, never here)
-        SyncFiles       Distributed Map over every object under <folder>/
+        SyncFiles       Distributed Map over every object under <folder>/ (not for a rejected
+                        batch)
                           → sync Lambda per object: Synapse folders for the key's path,
                             then an external S3 file handle + File entity, at
                             <project>/<folder>/... (the same path as in S3)
-    → per-file results in the results bucket; a failed execution emails ALARM_EMAIL
+        Finalize        the run's outcome; releases the lock
+    → receipts and per-file results in the results bucket; a failed execution emails ALARM_EMAIL
 ```
 
 The skeleton follows Sage IT's
@@ -45,7 +48,7 @@ before deployment; every account in the AWS Organization is bootstrapped when it
 | Stack | Purpose |
 |---|---|
 | `rapid-{env}-bucket-{bucket_name}` | One per `BUCKETS` entry: the provider's bucket, with Synapse's AWS account and the provider's ARNs in its bucket policy, `owner.txt`, CORS, EventBridge notifications and `DATA_STORE_TAGS`. Retained on stack deletion. Its Synapse project is set up after the deploy (below) |
-| `rapid-{env}-pipeline` | The sidecar rule, state machine, Prepare and Sync Lambdas, a Synapse PAT secret per service account, results bucket and alarms. Shared by all buckets |
+| `rapid-{env}-pipeline` | The sidecar rule, state machine, Prepare, Sync and Finalize Lambdas, a Synapse PAT secret per service account, results bucket and alarms. Shared by all buckets |
 
 Adding a provider is a config change: a `BUCKETS` entry in `config/aws/{env}.yaml` and its
 project in `config/synapse/{env}.yaml`.
@@ -159,10 +162,14 @@ bucket; the bucket's service account is always among them. Uploads use only the 
 account's storage locations (Synapse uploads, STS credentials). Those need permission on the
 project, not a place in `owner.txt`, so `synapse_owners` need not list the providers.
 
-Each bucket names its Synapse service account (`service_account_id`): the pipeline logs in as it
-for that bucket, and the setup creates the bucket's project and storage locations as it (only a
-storage location's creator can index into it). One account can serve any number of buckets, and
-there can be many accounts.
+`SYNC` in `config/aws/base.yaml` sizes the pipeline: `prepare_memory_mb` (2048) and
+`finalize_memory_mb` (1024) are the Prepare and Finalize Lambdas' memory (128 to 10240 MB). A
+batch that outgrows them fails; raise them in config and deploy.
+
+Each bucket names its Synapse service account (`service_account_id`). The pipeline logs in as
+that account for the bucket, and the setup script creates the bucket's project and storage
+locations as that account, since only a storage location's creator can index files into it. One
+account can serve any number of buckets, and there can be many accounts.
 
 ### Configuration reference
 
@@ -231,19 +238,112 @@ bucket: their Synapse path is their S3 key, and curators can reorganize them fre
 
 ## The sidecar
 
-The sidecar is the completion sentinel, like `manifest.ttl` in sagebrain-infra: write it after
-every file in the folder is uploaded.
+The sidecar is the batch's contract, an
+[RDDC sidecar](https://sage-bionetworks.github.io/rddc-model/sidecar-overview.html) of version
+`0.1.0`. It is also the batch's completion sentinel, like `manifest.ttl` in sagebrain-infra, so
+write it after every file in the folder is uploaded.
 
-- Its key ends in `_sidecar.json`, in a folder at any depth (`<folder>/<name>_sidecar.json`).
-  A root-level sidecar is rejected.
+- Its key ends in `_sidecar.json`, and its folder is the batch: `<sourceId>/<batchId>/`, the
+  RDDC batch location, so each `batchId` has one folder within the source. The folder is
+  mirrored into the project, so every segment of its path must be able to name a Synapse
+  folder.
 - The Prepare step's role can read only keys that end in `_sidecar.json` (`s3:GetObject`).
-- Its content must be a JSON object. No fields are required yet; the Synapse project is taken
-  from config, never from the sidecar, so a provider cannot index into another project.
-- Everything under `<folder>/` is synced, including subfolders. Sidecars (any key that ends in
-  `_sidecar.json`) and folder markers are skipped.
-- Re-uploading the sidecar re-runs the folder. Files with an unchanged MD5 are left alone; a
-  changed file becomes a new version of its Synapse entity.
+  Prepare lists the folder for sizes, and never reads a data file.
+- The Synapse project is taken from config, never from the sidecar, so a provider cannot index
+  into another project.
+- An accepted batch is synced as before: everything under `<folder>/`, including subfolders.
+  Sidecars and folder markers are skipped. Re-uploading the sidecar re-runs the folder. Files
+  with an unchanged MD5 are left alone; a changed file becomes a new version of its Synapse
+  entity.
 - Deleting from S3 does **not** delete from Synapse.
+
+### Checks
+
+Prepare runs every check and records every issue it finds in the run's receipt,
+`runs/<execution name>/receipt.json` in the results bucket: one row for the sidecar and one for
+each file. The batch is **rejected**, and no file is synced, when:
+
+- the sidecar is not a JSON object;
+- the sidecar is at the bucket's root, or a segment of its folder cannot name a Synapse folder;
+- another `*_sidecar.json` is in the folder or below it;
+- `conformsTo` does not name exactly one RDDC sidecar version, or the version is not `0.1.0`;
+- `interaction` is present and is not `add`;
+- `url` is not `s3://<bucket>/<folder>/`, or the folder is not `<sourceId>/<batchId>/`, the
+  RDDC batch location;
+- `sourceId` or `contributorId` is not the bucket's `source_id` or `contributor_id`;
+- `batchId` is not a valid ID, or cannot be in a Synapse name;
+- a `contentUrl` is a sidecar, or has a segment that cannot name a Synapse file or folder;
+- the RDDC model's validator finds an error in the sidecar ([The validator](#the-validator)):
+  its JSON Schema, or a model rule such as unique `@id`s and `contentUrl`s, references that
+  resolve, a non-empty subjects table, every inferred value confirmed, and
+  `directIdentifiersRemoved` unless `synthetic`. Its warnings reject nothing.
+
+Each file (a `cr:FileObject`'s `contentUrl`, compared with the latest version of each object
+under the folder) gets a row. Only a file without a finding is listed for registering, in
+`runs/<runId>/items.json`:
+
+| Status | Meaning |
+|---|---|
+| `MISSING` | The file is in the sidecar, not in S3 |
+| `SIZE_MISMATCH` | The file has an S3 size other than its `contentSize`, or a `contentSize` that is not `<n> B` |
+| `CHECKSUM_MISSING` | The file has no `md5`, or one that is not 32 lowercase hex digits (MD5s are never verified) |
+| `UNEXPECTED` | The file is in S3, not in the sidecar (or is another sidecar) |
+
+Finalize gives each run an outcome: `SUCCEEDED`, `SUCCEEDED_WITH_FINDINGS` (a rejection or any
+finding; the execution succeeds) or `FAILED` (a step failed; the execution fails).
+
+### One sync per batch
+
+Prepare takes a lock on the folder (`locks/<bucket>/<folder>/lock.json` in the results bucket,
+written only if absent) before it reads the sidecar. While a run holds the lock, a run started by
+another sidecar upload to that folder ends at once as `BatchBusy`, a successful execution that
+does nothing. Upload the sidecar again once the first run has finished. Finalize releases the
+lock at the end of every execution it runs in, failed ones included. A lock whose execution died
+without Finalize (timed out, aborted, out of memory) is taken over by the next upload, once
+Step Functions says that execution is not running.
+
+### The validator
+
+Prepare runs the RDDC model's own validator,
+[rddc-sidecar](https://github.com/Sage-Bionetworks/rddc-sidecar), on every sidecar
+(`rddc-sidecar validate --no-data`), the same tool contributors draft and check their sidecars
+with. It runs at the one commit that `SHA` in `src/rddc_sidecar.py` pins, and that commit
+supplies everything else the pipeline takes from the RDDC model:
+
+- the sidecar JSON Schema it bundles, from which Prepare reads each file class's fields;
+- the class table (each file class's modality and sensitivity), built from the rddc-model
+  `data.yaml` it bundles;
+- its fixture batches, from which the tests generate real sidecars.
+
+Nothing of the model is copied into this repo. Prepare accepts only sidecars of the bundled
+schema's own version, and each run's `receipt.json` records the commit (`rddcSidecarSha`) and
+its rddc-model release (`rddcModelRef`).
+
+The commit is fetched once with git, into `~/.cache/rapid-infra/rddc-sidecar/<sha>/`. Git
+checks every object against its ID, and the fetch fails unless the commit is on the
+`develop` branch. The validator is built once for each target with Docker, in the
+cargo-zigbuild image that `_BUILDER` pins by digest, and a build is used only if its sha256 is
+the one `BINARY_SHA256` pins for its target. Deploying builds it for the Prepare Lambda
+(`aarch64-unknown-linux-musl`), and the integration tests build it for the host:
+
+```console
+python -m src.rddc_sidecar [--target aarch64-unknown-linux-musl]
+```
+
+To move to another commit, set `SHA` in `src/rddc_sidecar.py`, then run the command above with
+`--target aarch64-unknown-linux-musl` and with `--target x86_64-unknown-linux-musl`. Each build
+fails and names its digest until `BINARY_SHA256` has it.
+
+### Test batches
+
+```console
+python tools/make_fixtures.py --bucket <bucket> --source-id <source_id> \
+    --contributor-id <contributor_id> --out ./fixtures [--files 10000]
+```
+
+`tools/make_fixtures.py` writes synthetic batches: valid ones, changed ones, and one for each
+rejection and each file finding. It also writes `./fixtures/EXPECTED.md`, which says how to
+upload each batch and what its report should show. `--files N` adds a batch of N files.
 
 ## Indexing code
 
@@ -258,17 +358,20 @@ module docstring lists what changed.
 ## Development
 
 The repo has a [dev container](https://containers.dev/) (`.devcontainer/`) with Python, Node,
-the AWS CLI and the CDK CLI; open the folder in it from VS Code ("Dev Containers: Open Folder in
-Container...") or in a GitHub Codespace. Outside it, `./tools/setup.sh` installs the CDK CLI,
-creates `.venv` and installs the pre-commit hooks, or by hand:
+the AWS CLI, the CDK CLI and Docker; open the folder in it from VS Code ("Dev Containers: Open
+Folder in Container...") or in a GitHub Codespace. The tests need a Linux host, since the
+validator they run is a Linux binary: on another OS, run them in the dev container. Outside
+it, `./tools/setup.sh` installs the CDK CLI, creates `.venv` and installs the pre-commit hooks.
+To do the same by hand:
 
 ```console
 uv venv --python 3.13 .venv && source .venv/bin/activate   # or python3.13 -m venv .venv
 pip install -r requirements.txt -r requirements-dev.txt
 pre-commit install
 
-python -m pytest tests/ -v               # unit tests, no Docker or AWS needed
-cdk synth --context env=dev              # needs Docker: bundles the sync Lambda for arm64
+python -m pytest tests/ -v               # no AWS; the first run builds the validator with Docker
+python -m pytest tests/ -m "not integration"   # no Docker: leaves out the tests that run the validator
+cdk synth --context env=dev              # needs Docker: bundles the Lambdas for arm64
 pre-commit run --all-files
 ```
 
@@ -365,6 +468,7 @@ aws --profile <profile> stepfunctions list-executions --state-machine-arn \
     --query "Stacks[0].Outputs[?OutputKey=='SyncStateMachineArn'].OutputValue" --output text)
 ```
 
-Per-file results (`created` / `updated` / `unchanged` / `skipped`, or the error) are under
-`runs/` in the `ResultsBucketName` output bucket. Lambda logs carry one
-`{"event": "file_sync", ...}` line per file.
+Each run's receipt and items (`runs/<execution name>/`) and the Map's per-file results
+(`created` / `updated` / `unchanged` / `skipped`, or the error) are under `runs/` in the
+`ResultsBucketName` output bucket. Lambda logs carry one `{"event": "file_sync", ...}` line per
+file.

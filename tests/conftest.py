@@ -12,14 +12,46 @@ for _dir in (ROOT / "src" / "lambda_prepare", ROOT / "src" / "lambda_sync"):
     if str(_dir) not in sys.path:
         sys.path.insert(0, str(_dir))
 
-# The Lambda modules create boto3 clients when imported, which pytest does at collection, before
-# any fixture runs. No real AWS call is ever made; these only let the clients be built.
+# The Lambda modules create boto3 clients and read their environment when imported, which pytest
+# does at collection, before any fixture runs. No real AWS call is ever made; these only let the
+# clients be built.
 os.environ.update(
     AWS_DEFAULT_REGION="us-east-1",
     AWS_ACCESS_KEY_ID="testing",
     AWS_SECRET_ACCESS_KEY="testing",
+    RESULTS_BUCKET="results",
 )
 os.environ.pop("AWS_PROFILE", None)
+
+# receipt.py reads the pinned rddc-sidecar's schema and class table from RDDC_FILES when imported,
+# and runs the validator binary beside them on each sidecar. The first run fetches that commit
+# into a cache; only the tests that run the validator build it, with Docker (validator below)
+sys.path.insert(0, str(ROOT))
+from src import rddc_sidecar  # noqa: E402
+
+if "RDDC_FILES" not in os.environ:
+    os.environ["RDDC_FILES"] = str(
+        rddc_sidecar.data_files(rddc_sidecar.CACHE / rddc_sidecar.linux_target())
+    )
+
+
+@pytest.fixture(scope="session")
+def validator() -> Path:
+    """
+    receipt.VALIDATOR, the pinned validator in RDDC_FILES. When RDDC_FILES is the cache's, the
+    first run builds it with Docker.
+    """
+    files = Path(os.environ["RDDC_FILES"])
+    if files.parent == rddc_sidecar.CACHE:
+        rddc_sidecar.binary(files.name)
+    return files / "rddc-sidecar"
+
+
+def pytest_collection_modifyitems(items):
+    """Every test that runs the validator is an integration test."""
+    for item in items:
+        if "validator" in getattr(item, "fixturenames", ()):
+            item.add_marker(pytest.mark.integration)
 
 
 @pytest.fixture

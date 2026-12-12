@@ -1,24 +1,30 @@
 import json
+from pathlib import Path
 
 import aws_cdk as cdk
 import pytest
 from aws_cdk import aws_sns as sns
 from aws_cdk.assertions import Match, Template
 
+from src import rddc_sidecar
 from src.alarms import LambdaErrorAlarms
 from src.synapse_template import load_template, project_names
 from src.synapse_bucket_stack import SynapseBucketStack
-from src.sync_pipeline_stack import SyncPipelineStack
+from src.sync_pipeline_stack import SyncPipelineStack, _prepare_stage
 from src.utils import load_context_config
 
 BUCKET = {
     "bucket_name": "rapid-test-a",
     "service_account_id": "1234567",
+    "source_id": "src-01",
+    "contributor_id": "org-01",
     "synapse_owners": {"team_ids": [3333333]},
 }
 SYNC = {
     "max_concurrency": 7,
     "tolerated_failure_percentage": 0,
+    "prepare_memory_mb": 3008,
+    "finalize_memory_mb": 2560,
     "results_retention_days": 30,
 }
 
@@ -47,7 +53,12 @@ def pipeline_template(app):
         buckets=[
             BUCKET,
             {**BUCKET, "bucket_name": "rapid-test-b"},
-            {**BUCKET, "bucket_name": "rapid-test-c", "service_account_id": "7654321"},
+            {
+                **BUCKET,
+                "bucket_name": "rapid-test-c",
+                "service_account_id": "7654321",
+                "source_id": "src-03",
+            },
         ],
         project_names={
             "rapid-test-a": "RAPID A",
@@ -82,6 +93,48 @@ def _pat_secrets(template):
         secret["Properties"]["Name"].rpartition("/")[2]: logical_id
         for logical_id, secret in template.find_resources("AWS::SecretsManager::Secret").items()
     }
+
+
+def _render(value):
+    """A template value as a string: a Ref or Fn::GetAtt is its logical ID, the partition "aws"."""
+    if isinstance(value, str):
+        return value
+    if "Fn::Join" in value:
+        return "".join(map(_render, value["Fn::Join"][1]))
+    if "Fn::GetAtt" in value:
+        return value["Fn::GetAtt"][0]
+    return "aws" if value["Ref"] == "AWS::Partition" else value["Ref"]
+
+
+def _function(template, handler):
+    (function,) = template.find_resources(
+        "AWS::Lambda::Function", {"Properties": {"Handler": handler}}
+    ).values()
+    return function["Properties"]
+
+
+def _grants(template, handler, service="s3"):
+    """(action, resource) pairs of the service that the handler's role is allowed, in any policy."""
+    role = {"Ref": _function(template, handler)["Role"]["Fn::GetAtt"][0]}
+    grants = set()
+    for policy in template.find_resources("AWS::IAM::Policy").values():
+        if role not in policy["Properties"]["Roles"]:
+            continue
+        for statement in policy["Properties"]["PolicyDocument"]["Statement"]:
+            assert statement["Effect"] == "Allow"
+            actions, resources = statement["Action"], statement["Resource"]
+            grants |= {
+                (action, _render(resource))
+                for action in (actions if isinstance(actions, list) else [actions])
+                for resource in (resources if isinstance(resources, list) else [resources])
+                if action.startswith(f"{service}:")
+            }
+    return grants
+
+
+def _logical_id(template, resource_type):
+    (logical_id,) = template.find_resources(resource_type)
+    return logical_id
 
 
 def _statements(template, resource_type):
@@ -192,11 +245,9 @@ def test_only_the_synapse_lambdas_read_the_pats(pipeline_template):
 
 
 def test_prepare_gets_each_buckets_settings_in_its_payload(pipeline_template):
-    # In the definition, not the environment (Lambda's is 4 KB)
-    (prepare_fn,) = pipeline_template.find_resources(
-        "AWS::Lambda::Function", {"Properties": {"Handler": "prepare.handler"}}
-    ).values()
-    assert "Environment" not in prepare_fn["Properties"]
+    # Bucket settings go in the state machine definition, not the Lambda environment (4 KB max)
+    environment = _function(pipeline_template, "prepare.handler")["Environment"]["Variables"]
+    assert list(environment) == ["RESULTS_BUCKET"]
     secrets = _pat_secrets(pipeline_template)
     assert _definition(pipeline_template)["States"]["Prepare"]["Parameters"] == {
         "detail.$": "$",
@@ -205,16 +256,22 @@ def test_prepare_gets_each_buckets_settings_in_its_payload(pipeline_template):
         "sources": {
             "rapid-test-a": {
                 "project_name": "RAPID A",
+                "source_id": "src-01",
+                "contributor_id": "org-01",
                 "service_account_id": "1234567",
                 "pat_secret_arn": secrets["1234567"],
             },
             "rapid-test-b": {
                 "project_name": "RAPID B",
+                "source_id": "src-01",
+                "contributor_id": "org-01",
                 "service_account_id": "1234567",
                 "pat_secret_arn": secrets["1234567"],
             },
             "rapid-test-c": {
                 "project_name": "RAPID C",
+                "source_id": "src-03",
+                "contributor_id": "org-01",
                 "service_account_id": "7654321",
                 "pat_secret_arn": secrets["7654321"],
             },
@@ -222,33 +279,75 @@ def test_prepare_gets_each_buckets_settings_in_its_payload(pipeline_template):
     }
 
 
-def test_prepare_can_read_only_sidecars(pipeline_template):
-    (prepare_fn,) = pipeline_template.find_resources(
-        "AWS::Lambda::Function", {"Properties": {"Handler": "prepare.handler"}}
-    ).values()
-    role = prepare_fn["Properties"]["Role"]["Fn::GetAtt"][0]
-    (statement,) = [
-        s
-        for p in pipeline_template.find_resources("AWS::IAM::Policy").values()
+def test_prepare_function(pipeline_template):
+    prepare_fn = _function(pipeline_template, "prepare.handler")
+    # SYNC.prepare_memory_mb: the sidecar is parsed whole
+    assert prepare_fn["MemorySize"] == 3008
+    assert prepare_fn["Timeout"] == 900
+    results = _logical_id(pipeline_template, "AWS::S3::Bucket")
+    assert prepare_fn["Environment"]["Variables"] == {"RESULTS_BUCKET": {"Ref": results}}
+
+
+def test_prepare_reads_only_sidecars_and_writes_only_locks_and_runs(pipeline_template):
+    results = _logical_id(pipeline_template, "AWS::S3::Bucket")
+    buckets = [f"arn:aws:s3:::rapid-test-{b}" for b in "abc"]
+    assert _grants(pipeline_template, "prepare.handler") == {
+        # The only object Prepare reads in a provider bucket is a sidecar, and its first version
+        *{
+            (action, f"{arn}/*_sidecar.json")
+            for action in ("s3:GetObject", "s3:GetObjectVersion")
+            for arn in buckets
+        },
+        *{
+            (action, arn)
+            for action in ("s3:ListBucket", "s3:ListBucketVersions")
+            for arn in buckets
+        },
+        ("s3:GetObject", f"{results}/locks/*"),
+        ("s3:PutObject", f"{results}/locks/*"),
+        # A lock just released is 404 NoSuchKey, not 403
+        ("s3:ListBucket", results),
+        ("s3:PutObject", f"{results}/runs/*"),
+    }
+
+
+def test_prepare_can_describe_executions_through_its_own_policy(pipeline_template):
+    state_machine = _logical_id(pipeline_template, "AWS::StepFunctions::StateMachine")
+    role = _function(pipeline_template, "prepare.handler")["Role"]["Fn::GetAtt"][0]
+    ((logical_id, policy),) = [
+        (logical_id, p["Properties"])
+        for logical_id, p in pipeline_template.find_resources("AWS::IAM::Policy").items()
         if {"Ref": role} in p["Properties"]["Roles"]
-        for s in p["Properties"]["PolicyDocument"]["Statement"]
-        if "s3:" in json.dumps(s["Action"])
+        and "states:DescribeExecution" in json.dumps(p["Properties"]["PolicyDocument"])
     ]
-    assert statement["Action"] == "s3:GetObject"
-    # The partition token rendered "aws"
-    arns = [
-        "".join(p if isinstance(p, str) else "aws" for p in r["Fn::Join"][1])
-        for r in statement["Resource"]
-    ]
-    assert sorted(arns) == [f"arn:aws:s3:::rapid-test-{b}/*_sidecar.json" for b in "abc"]
+    # Not the role's default policy, which the function depends on: the state machine depends
+    # on the function
+    assert logical_id.startswith("PrepareDescribeExecution")
+    assert policy["Roles"] == [{"Ref": role}]
+    (statement,) = policy["PolicyDocument"]["Statement"]
+    assert statement["Action"] == "states:DescribeExecution"
+    assert _render(statement["Resource"]) == (
+        f"arn:aws:states:AWS::Region:AWS::AccountId:execution:{state_machine}:*"
+    )
+
+
+def test_finalize_reads_runs_and_releases_locks(pipeline_template):
+    results = _logical_id(pipeline_template, "AWS::S3::Bucket")
+    assert _grants(pipeline_template, "finalize.handler") == {
+        ("s3:GetObject", f"{results}/locks/*"),
+        ("s3:DeleteObject", f"{results}/locks/*"),
+        ("s3:GetObject", f"{results}/runs/*"),
+    }
+    assert _function(pipeline_template, "finalize.handler")["Environment"]["Variables"] == {
+        "RESULTS_BUCKET": {"Ref": results}
+    }
+    # SYNC.finalize_memory_mb
+    assert _function(pipeline_template, "finalize.handler")["MemorySize"] == 2560
 
 
 def test_state_machine_maps_over_the_sidecar_folder(pipeline_template):
     definition = _definition(pipeline_template)
     states = definition["States"]
-    assert definition["StartAt"] == "Prepare"
-    assert states["Prepare"]["Next"] == "ResolveStorage"
-    assert states["ResolveStorage"]["Next"] == "SyncFiles"
     assert states["ResolveStorage"]["ResultPath"] == "$.storage"
     # Setup errors fail at once: the first matching retrier wins, so the no-retry rule must come
     # before the catch-all
@@ -264,13 +363,54 @@ def test_state_machine_maps_over_the_sidecar_folder(pipeline_template):
     }
     assert sync_files["ItemSelector"] == {
         "bucket.$": "$.bucket",
-        "project_id.$": "$.storage.project_id",
-        "storage_location_id.$": "$.storage.storage_location_id",
-        "pat_secret_arn.$": "$.pat_secret_arn",
+        "project_id.$": "$.storage.projectId",
+        "storage_location_id.$": "$.storage.dataStorageLocationId",
+        "pat_secret_arn.$": "$.patSecretArn",
         "key.$": "$$.Map.Item.Value.Key",
     }
     assert sync_files["MaxConcurrency"] == 7
     assert "ResultWriter" in sync_files
+
+
+def test_state_machine_flow(pipeline_template):
+    definition = _definition(pipeline_template)
+    states = definition["States"]
+    assert definition["StartAt"] == "Prepare"
+    # A failed Prepare fails the execution: a later run's Prepare frees the lock it may hold once
+    # that execution has stopped
+    assert "Catch" not in states["Prepare"]
+    assert states["Prepare"]["Next"] == "CheckBusy"
+    assert states["CheckBusy"] == {
+        "Type": "Choice",
+        "Choices": [{"Variable": "$.busy", "BooleanEquals": True, "Next": "BatchBusy"}],
+        "Default": "ResolveStorage",
+    }
+    assert states["BatchBusy"] == {"Type": "Succeed"}
+    assert states["ResolveStorage"]["Next"] == "CheckRejected"
+    # A rejected batch still gets its storage: Finalize writes its report there
+    assert states["CheckRejected"] == {
+        "Type": "Choice",
+        "Choices": [{"Variable": "$.rejected", "BooleanEquals": True, "Next": "Finalize"}],
+        "Default": "SyncFiles",
+    }
+    assert states["SyncFiles"]["Next"] == "Finalize"
+    for name in ("ResolveStorage", "SyncFiles"):
+        assert states[name]["Catch"] == [
+            {"ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "Finalize"}
+        ]
+    assert states["Finalize"]["ResultPath"] == "$.finalize"
+    assert states["Finalize"]["Next"] == "CheckOutcome"
+    # Finalize is not retried: a failed Finalize fails the execution (its lock released) and
+    # never publishes twice
+    retried = {e for r in states["Finalize"].get("Retry", []) for e in r["ErrorEquals"]}
+    assert not retried & {"States.TaskFailed", "States.ALL"}
+    assert states["CheckOutcome"] == {
+        "Type": "Choice",
+        "Choices": [{"Variable": "$.finalize.outcome", "StringEquals": "FAILED", "Next": "Failed"}],
+        "Default": "Synced",
+    }
+    assert states["Failed"]["Type"] == "Fail"
+    assert states["Synced"] == {"Type": "Succeed"}
 
 
 def test_state_machine_can_list_only_configured_buckets(pipeline_template):
@@ -345,7 +485,7 @@ def test_every_pipeline_lambda_has_errors_alarm(pipeline_template):
     functions = pipeline_template.find_resources("AWS::Lambda::Function")
     alarms = _alarms(pipeline_template, "Errors").values()
     assert {a["Dimensions"][0]["Value"]["Ref"] for a in alarms} == set(functions)
-    assert len(alarms) == len(functions) == 3
+    assert len(alarms) == len(functions) == 4
     for props in alarms:
         _assert_plain_lambda_errors_alarm(props, props["Dimensions"][0]["Value"]["Ref"])
         assert props["AlarmActions"][0]["Ref"].startswith("AlarmTopic")
@@ -353,6 +493,7 @@ def test_every_pipeline_lambda_has_errors_alarm(pipeline_template):
         "test-pipeline-PrepareFunction-errors",
         "test-pipeline-SyncFunction-errors",
         "test-pipeline-ResolveStorageFunction-errors",
+        "test-pipeline-FinalizeFunction-errors",
     }
 
 
@@ -388,3 +529,21 @@ def test_repo_configs_synthesize(app, env):
             sync_config=config["SYNC"],
         )
     app.synth()
+
+
+RDDC_FILES = {"rddc-sidecar", "rddc_sidecar.schema.json", "rddc_classes.json"}
+
+
+def test_the_prepare_bundle_is_its_own_files_and_the_rddc_sidecar_files(tmp_path):
+    for name in RDDC_FILES:
+        (tmp_path / name).write_text(name)
+    staged = {p.name for p in Path(_prepare_stage(tmp_path)).iterdir()}
+    modules = {p.name for p in Path("src/lambda_prepare").glob("*.py")}
+    assert staged == {*modules, "requirements.txt", *RDDC_FILES}
+
+
+def test_a_stack_that_is_not_bundled_builds_no_validator(monkeypatch, request):
+    monkeypatch.setattr(
+        rddc_sidecar, "prepare_files", lambda target: pytest.fail(f"built {target}")
+    )
+    request.getfixturevalue("pipeline_template")
