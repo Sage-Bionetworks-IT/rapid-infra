@@ -16,6 +16,7 @@ import pytest
 import yaml
 
 import storage
+from src.utils import VALID_ENVS, load_context_config
 
 ROOT = Path(__file__).parents[2]
 ACCOUNT, REGION = "111111111111", "us-east-1"
@@ -394,3 +395,39 @@ def test_state_yaml_keeps_the_state_bucket_the_program_replicates_and_its_key():
     # A new key could not read the stacks' secrets
     for kept in ("StateBucket", "SecretsKey"):
         assert template[kept]["DeletionPolicy"] == template[kept]["UpdateReplacePolicy"] == "Retain"
+
+
+# What AWS cannot tag on its own: a bucket's settings and policies, and a role's inline policy.
+# owner.txt is an object, which cost allocation does not count
+UNTAGGED = {
+    "aws:iam/rolePolicy:RolePolicy",
+    "aws:s3/bucketCorsConfiguration:BucketCorsConfiguration",
+    "aws:s3/bucketLifecycleConfiguration:BucketLifecycleConfiguration",
+    "aws:s3/bucketObjectLockConfiguration:BucketObjectLockConfiguration",
+    "aws:s3/bucketObjectv2:BucketObjectv2",
+    "aws:s3/bucketOwnershipControls:BucketOwnershipControls",
+    "aws:s3/bucketPolicy:BucketPolicy",
+    "aws:s3/bucketPublicAccessBlock:BucketPublicAccessBlock",
+    "aws:s3/bucketReplicationConfig:BucketReplicationConfig",
+    "aws:s3/bucketServerSideEncryptionConfiguration:BucketServerSideEncryptionConfiguration",
+    "aws:s3/bucketVersioning:BucketVersioning",
+}
+
+
+def test_every_taggable_resource_carries_the_configs_tags(resources):
+    tags = load_context_config("dev")["TAGS"]
+    assert "CostCenter" in tags
+    for type_, made in resources.items():
+        if type_ in UNTAGGED:
+            continue
+        for r in made:
+            assert tags.items() <= (r.inputs.get("tags") or {}).items(), (type_, r.name)
+
+
+@pytest.mark.parametrize("env", sorted(VALID_ENVS))
+def test_the_state_bucket_and_key_carry_the_environments_cost_center(env):
+    template = yaml.safe_load((ROOT / "infra/state.yaml").read_text())["Resources"]
+    cost_center = load_context_config(env)["TAGS"]["CostCenter"]
+    for kept in ("StateBucket", "SecretsKey"):
+        tags = {t["Key"]: t["Value"] for t in template[kept]["Properties"]["Tags"]}
+        assert tags["CostCenter"] == cost_center, (env, kept)
