@@ -6,7 +6,17 @@ A contributor uploads the files to the bucket, then submits the batch's sidecar 
 Synapse invokes the [`rapid-intake`](../reference/glossary.md#executor) executor for the run, and the executor acts for the bucket's [data manager](../reference/glossary.md#data-manager) on that run only.
 Its Step Functions run checks the batch, registers each file that passes as a Synapse file pointing at its S3 object, publishes a report to the project and completes the run in Synapse.
 
+## Intake runs in the executor design { #the-executor-design }
+
+Intake runs only in the executor design: an environment whose [`SYNAPSE.executors`](../reference/schemas.md#awsconfig.synapse.executors) registers an executor, which `poc` and `local` do.
+An intake run needs the Upload Task, its runs, the submission of a sidecar, the invocation of an executor and storage locations that require entity authorization, which come from [Synapse-Repository-Services #5978](https://github.com/Sage-Bionetworks/Synapse-Repository-Services/pull/5978) and which production Synapse does not have.
+
+- **Against production Synapse.** `dev`, `prod` and `sandbox` register no executor. Each deploys every provider's bucket and sets up its Synapse project as the bucket's [service account](../reference/glossary.md#service-account) ([AWS and Synapse are set up separately](#aws-and-synapse-are-set-up-separately)), and its contributors upload with the project's [`sts`](../reference/glossary.md#sts-folder) folder.
+- **In the executor design.** The intake run on this page, in [A run, step by step](run.md) and [What Synapse gets](synapse.md), and in [Contribute data](../contribute/index.md), is the executor design's.
+
 ## The parts
+
+The parts of an intake run, in the [executor design](#the-executor-design):
 
 ```mermaid
 flowchart LR
@@ -44,28 +54,42 @@ The executor reads the sidecar from Synapse and only the bucket's listing from S
 ## One stack per environment
 
 A Pulumi program, [`infra/`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/__main__.py), deploys every AWS resource of an environment as one stack, named after the environment.
-The stack reads [`config/aws/<env>.yaml`](../reference/schemas.md#awsconfig) and [`config/synapse/<env>.yaml`](../reference/schemas.md#synapsetemplate), and runs with an AWS role, never with a Synapse credential.
+The stack reads [`config/aws/<env>.yaml`](../reference/schemas.md#awsconfig), and in the executor design [`config/synapse/<env>.yaml`](../reference/schemas.md#synapsetemplate) too, and runs with an AWS role, never with a Synapse credential.
 
-| Part of the stack | Holds |
-|---|---|
-| One bucket per provider | The provider's data, its [bucket policy](access.md#what-the-bucket-allows-an-upload) and its [`owner.txt`](../reference/glossary.md#owner-txt) ([`provider_bucket`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/storage.py)) |
-| The executors | Invoke, the [state machines](run.md) and their functions, Cleanup and the token key ([`Executors`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/executor.py)) |
-| The [results bucket](../reference/glossary.md#results-bucket) | Each run's working files and the batch locks |
-| The replica bucket | A copy of every other bucket but the audit bucket, in another region ([`Replication`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/storage.py)) |
-| The [audit bucket](../reference/glossary.md#audit-bucket) and its trail | CloudTrail's record of every read and write of the objects of the provider buckets, the replica and the results bucket, locked ([The audit trail](observability.md#the-audit-trail)) |
-| Alarms and the dashboard | The [alarms](observability.md#alarms), their topic and the [dashboard](observability.md#the-dashboard) |
+| Part of the stack | Holds | Deployed in |
+|---|---|---|
+| One bucket per provider | The provider's data, its [bucket policy](access.md#what-the-bucket-allows-an-upload) and its [`owner.txt`](../reference/glossary.md#owner-txt) ([`provider_bucket`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/storage.py)) | every environment |
+| The replica bucket | A copy of every other bucket but the audit bucket, in another region ([`Replication`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/storage.py)) | every environment |
+| The [audit bucket](../reference/glossary.md#audit-bucket) and its trail | CloudTrail's record of every read and write of the objects of the provider buckets, the replica and the results bucket, locked ([The audit trail](observability.md#the-audit-trail)) | every environment with a provider bucket, but `local` |
+| The executors | Invoke, the [state machines](run.md) and their functions, Cleanup and the token key ([`token_key`, `intake_functions`, `apply_function`, `state_machines`, `front_doors`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/executor.py)) | the [executor design](#the-executor-design) |
+| The [results bucket](../reference/glossary.md#results-bucket) | Each run's working files and the batch locks | the executor design |
+| Alarms and the dashboard | The [alarms](observability.md#alarms), their topic and the [dashboard](observability.md#the-dashboard) | the executor design |
 
-[Adding a provider](../develop/add-a-provider.md) lists every resource of one stack by kind, and what each one connects to in Synapse.
+[Adding a provider](../develop/add-a-provider.md) lists what one deploy makes for a provider, and what each Synapse object connects to.
 
 ## AWS and Synapse are set up separately
 
 The Pulumi stack deploys only AWS resources.
-Each provider's Synapse project is declared in [`config/synapse/<env>.yaml`](../reference/schemas.md#synapsetemplate) and set up by the apply executor, [`rapid-infra-apply`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/lambda_apply/apply.py), acting for the bucket's data manager on one run of the bucket's config task.
-The data manager then saves the project's Upload Task with their own credentials ([`tools/data_manager.py`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/data_manager.py)).
+Each provider's Synapse project is declared in [`config/synapse/<env>.yaml`](../reference/schemas.md#synapsetemplate), and applied with synapseformation as a Pulumi stack of its own, `<env>-<bucket_name>` of the Pulumi project `rapid-synapse` ([`src/synapse_stack.py`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/synapse_stack.py)), as one Synapse user with that user's token.
+The bucket's [`BUCKETS`](../reference/schemas.md#awsconfig.buckets) entry names the user:
+
+| The bucket names | The project is applied by | With |
+|---|---|---|
+| [`service_account_id`](../reference/schemas.md#bucket.service_account_id), its [service account](../reference/glossary.md#service-account) | [`infra/projects.py`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/projects.py), which [`infra/deploy.sh`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/deploy.sh) runs after `pulumi up` on every deploy | the service account's token in [`SYNAPSE_SERVICE_ACCOUNT_TOKENS`](../develop/deploy.md#prepare-a-new-account) |
+| [`data_manager_id`](../reference/schemas.md#bucket.data_manager_id), its [data manager](../reference/glossary.md#data-manager), in the [executor design](#the-executor-design) | the apply executor, [`rapid-infra-apply`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/lambda_apply/apply.py), on one run of the bucket's config task | the run's token. The data manager then saves the project's Upload Task with their own credentials ([`tools/data_manager.py`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/data_manager.py)). |
+
+A service account's project holds only what production Synapse supports ([`synapseformation_template`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/synapse_template.py)):
+
+- **The project**, with a [storage location](../reference/glossary.md#storage-location) on the bucket without STS as its upload destination.
+- **The [`sts`](../reference/glossary.md#sts-folder) folder**, with exactly [`sts_acl`](../reference/schemas.md#project.sts_acl)'s sharing settings, and an STS storage location on the bucket as its upload destination.
+- **The project's sharing settings**, exactly [`project_acl`](../reference/schemas.md#project.project_acl)'s.
+
+A data manager's project also has the [`submissions`](../reference/glossary.md#submissions-folder), `data` and [`intake-reports`](../reference/glossary.md#intake-reports-folder) folders, and its storage location without STS requires entity authorization ([The bucket's files are reached only through their entities](access.md#protected-storage)).
 
 The order matters.
 Synapse checks that a bucket's [`owner.txt`](../reference/glossary.md#owner-txt) lists the user creating a [storage location](../reference/glossary.md#storage-location) on it.
-The deploy writes that file at the bucket's root, with the bucket's [`synapse_owners`](../reference/schemas.md#bucket.synapse_owners) and its [`data_manager_id`](../reference/schemas.md#bucket.data_manager_id), so the apply can create the project's storage locations once the deploy is done.
+`pulumi up` writes that file at the bucket's root, with the bucket's [`synapse_owners`](../reference/schemas.md#bucket.synapse_owners) and its service account or data manager, so the project's storage locations can be created once the AWS stack is deployed.
+So [`infra/deploy.sh`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/deploy.sh) applies each service account's project only after `pulumi up`.
 A project that existed before its upload destination was set would store uploads in Synapse's default storage, so projects are never created by hand.
 
 ## Where the state lives

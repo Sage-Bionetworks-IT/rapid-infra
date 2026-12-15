@@ -21,7 +21,7 @@ provider_bucket() is a provider's bucket, usable as a Synapse external storage l
   could write <prefix>/owner.txt naming its user, make its own storage location on that prefix
   and register (and so download) any key in the bucket.
 - owner.txt at the root lists the principals who may create a storage location on the bucket,
-  always including the bucket's data manager, who must be the location's creator.
+  always including the bucket's service account or data manager, who must be the location's creator.
 - CORS for browser uploads (any origin).
 
 audit_trail() is the audit trail of the buckets that hold controlled data: a CloudTrail trail of

@@ -1,17 +1,19 @@
 # Storage and access
 
 The data stays in the provider's bucket, and Synapse holds files that point at it.
-Access to both is set in config: the deploy applies the bucket's, and the apply executor the project's.
+Access to both is set in config.
+`pulumi up` applies the bucket's.
+Each apply of the project's template applies the project's, as the bucket's [service account](../reference/glossary.md#service-account) or, in the [executor design](index.md#the-executor-design), its [data manager](../reference/glossary.md#data-manager) ([AWS and Synapse are set up separately](index.md#aws-and-synapse-are-set-up-separately)).
 
 | Guarantee | Mechanism | Set by |
 |---|---|---|
 | [Uploading, submitting and reading are separate grants](#uploading-submitting-and-reading-are-separate-grants) | [Upload credentials](../reference/glossary.md#upload-credentials) come from the [`sts`](../reference/glossary.md#sts-folder) folder's sharing settings, a submission from the [Upload Task](../reference/glossary.md#upload-task)'s assignee, and reading from the project's sharing settings. | [`sts_acl`](../reference/schemas.md#project.sts_acl), [`assignee`](../reference/schemas.md#project.assignee) and [`project_acl`](../reference/schemas.md#project.project_acl) |
-| [Sharing matches config, and nothing else](#sharing-matches-config) | Each apply makes every sharing setting exactly the template's, and removes every principal that config does not list, except the data manager. | [`project_acl`](../reference/schemas.md#project.project_acl), [`sts_acl`](../reference/schemas.md#project.sts_acl), [`report_acl`](../reference/schemas.md#project.report_acl) and [`assignee`](../reference/schemas.md#project.assignee) |
+| [Sharing matches config, and nothing else](#sharing-matches-config) | Each apply makes every sharing setting exactly the template's, and removes every principal that config does not list, except the service account or data manager that sets the project up. | [`project_acl`](../reference/schemas.md#project.project_acl), [`sts_acl`](../reference/schemas.md#project.sts_acl), [`report_acl`](../reference/schemas.md#project.report_acl) and [`assignee`](../reference/schemas.md#project.assignee) |
 | [An upload never reads, deletes or replaces an object](#what-the-bucket-allows-an-upload) | Three deny statements of the [bucket policy](#what-the-bucket-allows-an-upload) | [`provider_bucket`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/storage.py) |
-| [The bucket's files are reached only through their entities](#protected-storage) | The project's storage location on the bucket requires entity authorization, and the `submissions` and `intake-reports` folders upload to Synapse's own storage. | [`synapseformation_template`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/synapse_template.py) |
+| [The bucket's files are reached only through their entities](#protected-storage) | In the executor design, the project's storage location on the bucket requires entity authorization, and the `submissions` and `intake-reports` folders upload to Synapse's own storage. | [`synapseformation_template`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/synapse_template.py) |
 | [A sidecar submitted again cannot change its batch](#a-sidecar-may-be-submitted-again) | [Prepare](run.md#prepare) compares the [sidecar](../reference/glossary.md#sidecar) with the one that its folder's files were registered from. | the files' provenance in Synapse |
 | [The executor acts only for the data manager, on one run](#the-data-manager-is-the-boundary) | Each run's own token, in a secret of that run, and a run accepted only for a project, storage location and sidecar of its data manager's | [`data_manager_id`](../reference/schemas.md#bucket.data_manager_id) |
-| [The executors never read a data file](#the-executors-own-access) | No function's role allows the read. | [`Executors`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/executor.py) |
+| [The executors never read a data file](#the-executors-own-access) | No function's role allows the read. | [`intake_functions`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/executor.py) |
 
 ## Uploading, submitting and reading are separate grants
 
@@ -25,15 +27,15 @@ Access to both is set in config: the deploy applies the bucket's, and the apply 
 
 A contributor who uploads, submits, watches the run and reads the report needs [`edit_delete`](../reference/schemas.md#acl.edit_delete) on the [`sts`](../reference/glossary.md#sts-folder) folder, to be the Upload Task's assignee, [`view`](../reference/schemas.md#acl.view) on the project, and [`download`](../reference/schemas.md#acl.download) on the reports from [`project_acl`](../reference/schemas.md#project.project_acl) or [`report_acl`](../reference/schemas.md#project.report_acl) ([Preconditions](../contribute/index.md#preconditions)).
 No contributor needs more than [`view`](../reference/schemas.md#acl.view) or [`download`](../reference/schemas.md#acl.download) on the project itself.
-With no [`sts_acl`](../reference/schemas.md#project.sts_acl), only the data manager can get upload credentials.
+With no [`sts_acl`](../reference/schemas.md#project.sts_acl), only the project's service account or data manager can get upload credentials.
 
 ### Sharing matches config
 
-The apply executor makes the project's and its folders' [sharing settings](../reference/glossary.md#sharing-settings) match config exactly, with an exclusive ACL of the project's [synapseformation template](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/synapse_template.py).
+Each apply makes the project's and its folders' [sharing settings](../reference/glossary.md#sharing-settings) match config exactly, with an exclusive ACL of the project's [synapseformation template](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/synapse_template.py).
 Each team or user gets exactly its listed level.
-Anyone else, whether shared by hand or through public access, is removed, and only the data manager keeps the administrator access they created the project with.
+Anyone else, whether shared by hand or through public access, is removed, and only the service account or data manager that set the project up keeps the administrator access it created the project with.
 
-Besides the [`sts`](../reference/glossary.md#sts-folder) folder, two folders have sharing settings of their own:
+Besides the [`sts`](../reference/glossary.md#sts-folder) folder, two folders of a data manager's project, in the executor design, have sharing settings of their own:
 
 - **The [`submissions`](../reference/glossary.md#submissions-folder) folder** has the project's sharing settings unless its [`assignee`](../reference/schemas.md#project.assignee) is someone other than the data manager. Then the folder has its own: [`project_acl`](../reference/schemas.md#project.project_acl)'s, so no one the project is shared with loses access, with READ, CREATE and UPDATE added to whatever the assignee has there. Synapse checks those when it stores a submitted sidecar as its submitter: READ to find the sidecar's file by name and read it back, CREATE for its first submission and UPDATE for each version after. Submitting takes no project-wide grant.
 - **The [`intake-reports`](../reference/glossary.md#intake-reports-folder) folder** has the project's sharing settings unless the project has a [`report_acl`](../reference/schemas.md#project.report_acl), or an [`assignee`](../reference/schemas.md#project.assignee) other than the data manager. Then the folder has its own, which hold the project's [`project_acl`](../reference/schemas.md#project.project_acl) and [`report_acl`](../reference/schemas.md#project.report_acl) together, with [`download`](../reference/schemas.md#acl.download) for that assignee, who reads its runs' reports there; a principal at two levels gets the higher.
@@ -52,8 +54,8 @@ Synapse's rules for [STS credentials](https://help.synapse.org/synapse-docs/comp
 - **Read-write needs the edit and delete level.** Synapse issues read-write credentials only to a principal with [`edit_delete`](../reference/schemas.md#acl.edit_delete) on the folder, which is why upload access is that level.
 
 The [`sts`](../reference/glossary.md#sts-folder) folder only issues credentials, and is shared on its own by [`sts_acl`](../reference/schemas.md#project.sts_acl), apart from the project.
-The files a run registers live in the project's `data` folder, on a second storage location on the same bucket without STS, the project's only upload destination.
-Each registered file's Synapse path under `data` is its S3 key.
+The project's only upload destination is a second storage location on the same bucket, without STS.
+In the executor design, the files a run registers live in the project's `data` folder, on that location, and each registered file's Synapse path under `data` is its S3 key.
 
 ??? note "A file moved in Synapse"
     Outside the [`sts`](../reference/glossary.md#sts-folder) folder, Synapse lets a registered file be moved.
@@ -61,7 +63,7 @@ Each registered file's Synapse path under `data` is its S3 key.
 
 ## The bucket's files are reached only through their entities { #protected-storage }
 
-The project's storage location on the bucket requires entity authorization from the first apply, so Synapse protects every file on the bucket, the `sts` folder's location's included:
+In the executor design, the storage location of a data manager's project on the bucket requires entity authorization from the first apply, so Synapse protects every file on the bucket, the `sts` folder's location's included:
 
 - **Only through its FileEntity.** Synapse serves a file only through the one FileEntity whose data file it is, to a caller that entity lets download it, so the file's creator and Synapse's administrators meet the same access requirements as anyone.
 - **Nowhere else.** A file on the bucket can't be a RecordSet's data file, a wiki attachment, a message body or a table cell, can't be copied, and Synapse reads none of it for a caller.
@@ -101,7 +103,7 @@ Each file that a run registers is generated by the run's provenance activity, wh
 
 ## The data manager is the boundary
 
-Each bucket names its data manager, [`data_manager_id`](../reference/schemas.md#bucket.data_manager_id): the Synapse user whose consent the executors act on.
+In the executor design, each bucket names its data manager, [`data_manager_id`](../reference/schemas.md#bucket.data_manager_id): the Synapse user whose consent the executors act on, in the place of a service account.
 Synapse invokes an executor for one run, and the executor acts for the data manager on that run only.
 
 - **Certified.** The data manager must be a [certified](../reference/glossary.md#certified-user) Synapse user, since an uncertified user can create a project but not the [`sts`](../reference/glossary.md#sts-folder) folder or any file.
@@ -115,7 +117,7 @@ Synapse invokes an executor for one run, and the executor acts for the data mana
 
 ## The executors' own access
 
-Each Lambda function's role allows only what its stage does ([`Executors`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/executor.py)).
+Each Lambda function's role allows only what its stage does ([`intake_functions`, `apply_function`, `front_doors`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/executor.py)).
 
 | Function | Provider buckets | Run tokens |
 |---|---|---|

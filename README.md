@@ -10,6 +10,9 @@ Each provider gets its own S3 bucket, connected to its own Synapse project.
 
 `tools/contribute.py` does steps 1 and 2 in one command.
 
+Steps 2 to 4 run only in the [executor design](https://sage-bionetworks-it.github.io/rapid-infra/how-it-works/index.html#the-executor-design), an environment whose `SYNAPSE.executors` registers an executor, since they need Synapse's Upload Task from [Synapse-Repository-Services #5978](https://github.com/Sage-Bionetworks/Synapse-Repository-Services/pull/5978).
+Against production Synapse, an environment deploys each provider's bucket and sets up its project with the `sts` folder, so step 1 works.
+
 ## Documentation
 
 The site, [sage-bionetworks-it.github.io/rapid-infra](https://sage-bionetworks-it.github.io/rapid-infra/), is built from [`docs/`](docs/):
@@ -23,19 +26,20 @@ The site, [sage-bionetworks-it.github.io/rapid-infra](https://sage-bionetworks-i
 
 ## How it deploys
 
-A [Pulumi](https://www.pulumi.com/docs/iac/) program, [`infra/`](infra/), deploys every AWS resource of an environment as one stack: the provider buckets, the executors' functions and state machines, the results and replica buckets, the audit bucket and its CloudTrail trail, and the alarms and dashboard.
+A [Pulumi](https://www.pulumi.com/docs/iac/) program, [`infra/`](infra/), deploys every AWS resource of an environment as one stack: the provider buckets, the replica bucket, and the audit bucket and its CloudTrail trail; and, where `SYNAPSE.executors` registers an executor, the executors' functions and state machines, the results bucket, and the alarms and dashboard.
 It reads two YAML files per environment, [`config/aws/<env>.yaml`](config/aws/) and [`config/synapse/<env>.yaml`](config/synapse/), which the JSON Schemas in [`schema/src/`](schema/src/) validate.
 
-- **CI deploys.** A pull request into `dev` runs the tests and pre-commit hooks. Merging it runs `pulumi up --stack dev` in the dev account, and a `dev` → `prod` pull request does the same for prod. CI holds only an AWS role, never a Synapse credential.
-- **Synapse setup runs as the data manager.** `tools/data_manager.py apply` starts a run of the bucket's config task, for which Synapse invokes the `rapid-infra-apply` executor, which applies the project's template with synapseformation acting for the data manager. `tools/data_manager.py upload-task` then saves the project's Upload Task.
+- **CI deploys.** A pull request into `dev` runs the tests and pre-commit hooks. Merging it runs [`infra/deploy.sh`](infra/deploy.sh) `dev` in the dev account, and a `dev` → `prod` pull request does the same for prod ([Deploying](https://sage-bionetworks-it.github.io/rapid-infra/develop/deploy.html)). The script runs `pulumi up --stack dev` with an AWS role, then [`infra/projects.py`](infra/projects.py).
+- **Synapse setup runs as the bucket's service account.** `infra/projects.py` applies each project whose bucket names a `service_account_id`, as the Pulumi stack `<env>-<bucket_name>`, with that account's token from the GitHub environment's `SYNAPSE_SERVICE_ACCOUNT_TOKENS` secret.
+- **In the executor design, Synapse setup runs as the data manager.** `tools/data_manager.py apply` starts a run of the bucket's config task, for which Synapse invokes the `rapid-infra-apply` executor, which applies the project's template with synapseformation acting for the data manager. `tools/data_manager.py upload-task` then saves the project's Upload Task.
 - **Locally.** `SYNAPSE_LOCAL_LAMBDA=1 SYNAPSE_LOCAL_RAPID=../rapid-infra ./local/synapse up`, in a Synapse-Repository-Services checkout, runs the executors on LocalStack against a local Synapse ([Running the local stack](https://sage-bionetworks-it.github.io/rapid-infra/develop/local.html)).
 
 ## Layout
 
 | Path | Holds |
 |---|---|
-| [`infra/`](infra/) | The Pulumi program, `state.yaml` (the CloudFormation stack of its state bucket and key) and `deploy.sh`, which deploys an environment |
-| [`src/`](src/) | The executors' Lambda code: Invoke, Prepare, Sync, Finalize, Cleanup, the apply executor and the cirro-qc-stub, and the run explorer |
+| [`infra/`](infra/) | The Pulumi program, `state.yaml` (the CloudFormation stack of its state bucket and key), `deploy.sh`, which deploys an environment, and `projects.py`, which applies the service accounts' Synapse projects |
+| [`src/`](src/) | The executors' Lambda code: Invoke, Prepare, Sync, Finalize, Cleanup, the apply executor and the cirro-qc-stub, and the run explorer; and `synapse_stack.py`, which applies a Synapse project |
 | [`config/`](config/) | The YAML config, one pair of files per environment |
 | [`schema/`](schema/) | The config's JSON Schemas, and the files generated from them |
 | [`tools/`](tools/) | `contribute.py`, `data_manager.py`, `local_stack.py`, `check_no_token.py`, `make_fixtures.py`, `make_schema_docs.py` and `copy_synapse_theme.py` |

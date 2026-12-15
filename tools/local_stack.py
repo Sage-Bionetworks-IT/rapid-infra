@@ -479,7 +479,7 @@ def project_stack():
     if not hasattr(synapseformation.providers, "ENDPOINT_ENV_VAR"):
         sys.exit(
             "This synapseformation ignores SYNAPSEFORMATION_ENDPOINT, so it would send the data "
-            "manager's token to production Synapse: install requirements-dev.txt's"
+            "manager's token to production Synapse: install requirements.txt's"
         )
     from src import synapse_stack
     from src.synapse_template import compile_projects, load_template

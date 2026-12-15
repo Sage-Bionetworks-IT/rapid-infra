@@ -4,8 +4,10 @@ rapid-infra is a [Pulumi](https://www.pulumi.com/docs/iac/) program in Python, c
 Each change to them is a pull request:
 
 1. The pull request's checks load every environment's config and test the program with Pulumi's mocks.
-2. Merging it runs [`pulumi up`](https://www.pulumi.com/docs/iac/cli/commands/pulumi_up/) for the environment, which deploys the provider buckets and the executors.
-3. [`tools/data_manager.py`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/data_manager.py), run as a bucket's data manager, applies the bucket's Synapse project and saves its Upload Task.
+2. Merging it runs [`infra/deploy.sh`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/deploy.sh) for the environment. Its [`pulumi up`](https://www.pulumi.com/docs/iac/cli/commands/pulumi_up/) deploys the provider buckets, and the executors where [`SYNAPSE.executors`](../reference/schemas.md#awsconfig.synapse.executors) registers them.
+3. Then [`infra/projects.py`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/projects.py) applies the Synapse project of each bucket that names a [service account](../reference/glossary.md#service-account), as that account.
+
+In the [executor design](../how-it-works/index.md#the-executor-design), a bucket names a [data manager](../reference/glossary.md#data-manager) in the service account's place, and [`tools/data_manager.py`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/data_manager.py), run as the data manager, applies the bucket's Synapse project and saves its Upload Task.
 
 | To | Read |
 |---|---|

@@ -1,6 +1,6 @@
 # Running the local stack
 
-The `local` stack runs rapid-infra's executors on [LocalStack](https://www.localstack.cloud/), invoked by a Synapse that runs on your machine.
+The `local` stack runs rapid-infra's executors, the [executor design](../how-it-works/index.md#the-executor-design), on [LocalStack](https://www.localstack.cloud/), invoked by a Synapse that runs on your machine.
 A batch then goes through the real Invoke, Prepare, Sync and Finalize, and the QC run it chains to, with only AWS emulated.
 Nothing in it is real: the AWS account is LocalStack's `000000000000`, its keys are `test`, and the users are the local Synapse's.
 
@@ -44,8 +44,8 @@ Each step sets LocalStack's keys, its endpoint and the local Pulumi state for it
 | The project | `python tools/local_stack.py project` |
 | The Upload Task | `SYNAPSE_AUTH_TOKEN=<the data manager's token> python tools/data_manager.py --env local --bucket rapid-local-provider upload-task` |
 
-**Result:** on LocalStack, the functions, their two front doors as function URLs, the intake state machine, the buckets, the key, the queue and the alarms ([What the deploy makes](add-a-provider.md#what-the-deploy-makes)).
-In the local Synapse, both executors are registered, and the provider's project has its folders, its storage locations on `rapid-local-provider` and its Upload Task ([What connects the provider to Synapse](add-a-provider.md#what-connects-the-provider-to-synapse)).
+**Result:** on LocalStack, the functions, their two front doors as function URLs, the intake state machine, the buckets, the key, the queue and the alarms ([What the executor design deploys](add-a-provider.md#what-the-executor-design-deploys)).
+In the local Synapse, both executors are registered, and the provider's project has its folders, its storage locations on `rapid-local-provider` and its Upload Task ([What connects a data manager's provider to Synapse](add-a-provider.md#what-connects-in-the-executor-design)).
 The users' tokens and the clients' secrets are in `.local/state.json` (mode 0600), never in a config file.
 Run again, `up` changes nothing.
 
@@ -130,7 +130,7 @@ The stack has no apply executor, so its state machine and log group count nothin
 
 | On AWS | Locally | Why |
 |---|---|---|
-| The apply executor sets up the project | `local_stack.py project` does, with the same template | The apply executor is an image, and LocalStack's free edition has no ECR, so the local config registers no `rapid-infra-apply` client. |
+| The apply executor sets up the project | `local_stack.py project` does, with the same template, applied the same way ([`src/synapse_stack.py`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/synapse_stack.py)) | The apply executor is an image, and LocalStack's free edition has no ECR, so the local config registers no `rapid-infra-apply` client. |
 | The functions call Synapse at [`SYNAPSE.endpoint`](../reference/schemas.md#awsconfig.synapse.endpoint) | They call [`SYNAPSE.api_url`](../reference/schemas.md#awsconfig.synapse.api_url), its Docker network address, and still accept only the tokens of the Synapse stack at `endpoint` | [How the local Synapse and the executors reach each other](#how-the-local-synapse-and-the-executors-reach-each-other) |
 | The functions are `arm64` | `x86_64` (`rapid:architecture`) | On an x86_64 host LocalStack emulates `arm64`, and the functions then start too slowly for it |
 | Sync indexes [`files_per_batch`](../reference/schemas.md#sync.files_per_batch) files per invocation | One | LocalStack runs a Distributed Map's `ItemSelector`, not its `ItemBatcher` |

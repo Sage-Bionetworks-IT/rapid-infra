@@ -1,27 +1,134 @@
 # Adding a provider
 
-A provider is one entry in each of two config files, added in one pull request.
-Merging it deploys the provider's AWS resources, and the bucket's data manager then sets up its Synapse project and Upload Task, which gives the provider's contributors everything they need to send a batch.
+A provider is one entry in each of two config files, added in one pull request: a [`BUCKETS`](../reference/schemas.md#awsconfig.buckets) entry that names the bucket's [service account](../reference/glossary.md#service-account), and a [`projects`](../reference/schemas.md#synapsetemplate.projects) entry.
+Merging it deploys the provider's bucket and its [`owner.txt`](../reference/glossary.md#owner-txt), then applies its Synapse project as the service account, which gives the provider's contributors the bucket and the [`sts`](../reference/glossary.md#sts-folder) folder they upload with.
 
-**The example.** Each step ends with the provider `rapid-local-provider` of the [local stack](local.md), deployed and set up on 2026-12-13.
-Its commands and outputs are real, and its IDs are the local Synapse's and LocalStack's.
+In the [executor design](../how-it-works/index.md#the-executor-design), a bucket names a data manager in the service account's place, and the project also gets an Upload Task ([Adding a provider in the executor design](#adding-a-provider-in-the-executor-design)).
 
 ## Before you start
 
-- **A data manager.** A [certified](../reference/glossary.md#certified-user) Synapse user, named by the bucket's [`data_manager_id`](../reference/schemas.md#bucket.data_manager_id), whose consent the executors act on. No long-lived token of theirs is stored: each run's tokens sit in a secret of that run alone, which Cleanup deletes once the run stops ([The data manager is the boundary](../how-it-works/access.md#the-data-manager-is-the-boundary)).
-- **The environment's executors**, deployed and registered in Synapse, each OAuth client with the exchange policy that ACT writes for it: [`rapid-infra-apply` and `rapid-intake`](../reference/glossary.md#executor) ([Register the executors](deploy.md#register-the-executors)).
-- **A sidecar schema**, registered in Synapse as a [JSON schema](https://rest-docs.synapse.org/rest/#org.sagebionetworks.repo.web.controller.JsonSchemaController), whose `$id` the project's [`sidecar_schema_id`](../reference/schemas.md#project.sidecar_schema_id) names.
-  Synapse validates a submitted sidecar against it whole, except each top-level array that the schema declares with `items` and nothing else that sees the array as a whole, which it validates an entry at a time.
-  Only such arrays may take a sidecar past 1 MiB, so declare `distribution` and `subjects` that way.
+- **A service account.** A [certified](../reference/glossary.md#certified-user) Synapse user, named by the bucket's [`service_account_id`](../reference/schemas.md#bucket.service_account_id), as whom the deploy creates the bucket's project and storage locations. One account can serve many buckets.
+- **The service account's token.** A [personal access token](../reference/glossary.md#personal-access-token) of the service account, under its Synapse user ID in the environment's `SYNAPSE_SERVICE_ACCOUNT_TOKENS` secret ([Prepare a new account](deploy.md#prepare-a-new-account)). The deploy checks each token against its account first, and stops when a service account has no token or another user's.
 - **The example to copy from**, [Adding a provider](../reference/schemas.md#adding-a-provider) in the configuration reference, with a comment on each key.
 
 !!! warning "Never create the provider's Synapse project by hand"
     A project made by hand stores uploads in Synapse's default storage until an apply makes the bucket its only upload destination.
-    The apply executor creates a project and never adopts one, and the intake executor refuses a project that the data manager did not create.
+    An apply creates a project and never adopts one.
 
 ## 1. Declare the provider
 
 1. Copy the example's [`BUCKETS`](../reference/schemas.md#awsconfig.buckets) entry into [`config/aws/<env>.yaml`](../reference/schemas.md#awsconfig), and set:
+    - [`bucket_name`](../reference/schemas.md#bucket.bucket_name), a name no other S3 bucket has;
+    - [`service_account_id`](../reference/schemas.md#bucket.service_account_id), the service account's Synapse user ID;
+    - optionally [`synapse_owners`](../reference/schemas.md#bucket.synapse_owners), the other principals that may create a [storage location](../reference/glossary.md#storage-location) on the bucket.
+2. Copy the example's [`projects`](../reference/schemas.md#synapsetemplate.projects) entry into [`config/synapse/<env>.yaml`](../reference/schemas.md#synapsetemplate), and set:
+    - [`name`](../reference/schemas.md#project.name), a project name that no other Synapse project has;
+    - [`bucket`](../reference/schemas.md#project.bucket), `$ref.BucketName.<bucket_name>`;
+    - [`sts_acl`](../reference/schemas.md#project.sts_acl), the uploaders at [`edit_delete`](../reference/schemas.md#acl.edit_delete), the only level at which Synapse issues [upload credentials](../reference/glossary.md#upload-credentials);
+    - [`project_acl`](../reference/schemas.md#project.project_acl), the principals that read the project.
+
+The keys that the example marks executor design, [`sidecar_schema_id`](../reference/schemas.md#project.sidecar_schema_id), [`assignee`](../reference/schemas.md#project.assignee), [`attestation_text_version`](../reference/schemas.md#project.attestation_text_version), [`next_task_template`](../reference/schemas.md#project.next_task_template), [`report_acl`](../reference/schemas.md#project.report_acl), [`notify`](../reference/schemas.md#project.notify), [`submissions_folder`](../reference/schemas.md#project.submissions_folder) and [`control_project_id`](../reference/schemas.md#synapsetemplate.control_project_id), are read only for a data manager's bucket.
+
+Write each principal under [`team_ids`](../reference/schemas.md#principals.team_ids) or [`user_ids`](../reference/schemas.md#principals.user_ids).
+rapid-infra creates no team: an ACL names teams that exist in Synapse.
+
+**Example:** `dev`'s provider, the entries under [`BUCKETS`](../reference/schemas.md#awsconfig.buckets) and [`projects`](../reference/schemas.md#synapsetemplate.projects) of [`config/aws/dev.yaml`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/config/aws/dev.yaml) and [`config/synapse/dev.yaml`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/config/synapse/dev.yaml).
+
+```yaml title="config/aws/dev.yaml"
+BUCKETS:
+  # Globally unique S3 bucket name (lowercase, digits, dashes), and how config/synapse/dev.yaml
+  # refers to it
+  - bucket_name: rapid-dev-provider-example
+    # The bucket's service account: the certified Synapse user that CI sets up this bucket's
+    # project as, with its token from the dev environment's SYNAPSE_SERVICE_ACCOUNT_TOKENS secret.
+    # It is added to owner.txt, and creates the bucket's storage locations, since only a storage
+    # location's creator can register files in it. One account can serve many buckets
+    service_account_id: "3631461"  # rapid-dev-infra-service
+    # Synapse teams and users written to owner.txt (the service account is added for you)
+    synapse_owners:
+      team_ids: [3627882]  # "RAPID Test" team
+```
+
+```yaml title="config/synapse/dev.yaml"
+projects:
+  - name: RAPID dev provider example
+    bucket: $ref.BucketName.rapid-dev-provider-example
+    sts_folder: sts
+    project_acl:
+      edit:
+        team_ids: [3629180]  # ARPA-H RAPID FDNA mock data admins
+      edit_delete:
+        team_ids: [3453016]  # DPE (Sage Bionetworks Data Processing & Engineering)
+    sts_acl:
+      edit_delete:
+        team_ids: [3453016]  # DPE (Sage Bionetworks Data Processing & Engineering)
+```
+
+## 2. Deploy the bucket and its project
+
+=== "dev"
+
+    Open the pull request into [`dev`](deploy.md#environments), and merge it once its checks pass.
+
+=== "prod"
+
+    Add the entries to the [`prod`](deploy.md#environments) files in a pull request into `dev`.
+    The entries reach prod with the next `dev` → `prod` pull request ([Ship a change](deploy.md#ship-a-change)).
+
+**Result:** [`pr-check.yaml`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/.github/workflows/pr-check.yaml) runs the pre-commit hooks and the tests, which load every environment's config and test the Pulumi program with Pulumi's mocks ([`tests/unit/test_infra.py`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tests/unit/test_infra.py)).
+A [`$ref`](../reference/schemas.md#project.bucket) that names no bucket of the environment fails them, and so does a key that fails a check ([What the checks catch](change-config.md#what-the-checks-catch)).
+Merging runs [`infra/deploy.sh`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/deploy.sh) for the environment ([`aws-deploy.yaml`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/.github/workflows/aws-deploy.yaml)), with the environment's `SYNAPSE_SERVICE_ACCOUNT_TOKENS` secret ([What each deploy runs](deploy.md#what-each-deploy-runs)):
+
+1. [`pulumi up`](https://www.pulumi.com/docs/iac/cli/commands/pulumi_up/) of the stack `<env>` creates the bucket, its policy and its [`owner.txt`](../reference/glossary.md#owner-txt), which lists the bucket's [`synapse_owners`](../reference/schemas.md#bucket.synapse_owners) and its service account.
+2. [`infra/projects.py`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/projects.py) checks that the service account's token is that account's, applies the bucket's project as the service account, as the Pulumi stack `<env>-<bucket_name>` ([`src/synapse_stack.py`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/synapse_stack.py)), then checks that Synapse matches the project's template.
+
+### What the deploy makes { #what-the-deploy-makes }
+
+| Stack | Makes for the provider | Code |
+|---|---|---|
+| `<env>` | The provider bucket, named its [`bucket_name`](../reference/schemas.md#bucket.bucket_name), with Block Public Access, owner-enforced objects, SSE-S3 encryption, versioning, CORS for browser uploads from Synapse, and its [`owner.txt`](../reference/glossary.md#owner-txt). | [`provider_bucket`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/storage.py) |
+| `<env>` | The bucket's policy, which denies any request without TLS, lets Synapse's AWS accounts list, read and write the bucket, and makes upload sessions write-only ([What the bucket allows an upload](../how-it-works/access.md#what-the-bucket-allows-an-upload)). | [`provider_bucket`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/storage.py) |
+| `<env>` | A replication rule and role policy, to the environment's replica `rapid-<env>-replica-<account>` in us-west-2, with the role `rapid-<env>-replication`. | [`Replication`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/storage.py) |
+| `<env>` | The bucket's place in the audit trail `rapid-<env>-audit`, which records every read and write of its objects ([The audit trail](../how-it-works/observability.md#the-audit-trail)). | [`audit_trail`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/storage.py) |
+| `<env>-<bucket_name>` | The project, its `sts` folder, both storage locations, their upload destinations and both ACLs ([What connects the provider to Synapse](#what-connects-the-provider-to-synapse)). | [`synapseformation_template`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/synapse_template.py) |
+
+## What connects the provider to Synapse { #what-connects-the-provider-to-synapse }
+
+Each Synapse object below is one resource of the project's template, which [`infra/projects.py`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/projects.py) applies as the bucket's service account.
+
+| Synapse object | Connects to | Synapse's docs |
+|---|---|---|
+| The project, [`project`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/synapse_template.py) | its upload destination | [Project](https://rest-docs.synapse.org/rest/org/sagebionetworks/repo/model/Project.html) |
+| The project's [storage location](../reference/glossary.md#storage-location) without STS, [`bucket_location`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/synapse_template.py) | the provider bucket, whose [`owner.txt`](../reference/glossary.md#owner-txt) lists the location's creator, the service account | [ExternalS3StorageLocationSetting](https://rest-docs.synapse.org/rest/org/sagebionetworks/repo/model/project/ExternalS3StorageLocationSetting.html), [custom storage locations](https://help.synapse.org/docs/Custom-Storage-Locations.2048327803.html) |
+| The project's upload destination, [`project_uploads`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/synapse_template.py) | that storage location, the project's only one | [UploadDestinationListSetting](https://rest-docs.synapse.org/rest/org/sagebionetworks/repo/model/project/UploadDestinationListSetting.html) |
+| The folder [`sts_folder`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/synapse_template.py), and its ACL [`sts_folder_acl`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/synapse_template.py) | exactly [`sts_acl`](../reference/schemas.md#project.sts_acl)'s teams and users | [Folder](https://rest-docs.synapse.org/rest/org/sagebionetworks/repo/model/Folder.html), [AccessControlList](https://rest-docs.synapse.org/rest/org/sagebionetworks/repo/model/AccessControlList.html) |
+| The `sts` folder's STS storage location and upload destination, [`sts_location`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/synapse_template.py) and [`sts_uploads`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/synapse_template.py), the upload destination made after the folder's ACL | the provider bucket, whose policy makes the folder's upload credentials write-only | [STS storage locations](https://help.synapse.org/synapse-docs/compute-directly-on-data-in-synapse-or-s3) |
+| The project's ACL, [`project_acl`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/synapse_template.py) | exactly [`project_acl`](../reference/schemas.md#project.project_acl)'s teams and users, which exist in Synapse already | [AccessControlList](https://rest-docs.synapse.org/rest/org/sagebionetworks/repo/model/AccessControlList.html), [teams](https://help.synapse.org/synapse-docs/teams) |
+
+## What the provider's contributors then have
+
+The contributors have the project and its [`sts`](../reference/glossary.md#sts-folder) folder, shared as [`project_acl`](../reference/schemas.md#project.project_acl) and [`sts_acl`](../reference/schemas.md#project.sts_acl) say.
+Each principal at [`edit_delete`](../reference/schemas.md#acl.edit_delete) on the `sts` folder gets [upload credentials](../reference/glossary.md#upload-credentials) for the bucket from it, which create objects and never read, replace or delete one ([What the bucket allows an upload](../how-it-works/access.md#what-the-bucket-allows-an-upload)).
+
+## Adding a provider in the executor design { #adding-a-provider-in-the-executor-design }
+
+In an environment whose [`SYNAPSE.executors`](../reference/schemas.md#awsconfig.synapse.executors) registers the executors ([Intake runs in the executor design](../how-it-works/index.md#the-executor-design)), a bucket names its [data manager](../reference/glossary.md#data-manager) in the service account's place.
+The data manager then sets up the project and saves its Upload Task, which gives the provider's contributors everything they need to send a batch.
+
+**The example.** Each step ends with the provider `rapid-local-provider` of the [local stack](local.md), deployed and set up on 2026-12-13.
+Its commands and outputs are real, and its IDs are the local Synapse's and LocalStack's.
+
+### What the executor design needs
+
+- **A data manager.** A [certified](../reference/glossary.md#certified-user) Synapse user, named by the bucket's [`data_manager_id`](../reference/schemas.md#bucket.data_manager_id), whose consent the executors act on. No long-lived token of theirs is stored: each run's tokens sit in a secret of that run alone, which Cleanup deletes once the run stops ([The data manager is the boundary](../how-it-works/access.md#the-data-manager-is-the-boundary)). The intake executor refuses a project that the data manager did not create.
+- **The environment's executors**, deployed and registered in Synapse, each OAuth client with the exchange policy that ACT writes for it: [`rapid-infra-apply` and `rapid-intake`](../reference/glossary.md#executor) ([Register the executors](deploy.md#register-the-executors)).
+- **A sidecar schema**, registered in Synapse as a [JSON schema](https://rest-docs.synapse.org/rest/#org.sagebionetworks.repo.web.controller.JsonSchemaController), whose `$id` the project's [`sidecar_schema_id`](../reference/schemas.md#project.sidecar_schema_id) names.
+  Synapse validates a submitted sidecar against it whole, except each top-level array that the schema declares with `items` and nothing else that sees the array as a whole, which it validates an entry at a time.
+  Only such arrays may take a sidecar past 1 MiB, so declare `distribution` and `subjects` that way.
+
+### 1. Declare a data manager's provider
+
+1. Copy the example's [`BUCKETS`](../reference/schemas.md#awsconfig.buckets) entry into [`config/aws/<env>.yaml`](../reference/schemas.md#awsconfig), with [`data_manager_id`](../reference/schemas.md#bucket.data_manager_id) in the place of [`service_account_id`](../reference/schemas.md#bucket.service_account_id), and set:
     - [`bucket_name`](../reference/schemas.md#bucket.bucket_name), a name no other S3 bucket has;
     - [`data_manager_id`](../reference/schemas.md#bucket.data_manager_id), the data manager's Synapse user ID;
     - [`source_id`](../reference/schemas.md#bucket.source_id) and [`contributor_id`](../reference/schemas.md#bucket.contributor_id), the values every sidecar for the bucket must carry;
@@ -35,9 +142,6 @@ Its commands and outputs are real, and its IDs are the local Synapse's and Local
     - [`project_acl`](../reference/schemas.md#project.project_acl), the contributors at [`view`](../reference/schemas.md#acl.view) or [`download`](../reference/schemas.md#acl.download), since Synapse shows a task's runs only to a principal that can read its project, and anyone else who reads the project;
     - optionally [`attestation_text_version`](../reference/schemas.md#project.attestation_text_version), the attestation text version that the contributors accept with each submission;
     - optionally [`report_acl`](../reference/schemas.md#project.report_acl), [`notify`](../reference/schemas.md#project.notify) and [`next_task_template`](../reference/schemas.md#project.next_task_template).
-
-Write each principal under [`team_ids`](../reference/schemas.md#principals.team_ids) or [`user_ids`](../reference/schemas.md#principals.user_ids).
-rapid-infra creates no team: an ACL names teams that exist in Synapse.
 
 **Example:** the local stack's two files, as [`tools/local_stack.py setup`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/local_stack.py) writes them, with a comment on every value.
 The provider's own entries are the one under [`BUCKETS`](../reference/schemas.md#awsconfig.buckets) and the one under [`projects`](../reference/schemas.md#synapsetemplate.projects).
@@ -91,20 +195,12 @@ projects:  # one Synapse project per provider bucket
       - 3412394  # local-contributor
 ```
 
-## 2. Deploy the AWS resources
+### 2. Deploy the AWS resources
 
-=== "dev"
+Deploy the environment from a laptop with [`infra/deploy.sh`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/deploy.sh) ([Deploy from a laptop](deploy.md#deploy-from-a-laptop)), or the local stack with [`tools/local_stack.py up`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/local_stack.py) ([Running the local stack](local.md)).
 
-    Open the pull request into [`dev`](deploy.md#environments), and merge it once its checks pass.
-
-=== "prod"
-
-    Add the entries to the [`prod`](deploy.md#environments) files in a pull request into `dev`.
-    The entries reach prod with the next `dev` → `prod` pull request ([Ship a change](deploy.md#ship-a-change)).
-
-**Result:** [`pr-check.yaml`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/.github/workflows/pr-check.yaml) runs the pre-commit hooks and the tests, which load every environment's config and test the Pulumi program with Pulumi's mocks ([`tests/unit/test_infra.py`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tests/unit/test_infra.py)).
-A [`$ref`](../reference/schemas.md#project.bucket) that names no bucket of the environment fails them, and so does a key that fails a check ([What the checks catch](change-config.md#what-the-checks-catch)).
-Merging runs [`pulumi up`](https://www.pulumi.com/docs/iac/cli/commands/pulumi_up/) for the environment ([`aws-deploy.yaml`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/.github/workflows/aws-deploy.yaml)), which creates the bucket, its policy and its [`owner.txt`](../reference/glossary.md#owner-txt), and gives the state machines the project's settings.
+**Result:** [`pulumi up`](https://www.pulumi.com/docs/iac/cli/commands/pulumi_up/) creates the bucket, its policy and its [`owner.txt`](../reference/glossary.md#owner-txt), which lists the data manager, and gives the state machines the project's settings.
+[`infra/projects.py`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/projects.py) applies no project of a data manager's bucket: the apply executor does ([Set up the Synapse project](#3-set-up-the-synapse-project)).
 
 **Example:** the local stack, deployed again with [`pulumi up`](https://www.pulumi.com/docs/iac/cli/commands/pulumi_up/), changes nothing.
 
@@ -123,7 +219,7 @@ Resources:
     95 unchanged
 ```
 
-### What the deploy makes { #what-the-deploy-makes }
+#### What the executor design deploys { #what-the-executor-design-deploys }
 
 The stack's 94 resources, and the stack itself, grouped by kind.
 Every name starts with the environment's prefix, `rapid-local`, but a provider bucket's, which is its [`bucket_name`](../reference/schemas.md#bucket.bucket_name), and the run explorer's, `customWidget-rapid-local-explorer`.
@@ -133,14 +229,14 @@ Every name starts with the environment's prefix, `rapid-local`, but a provider b
 | Buckets | The provider's `rapid-local-provider`, the [results bucket](../reference/glossary.md#results-bucket) `rapid-local-results-000000000000` and the replica `rapid-local-replica-000000000000`, each with Block Public Access, owner-enforced objects, SSE-S3 encryption and versioning. The provider's bucket also has CORS for browser uploads from Synapse and its [`owner.txt`](../reference/glossary.md#owner-txt), `3412393`; the results bucket has a lifecycle rule for `runs/`. | [`provider_bucket`, `secure_bucket`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/storage.py), [`infra/__main__.py`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/__main__.py) |
 | Bucket policies | One per bucket, each denying any request without TLS. The provider's also lets Synapse's AWS accounts list, read and write it, and makes upload sessions write-only ([What the bucket allows an upload](../how-it-works/access.md#what-the-bucket-allows-an-upload)). | [`provider_bucket`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/storage.py) |
 | Replication | The role `rapid-local-replication`, and a replication rule and role policy for each of the provider, results and Pulumi state buckets, to the replica in us-west-2. | [`Replication`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/storage.py) |
-| KMS key | `token-key`, with the alias `alias/rapid-local-tokens`: the key of every run's token secret, rotated yearly. | [`Executors`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/executor.py) |
-| Functions | `rapid-local-invoke`, `-prepare`, `-resolve-storage`, `-sync`, `-finalize`, `-cleanup`, `-cirro-qc-stub` and `customWidget-rapid-local-explorer`, each with its own role and role policy, a 365-day log group and an errors alarm. | [`function`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/functions.py), [`Executors`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/executor.py) |
+| KMS key | `token-key`, with the alias `alias/rapid-local-tokens`: the key of every run's token secret, rotated yearly. | [`token_key`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/executor.py) |
+| Functions | `rapid-local-invoke`, `-prepare`, `-resolve-storage`, `-sync`, `-finalize`, `-cleanup`, `-cirro-qc-stub` and `customWidget-rapid-local-explorer`, each with its own role and role policy, a 365-day log group and an errors alarm. | [`function`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/functions.py), [`intake_functions`, `front_doors`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/executor.py), [`explorer`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/dashboard.py) |
 | Function URLs | `invoke-url`, Invoke's, which is the stack output [`invokeUrl`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/__main__.py), and `cirro-qc-stub-url`, the output [`cirroStubUrl`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/__main__.py). Each has two permissions that let any caller reach it, since the subject token in each call authenticates it. | [`_public_url`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/executor.py) |
-| State machine | `rapid-local-intake`, with its role `rapid-local-states`, and a 365-day log group for each of the intake and apply state machines. | [`intake_definition`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/executor.py) |
-| EventBridge | `rapid-local-run-stopped`, which invokes Cleanup for every stopped execution, and `rapid-local-run-failed`, which emails each failed one to the alarm topic, with their targets. | [`Executors`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/executor.py) |
-| Queue | `rapid-local-cleanup-dlq`, Cleanup's dead-letter queue and on-failure destination, with its policy. | [`Executors`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/executor.py) |
-| Alarms | Ten: each function's errors alarm, and the queue's depth and age alarms. They notify the topic `rapid-local-alarms`, which has its own policy. The dashboard `rapid-local` shows them. | [`function`, `queue_age_alarm`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/functions.py), [`dashboard`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/dashboard.py) |
-| Secrets | None in the stack. Each executor's client secret, `rapid-local/executor/<executorId>`, is made outside it ([Register the executors](deploy.md#register-the-executors)), and Invoke makes each run's token secret, `rapid-local/run/<executorId>/<run ID>`, for that run alone. | [`Executors`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/executor.py) |
+| State machine | `rapid-local-intake`, with its role `rapid-local-states`, and a 365-day log group for each of the intake and apply state machines. | [`state_machines`, `intake_definition`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/executor.py) |
+| EventBridge | `rapid-local-run-stopped`, which invokes Cleanup for every stopped execution, and `rapid-local-run-failed`, which emails each failed one to the alarm topic, with their targets. | [`front_doors`, `failed_runs`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/executor.py) |
+| Queue | `rapid-local-cleanup-dlq`, Cleanup's dead-letter queue and on-failure destination, with its policy. | [`front_doors`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/executor.py) |
+| Alarms | Ten: each function's errors alarm, and the queue's depth and age alarms. They notify the topic `rapid-local-alarms`, which has its own policy. The dashboard `rapid-local` shows them. | [`function`, `queue_age_alarm`, `alarm_topic`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/functions.py), [`dashboard`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/dashboard.py) |
+| Secrets | None in the stack. Each executor's client secret, `rapid-local/executor/<executorId>`, is made outside it ([Register the executors](deploy.md#register-the-executors)), and Invoke makes each run's token secret, `rapid-local/run/<executorId>/<run ID>`, for that run alone. | [`front_doors`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/executor.py) |
 
 A stack whose [`SYNAPSE.executors`](../reference/schemas.md#awsconfig.synapse.executors) has `rapid-infra-apply` also has the apply executor: its ECR repository and image, its function and its state machine.
 
@@ -259,7 +355,7 @@ A stack whose [`SYNAPSE.executors`](../reference/schemas.md#awsconfig.synapse.ex
     metricAlarm  sync-errors  rapid-local-sync-errors
     ```
 
-## 3. Set up the Synapse project
+### 3. Set up the Synapse project
 
 As the bucket's data manager, with a token of theirs in `SYNAPSE_AUTH_TOKEN`, run [`tools/data_manager.py`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/data_manager.py) `apply`:
 
@@ -269,7 +365,7 @@ python tools/data_manager.py --env <env> --bucket <bucket_name> apply
 
 **Result:** the script saves the bucket's config task in the environment's [`control_project_id`](../reference/schemas.md#synapsetemplate.control_project_id), with the `dataType` `config:<bucket_name>`, starts a run of it, and prints the run.
 Synapse invokes the apply executor, [`rapid-infra-apply`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/lambda_apply/apply.py), for that run, and the executor acts for the data manager on that run only.
-It applies the project's synapseformation template ([`synapseformation_template`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/synapse_template.py)), then checks that Synapse matches it.
+It applies the project's synapseformation template ([`synapseformation_template`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/synapse_template.py)) as the Pulumi stack `<env>-<bucket_name>` ([`src/synapse_stack.py`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/synapse_stack.py)), then checks that Synapse matches it.
 Run it again after each change to the project's config.
 
 **Example:** the local stack has no apply executor, so [`tools/local_stack.py project`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/local_stack.py) applies the same template as the data manager.
@@ -289,7 +385,7 @@ Resources:
 project syn9602620, folders {'data': 'syn9602624', 'submissions': 'syn9602622', 'reports': 'syn9602623', 'sts': 'syn9602621'}: {'create': 1, 'same': 12, 'update': 1}
 ```
 
-## 4. Save the Upload Task
+### 4. Save the Upload Task
 
 Once the apply run has completed, save the project's [Upload Task](../reference/glossary.md#upload-task) as the data manager, with `upload-task`:
 
@@ -314,7 +410,7 @@ $ SYNAPSE_AUTH_TOKEN=<the data manager's token> python tools/data_manager.py --e
   "nextTaskTemplate": {"dataType": "qc:${sourceId}:${batchId}", "executorId": "cirro-qc-stub"}}, ...}
 ```
 
-## What connects the provider to Synapse { #what-connects-the-provider-to-synapse }
+### What connects a data manager's provider to Synapse { #what-connects-in-the-executor-design }
 
 Each Synapse object below is one resource of the project's template, or one object that the data manager or the executors' registration saves, and each one points at an AWS resource of the stack.
 
@@ -389,12 +485,12 @@ flowchart LR
     invoke -- "starts" --> sm
 ```
 
-## What the provider's contributors then have
+### What the contributors then have
 
 The contributors have the project, its [`sts`](../reference/glossary.md#sts-folder), [`submissions`](../reference/glossary.md#submissions-folder), `data` and [`intake-reports`](../reference/glossary.md#intake-reports-folder) folders, and its Upload Task, shared as [`project_acl`](../reference/schemas.md#project.project_acl), [`sts_acl`](../reference/schemas.md#project.sts_acl), [`report_acl`](../reference/schemas.md#project.report_acl) and [`assignee`](../reference/schemas.md#project.assignee) say.
 Each contributor needs the `sts` folder's ID and the Upload Task's ID ([Your values](../contribute/index.md#your-values)).
 [Before you start](../contribute/index.md#preconditions) lists what each contributor needs, and [Uploading, submitting and reading are separate grants](../how-it-works/access.md#uploading-submitting-and-reading-are-separate-grants) what each grant gives.
 
-## Run it locally
+### Run it locally
 
 [Running the local stack](local.md) deploys this example's stack on LocalStack, sets up its project in a local Synapse, and sends a batch through it, with one command.
