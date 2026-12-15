@@ -1,0 +1,135 @@
+"""
+Upload a directory of files to a RAPID provider bucket with Synapse STS credentials:
+
+    pip install -r tools/requirements.txt
+    export SYNAPSE_AUTH_TOKEN=<personal access token>
+    python tools/contribute.py --sts-folder syn123 ./my-batch <sourceId>/<batchId>
+
+Uploads every file under ./my-batch to s3://<bucket>/<sourceId>/<batchId>/<relative path>, the
+RDDC batch location (https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar), and
+leaves out hidden files. Needs edit and delete access to the project's STS folder (syn123),
+which Synapse requires for read-write STS credentials. Logs in with SYNAPSE_AUTH_TOKEN, else
+~/.synapseConfig.
+
+Uploads never replace a file: each is created only where no object is (If-None-Match: *), as the
+bucket requires. Run again, the command skips the files already in the bucket.
+"""
+
+import argparse
+import os
+from pathlib import Path
+
+import boto3
+import synapseclient
+from botocore.exceptions import ClientError
+from synapseclient.models import Folder
+
+ACL = "bucket-owner-full-control"  # Synapse's STS credentials require it on every write
+PART_SIZE = 64 * 1024 * 1024  # a larger file goes up in parts of this size
+MAX_PARTS = 10_000  # S3's limit, which a very large file's parts grow to stay under
+ATTEMPTS = 3  # for a write that conflicts with another in flight (409)
+
+
+def contribute(syn, sts_folder_id: str, local_dir, prefix: str) -> str:
+    """Upload local_dir to prefix in the STS folder's bucket. Returns the batch's S3 URL."""
+    local_dir, prefix = Path(local_dir), prefix.strip("/")
+    if not prefix:
+        raise ValueError("The batch location must not be the bucket root")
+
+    # 1. Get read-write STS credentials from the STS folder (valid 12 hours)
+    token = Folder(id=sts_folder_id).get_sts_storage_token(
+        permission="read_write", output_format="json", synapse_client=syn
+    )
+    s3 = boto3.client(
+        "s3",
+        aws_access_key_id=token["accessKeyId"],
+        aws_secret_access_key=token["secretAccessKey"],
+        aws_session_token=token["sessionToken"],
+    )
+    bucket = token["bucket"]
+
+    # 2. Upload every file, keeping its relative path, but no hidden file such as .DS_Store
+    files = sorted(
+        p
+        for p in local_dir.rglob("*")
+        if p.is_file() and not any(part.startswith(".") for part in p.relative_to(local_dir).parts)
+    )
+    for path in files:
+        key = f"{prefix}/{path.relative_to(local_dir).as_posix()}"
+        if _create(s3, path, bucket, key):
+            print(f"uploaded s3://{bucket}/{key}")
+        else:
+            print(f"skipped s3://{bucket}/{key}: it is in the bucket, and uploads never replace it")
+    return f"s3://{bucket}/{prefix}/"
+
+
+def _create(s3, path: Path, bucket: str, key: str) -> bool:
+    """Upload path to key only where no object is; False if one is (412)."""
+    for attempt in range(1, ATTEMPTS + 1):
+        try:
+            if path.stat().st_size <= PART_SIZE:
+                with path.open("rb") as f:
+                    s3.put_object(Bucket=bucket, Key=key, Body=f, ACL=ACL, IfNoneMatch="*")
+            else:
+                _create_in_parts(s3, path, bucket, key)
+            return True
+        except ClientError as e:
+            code = e.response["Error"]["Code"]
+            if code == "PreconditionFailed":
+                return False
+            if code != "ConditionalRequestConflict" or attempt == ATTEMPTS:
+                raise
+
+
+def _create_in_parts(s3, path: Path, bucket: str, key: str) -> None:
+    """
+    A multipart upload whose completion carries If-None-Match: * (CreateMultipartUpload and
+    UploadPart take no such header). A failed one is abandoned, so no parts are left behind.
+    """
+    # ponytail: parts go up one at a time; send them from a thread pool if large files are slow
+    size = max(PART_SIZE, -(-path.stat().st_size // MAX_PARTS))
+    upload_id = s3.create_multipart_upload(Bucket=bucket, Key=key, ACL=ACL)["UploadId"]
+    try:
+        parts = []
+        with path.open("rb") as f:
+            for number, chunk in enumerate(iter(lambda: f.read(size), b""), 1):
+                part = s3.upload_part(
+                    Bucket=bucket, Key=key, UploadId=upload_id, PartNumber=number, Body=chunk
+                )
+                parts.append({"PartNumber": number, "ETag": part["ETag"]})
+        s3.complete_multipart_upload(
+            Bucket=bucket,
+            Key=key,
+            UploadId=upload_id,
+            MultipartUpload={"Parts": parts},
+            IfNoneMatch="*",
+        )
+    except BaseException:
+        s3.abort_multipart_upload(Bucket=bucket, Key=key, UploadId=upload_id)
+        raise
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0].strip())
+    parser.add_argument("--sts-folder", required=True, help="the project's STS folder synID")
+    parser.add_argument(
+        "--endpoint",
+        default="https://repo-prod.prod.sagebase.org",
+        help="the Synapse stack's base URL (SYNAPSE.endpoint)",
+    )
+    parser.add_argument("local_dir", help="the directory to upload")
+    parser.add_argument("prefix", help="the batch location in the bucket: <sourceId>/<batchId>")
+    args = parser.parse_args()
+
+    syn = synapseclient.Synapse(
+        repoEndpoint=f"{args.endpoint}/repo/v1",
+        authEndpoint=f"{args.endpoint}/auth/v1",
+        fileHandleEndpoint=f"{args.endpoint}/file/v1",
+    )
+    # An exported SYNAPSE_AUTH_TOKEN wins: synapseclient would otherwise use ~/.synapseConfig
+    syn.login(authToken=os.environ.get("SYNAPSE_AUTH_TOKEN"))
+    print(f"uploaded the batch to {contribute(syn, args.sts_folder, args.local_dir, args.prefix)}")
+
+
+if __name__ == "__main__":
+    main()

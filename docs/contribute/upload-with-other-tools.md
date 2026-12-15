@@ -36,6 +36,25 @@ Three details catch uploads out:
 
 Write only inside the batch's folder, [`s3://<bucket>/<sourceId>/<batchId>/`](https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar).
 
+=== "contribute.py"
+
+    [`tools/contribute.py`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/contribute.py) gets the credentials and uploads every file of a local folder with both settings. It leaves out hidden files, skips a file already in the bucket, and sends a large file in parts.
+
+    1. Download [`contribute.py`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/contribute.py) and [`requirements.txt`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/requirements.txt), then install what the script needs:
+
+        ```shell
+        pip install -r requirements.txt
+        ```
+
+    2. Upload the batch's local folder to the batch's folder in the bucket, with your token and the `sts` folder's Synapse ID:
+
+        ```shell
+        export SYNAPSE_AUTH_TOKEN=<personal access token>
+        python contribute.py --sts-folder syn123 ./my-batch example-source/batch-01
+        ```
+
+        **Result:** the script prints `uploaded s3://<bucket>/<key>` for each file it sends, and `skipped s3://<bucket>/<key>` for each file already in the bucket.
+
 === "AWS CLI v2"
 
     1. Print the credentials with [`Folder.get_sts_storage_token`](https://python-docs.synapse.org/en/stable/reference/experimental/sync/folder/#synapseclient.models.Folder.get_sts_storage_token):

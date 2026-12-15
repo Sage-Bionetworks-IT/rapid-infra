@@ -33,7 +33,7 @@ This page lists what you need before the first upload, the values every batch ta
 
 ## Next
 
-[Uploading a batch](upload-with-other-tools.md): get the credentials, then upload the batch's files with the AWS CLI or boto3.
+[Uploading a batch](upload-with-other-tools.md): get the credentials, then upload the batch's files with [`tools/contribute.py`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/contribute.py), the AWS CLI or boto3.
 
 [bucket_name]: ../reference/schemas.md#bucket.bucket_name
 [edit_delete]: ../reference/schemas.md#acl.edit_delete

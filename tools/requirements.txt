@@ -1,0 +1,3 @@
+# tools/contribute.py and tools/contribute_mock_data.py
+synapseclient==4.15.0
+boto3>=1.40

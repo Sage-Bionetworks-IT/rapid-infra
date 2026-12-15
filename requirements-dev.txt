@@ -2,3 +2,5 @@ pre-commit~=4.3
 pytest~=8.4
 # Builds the GitHub Pages site (mkdocs.yml)
 zensical==0.1.6
+# The tools' own dependencies, for their unit tests
+-r tools/requirements.txt

@@ -33,7 +33,7 @@ It reads two YAML files per environment, [`config/aws/<env>.yaml`](config/aws/) 
 | [`src/`](src/) | The config's loader and schema checks, the Synapse template's compiler, and `synapse_stack.py`, which applies a Synapse project |
 | [`config/`](config/) | The YAML config, one pair of files per environment |
 | [`schema/`](schema/) | The config's JSON Schemas, and the files generated from them |
-| [`tools/`](tools/) | `make_schema_docs.py`, which writes the generated schema files, and `setup.sh` |
+| [`tools/`](tools/) | `contribute.py`, which uploads a folder to a provider bucket with Synapse STS credentials; `contribute_mock_data.py`, which uploads the mock FHIR dataset to dev with it; `make_schema_docs.py`, which writes the generated schema files; and `setup.sh` |
 | [`docs/`](docs/) | The documentation site, built with [Zensical](https://zensical.org/) ([`mkdocs.yml`](mkdocs.yml)) |
 | [`tests/`](tests/) | The unit tests, the Pulumi program's included |
 
