@@ -52,7 +52,7 @@ The keys of [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rap
 |---|---|---|---|
 | <a id="awsconfig.aws_account"></a>`AWS_ACCOUNT` | string<br>matches `^[0-9]{12}$` |  | **AWS account.** The AWS account ID the environment deploys to: a deploy with credentials for any other account fails. Unset, the deploy's credentials choose the account. Example: `"123456789012"`. |
 | <a id="awsconfig.tags"></a>`TAGS` | map of string<br>each value at most 256 characters | `{"CostCenter": "RAPID - ARPA-H - BP01 / 126500"}` | **Tags.** Tags added to every resource. |
-| <a id="awsconfig.data_store_tags"></a>`DATA_STORE_TAGS` | map of string<br>each value matches `^[A-Za-z0-9 +=._:/@-]*$`<br>each value at most 256 characters | `{"VantaContainsUserData": "true", "VantaUserDataStored": "Data provider contributions that can contain controlled access data"}` | **Data store tags.** Tags added to every bucket the stack makes, and to the replication role and the audit trail: the provider buckets hold contributed data, the replica holds a copy of it, and the audit trail's log files list its file paths. |
+| <a id="awsconfig.data_store_tags"></a>`DATA_STORE_TAGS` | map of string<br>each value matches `^[A-Za-z0-9 +=._:/@-]*$`<br>each value at most 256 characters | `{"VantaContainsUserData": "true", "VantaUserDataStored": "Data provider contributions that can contain controlled access data"}` | **Data store tags.** Tags added to every bucket the stack makes, and to the audit trail: the provider buckets hold contributed data, and the audit trail's log files list its file paths. |
 | <a id="awsconfig.synapse"></a>`SYNAPSE` (required) | object |  | **Synapse.** The Synapse stack the environment works with: its endpoint and its AWS accounts. |
 | <a id="awsconfig.synapse.endpoint"></a>`SYNAPSE.endpoint` (required) | string<br>matches `^https://[^/?#]+$` | `"https://repo-prod.prod.sagebase.org"` | **Endpoint.** The Synapse stack's base URL: its REST API is at `/repo/v1`. CI applies each project there, and checks each service account's token there first (`infra/projects.py`). Example: `"https://repo-prod.dev.sagebase.org"`. |
 | <a id="awsconfig.synapse.aws_account_ids"></a>`SYNAPSE.aws_account_ids` (required) | array of string<br>at least 1 items<br>no duplicates<br>each matches `^[0-9]{12}$` | `["325565585839"]` | **Synapse's AWS accounts.** The AWS account IDs of the Synapse stacks that read and write the provider buckets for Synapse uploads and downloads: <https://help.synapse.org/docs/Custom-Storage-Locations.2048327803.html> |
@@ -68,7 +68,7 @@ The keys of [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rap
 
 **Audit.** [`AUDIT`](#awsconfig.audit): the audit trail of the buckets that hold controlled data.
 
-- CloudTrail records every read and write of the objects of the provider buckets and the replica, their S3 data events in every region, in the stack's audit bucket, which S3 Object Lock keeps from any change or delete for [`retention_days`](#audit.retention_days).
+- CloudTrail records every read and write of the objects of the provider buckets, their S3 data events, in the stack's audit bucket, which S3 Object Lock keeps from any change or delete for [`retention_days`](#audit.retention_days).
 - The audit bucket is a stand-in for delivering these events to log-central, which IT-5276 tracks (PSI-258 REQ-06).
 
 | Field | Type | Default | Description |

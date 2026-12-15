@@ -3,7 +3,7 @@
 rapid-infra gives each RAPID provider its own S3 bucket, connected to its own Synapse project, against production Synapse.
 
 1. Two YAML files per environment declare each provider: a [`BUCKETS`](config/aws/) entry and a [`projects`](config/synapse/) entry.
-2. A merge into the environment's branch deploys the provider's bucket, the replica and the audit trail with Pulumi, then applies the provider's Synapse project as the bucket's service account.
+2. A merge into the environment's branch deploys the provider's bucket and the audit trail with Pulumi, then applies the provider's Synapse project as the bucket's service account.
 3. A contributor uploads a batch's files to the bucket, with read-write STS credentials from the project's `sts` folder. The bucket accepts each new file, and refuses any upload that would read, delete or overwrite an object.
 
 ## Documentation
@@ -19,7 +19,7 @@ The site, [sage-bionetworks-it.github.io/rapid-infra](https://sage-bionetworks-i
 
 ## How it deploys
 
-A [Pulumi](https://www.pulumi.com/docs/iac/) program, [`infra/`](infra/), deploys every AWS resource of an environment as one stack: the provider buckets, the replica bucket, and the audit bucket and its CloudTrail trail.
+A [Pulumi](https://www.pulumi.com/docs/iac/) program, [`infra/`](infra/), deploys every AWS resource of an environment as one stack: the provider buckets, and the audit bucket and its CloudTrail trail.
 It reads two YAML files per environment, [`config/aws/<env>.yaml`](config/aws/) and [`config/synapse/<env>.yaml`](config/synapse/), which the JSON Schemas in [`schema/src/`](schema/src/) validate.
 
 - **CI deploys.** A pull request into `dev` runs the tests and pre-commit hooks. Merging it runs [`infra/deploy.sh`](infra/deploy.sh) `dev` in the dev account, and a `dev` → `prod` pull request does the same for prod ([Deploying](https://sage-bionetworks-it.github.io/rapid-infra/develop/deploy.html)). The script deploys [`infra/state.yaml`](infra/state.yaml), runs `pulumi up --refresh --stack dev` with an AWS role, then runs [`infra/projects.py`](infra/projects.py).

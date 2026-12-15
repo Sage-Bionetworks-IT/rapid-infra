@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Audit",
-  "description": "`AUDIT`: the audit trail of the buckets that hold controlled data. CloudTrail records every read and write of the objects of the provider buckets and the replica, their S3 data events in every region, in the stack's audit bucket, which S3 Object Lock keeps from any change or delete for `retention_days`. The audit bucket is a stand-in for delivering these events to log-central, which IT-5276 tracks (PSI-258 REQ-06).",
+  "description": "`AUDIT`: the audit trail of the buckets that hold controlled data. CloudTrail records every read and write of the objects of the provider buckets, their S3 data events, in the stack's audit bucket, which S3 Object Lock keeps from any change or delete for `retention_days`. The audit bucket is a stand-in for delivering these events to log-central, which IT-5276 tracks (PSI-258 REQ-06).",
   "type": "object",
   "properties": {
     "object_lock_mode": {

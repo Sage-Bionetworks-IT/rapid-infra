@@ -85,20 +85,16 @@ Each bucket names its [service account](../reference/glossary.md#service-account
 
 ## Encryption and transport
 
-Every bucket of the stack, the provider buckets and the replica included:
+Every bucket of the stack:
 
 - **encrypts at rest** with S3-managed keys ([SSE-S3](https://docs.aws.amazon.com/AmazonS3/latest/userguide/UsingServerSideEncryption.html)), so Synapse's account signs uploads and downloads without a grant on this account's KMS keys;
 - **denies any request without TLS;**
 - **blocks public access,** and leaves the ownership of every object to the bucket owner;
-- **is versioned and replicated** to the replica bucket in another region, except the [audit bucket](../reference/glossary.md#audit-bucket).
-
-The audit bucket is the one exception: S3 replicates an Object Lock bucket only to another Object Lock bucket, so the audit bucket locks each log file instead ([The audit trail](#the-audit-trail)).
-A compliance check that every bucket replicates, such as Vanta's, may flag it.
+- **is versioned.**
 
 ## The audit trail
 
-The trail `rapid-<env>-audit` records every read and write of the objects of the provider buckets and the replica, their S3 data events, as CloudTrail log files in the [audit bucket](../reference/glossary.md#audit-bucket), `rapid-<env>-audit-<account>` ([`audit_trail`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/storage.py)).
-The replica holds a copy of the provider buckets' objects in another region, so the trail records every region.
+The trail `rapid-<env>-audit` records every read and write of the objects of the provider buckets, their S3 data events, as CloudTrail log files in the [audit bucket](../reference/glossary.md#audit-bucket), `rapid-<env>-audit-<account>` ([`audit_trail`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/storage.py)).
 Each event names the object, the action, the time, and the principal with its account and source address, whether a contributor's upload credentials, Synapse or anyone else.
 
 > **Note.** The audit bucket is a stand-in in the stack's own account.

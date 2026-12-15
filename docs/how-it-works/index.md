@@ -15,7 +15,6 @@ flowchart LR
     end
     subgraph aws["AWS: one Pulumi stack per environment"]
         B[("Provider bucket<br>owner.txt")]
-        R[("Replica,<br>another region")]
         A[("Audit bucket")]
     end
     subgraph synapse["Synapse: one Pulumi stack per bucket"]
@@ -25,7 +24,6 @@ flowchart LR
     CFG --> CI
     CI -- "pulumi up,<br>with an AWS role" --> B
     CI -- "infra/projects.py,<br>as the service account" --> P
-    B -- "replicates" --> R
     B -. "every read and write" .-> A
     C -- "asks for<br>upload credentials" --> P
     C -- "new files only" --> B
@@ -41,8 +39,7 @@ The stack reads [`config/aws/<env>.yaml`](../reference/schemas.md#awsconfig), an
 | Part of the stack | Holds | Code |
 |---|---|---|
 | One bucket per provider | The provider's data, its [bucket policy](access.md#what-the-bucket-allows-an-upload) and its [`owner.txt`](../reference/glossary.md#owner-txt) | [`provider_bucket`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/storage.py) |
-| The replica bucket | A copy of every provider bucket and of the state bucket, in `us-west-2` | [`Replication`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/storage.py) |
-| The [audit bucket](../reference/glossary.md#audit-bucket) and its trail | CloudTrail's record of every read and write of the objects of the provider buckets and the replica, each log file locked ([The audit trail](access.md#the-audit-trail)) | [`audit_trail`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/storage.py) |
+| The [audit bucket](../reference/glossary.md#audit-bucket) and its trail | CloudTrail's record of every read and write of the objects of the provider buckets, each log file locked ([The audit trail](access.md#the-audit-trail)) | [`audit_trail`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/storage.py) |
 
 Every bucket is hardened the same way ([Encryption and transport](access.md#encryption-and-transport)).
 [Adding a provider](../develop/add-a-provider.md) lists what one deploy makes for a provider.
@@ -64,7 +61,7 @@ Each provider's Synapse project is declared in [`config/synapse/<env>.yaml`](../
 
 | Part | Name | Holds |
 |---|---|---|
-| The state bucket | `rapid-<env>-pulumi-state-<account>` | The AWS stack's state under `/aws`, and the Synapse stacks' under `/synapse`. It replicates to the replica. |
+| The state bucket | `rapid-<env>-pulumi-state-<account>` | The AWS stack's state under `/aws`, and the Synapse stacks' under `/synapse` |
 | The secrets key | `alias/rapid-<env>-pulumi` | The KMS key of both kinds of stack's Pulumi secrets, rotated yearly |
 
 Both are kept when the stack is deleted or would replace them: a new key could not read the stacks' secrets, and the bucket holds the only record of what each stack made.

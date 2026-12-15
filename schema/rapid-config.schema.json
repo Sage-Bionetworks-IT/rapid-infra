@@ -52,7 +52,7 @@
     },
     "Audit": {
       "title": "Audit",
-      "description": "`AUDIT`: the audit trail of the buckets that hold controlled data. CloudTrail records every read and write of the objects of the provider buckets and the replica, their S3 data events in every region, in the stack's audit bucket, which S3 Object Lock keeps from any change or delete for `retention_days`. The audit bucket is a stand-in for delivering these events to log-central, which IT-5276 tracks (PSI-258 REQ-06).",
+      "description": "`AUDIT`: the audit trail of the buckets that hold controlled data. CloudTrail records every read and write of the objects of the provider buckets, their S3 data events, in the stack's audit bucket, which S3 Object Lock keeps from any change or delete for `retention_days`. The audit bucket is a stand-in for delivering these events to log-central, which IT-5276 tracks (PSI-258 REQ-06).",
       "type": "object",
       "properties": {
         "object_lock_mode": {
@@ -117,7 +117,7 @@
         },
         "DATA_STORE_TAGS": {
           "title": "Data store tags",
-          "description": "Tags added to every bucket the stack makes, and to the replication role and the audit trail: the provider buckets hold contributed data, the replica holds a copy of it, and the audit trail's log files list its file paths. The compliance tool Vanta reads them to classify the data.",
+          "description": "Tags added to every bucket the stack makes, and to the audit trail: the provider buckets hold contributed data, and the audit trail's log files list its file paths. The compliance tool Vanta reads them to classify the data.",
           "type": "object",
           "additionalProperties": {
             "title": "Tag value",
@@ -388,7 +388,7 @@
         },
         "DATA_STORE_TAGS": {
           "title": "Data store tags",
-          "description": "Tags added to every bucket the stack makes, and to the replication role and the audit trail: the provider buckets hold contributed data, the replica holds a copy of it, and the audit trail's log files list its file paths. The compliance tool Vanta reads them to classify the data.",
+          "description": "Tags added to every bucket the stack makes, and to the audit trail: the provider buckets hold contributed data, and the audit trail's log files list its file paths. The compliance tool Vanta reads them to classify the data.",
           "type": "object",
           "additionalProperties": {
             "title": "Tag value",

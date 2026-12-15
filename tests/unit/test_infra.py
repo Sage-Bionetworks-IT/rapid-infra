@@ -27,7 +27,6 @@ SYNAPSE_ACCOUNTS = yaml.safe_load((ROOT / "config/aws/base.yaml").read_text())["
 PREFIX = "rapid-dev"
 # config/aws/dev.yaml's bucket
 PROVIDER = "rapid-dev-provider-example"
-REPLICA = f"{PREFIX}-replica-{ACCOUNT}"
 AUDIT = f"{PREFIX}-audit-{ACCOUNT}"
 STATE = f"{PREFIX}-pulumi-state-{ACCOUNT}"
 AUDIT_TRAIL = f"arn:aws:cloudtrail:{REGION}:{ACCOUNT}:trail/{PREFIX}-audit"
@@ -127,9 +126,9 @@ def _for_bucket(resources, type_, bucket):
     return [r for r in resources[type_] if r.inputs.get("bucket") == bucket]
 
 
-def test_the_stack_has_the_provider_bucket_the_replica_and_the_audit_bucket(resources):
+def test_the_stack_has_the_provider_bucket_and_the_audit_bucket(resources):
     buckets = {b.inputs["bucket"] for b in resources["aws:s3/bucket:Bucket"]}
-    assert buckets == {PROVIDER, REPLICA, AUDIT}
+    assert buckets == {PROVIDER, AUDIT}
 
 
 def test_owner_txt_lists_the_owners_then_the_buckets_service_account(resources):
@@ -178,21 +177,7 @@ def test_every_bucket_is_hardened(resources):
         } in _statements(policy.inputs["policy"])
 
 
-def test_the_provider_and_state_buckets_replicate_to_the_replica(resources):
-    replicated = {
-        r.inputs["bucket"]: r.inputs["rules"]
-        for r in resources["aws:s3/bucketReplicationConfig:BucketReplicationConfig"]
-    }
-    # Not the audit bucket: an Object Lock bucket replicates only to another Object Lock bucket.
-    # The state bucket is infra/state.yaml's
-    assert set(replicated) == {PROVIDER, STATE}
-    for bucket, rules in replicated.items():
-        [rule] = rules
-        assert rule["status"] == "Enabled" and rule["filter"] == {}, bucket
-        assert rule["destination"]["bucket"] == f"arn:aws:s3:::{REPLICA}", bucket
-        # A delete marker stays in its source: the replica keeps every version
-        assert rule["deleteMarkerReplication"] == {"status": "Disabled"}, bucket
-    # Nor does any version of a provider's objects expire
+def test_no_version_of_a_providers_objects_expires(resources):
     lifecycle = "aws:s3/bucketLifecycleConfiguration:BucketLifecycleConfiguration"
     assert not _for_bucket(resources, lifecycle, PROVIDER)
 
@@ -227,17 +212,14 @@ def test_the_audit_trail_records_every_read_and_write_of_the_provider_buckets_ob
     [trail] = resources["aws:cloudtrail/trail:Trail"]
     assert (trail.inputs["name"], trail.inputs["s3BucketName"]) == (f"{PREFIX}-audit", AUDIT)
     assert trail.inputs["enableLogFileValidation"] is True
-    # The replica is in another region
-    assert trail.inputs["isMultiRegionTrail"] is True
-    # Data events only, reads and writes, of the objects of the provider bucket and of the
-    # replica, which holds a copy of them
+    # Data events only, reads and writes, of the objects of the provider bucket
     [selector] = trail.inputs["advancedEventSelectors"]
     assert selector["fieldSelectors"] == [
         {"field": "eventCategory", "equals": ["Data"]},
         {"field": "resources.type", "equals": ["AWS::S3::Object"]},
         {
             "field": "resources.ARN",
-            "startsWiths": [f"arn:aws:s3:::{b}/" for b in (PROVIDER, REPLICA)],
+            "startsWiths": [f"arn:aws:s3:::{PROVIDER}/"],
         },
     ]
 
@@ -383,12 +365,11 @@ def test_provider_bucket_policy(resources):
 
 
 def test_no_role_may_read_a_provider_bucket_object(roles):
-    # The replication role reads object versions for replication only
     readers = _allowed_roles(roles, "s3:GetObject", f"arn:aws:s3:::{PROVIDER}/a/b.csv")
     assert readers == set()
 
 
-def test_state_yaml_keeps_the_state_bucket_the_program_replicates_and_its_key():
+def test_state_yaml_keeps_the_state_bucket_and_its_key():
     template = yaml.safe_load((ROOT / "infra/state.yaml").read_text())["Resources"]
     bucket = template["StateBucket"]["Properties"]["BucketName"]["Fn::Sub"]
     assert bucket.replace("${Environment}", "dev").replace("${AWS::AccountId}", ACCOUNT) == STATE
@@ -397,10 +378,9 @@ def test_state_yaml_keeps_the_state_bucket_the_program_replicates_and_its_key():
         assert template[kept]["DeletionPolicy"] == template[kept]["UpdateReplacePolicy"] == "Retain"
 
 
-# What AWS cannot tag on its own: a bucket's settings and policies, and a role's inline policy.
-# owner.txt is an object, which cost allocation does not count
+# What AWS cannot tag on its own: a bucket's settings and policies. owner.txt is an object, which
+# cost allocation does not count
 UNTAGGED = {
-    "aws:iam/rolePolicy:RolePolicy",
     "aws:s3/bucketCorsConfiguration:BucketCorsConfiguration",
     "aws:s3/bucketLifecycleConfiguration:BucketLifecycleConfiguration",
     "aws:s3/bucketObjectLockConfiguration:BucketObjectLockConfiguration",
@@ -408,7 +388,6 @@ UNTAGGED = {
     "aws:s3/bucketOwnershipControls:BucketOwnershipControls",
     "aws:s3/bucketPolicy:BucketPolicy",
     "aws:s3/bucketPublicAccessBlock:BucketPublicAccessBlock",
-    "aws:s3/bucketReplicationConfig:BucketReplicationConfig",
     "aws:s3/bucketServerSideEncryptionConfiguration:BucketServerSideEncryptionConfiguration",
     "aws:s3/bucketVersioning:BucketVersioning",
 }

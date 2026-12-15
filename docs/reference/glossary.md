@@ -4,7 +4,7 @@ Each term has a short definition and a link to the page that explains it.
 The RDDC model's own terms, such as the batch location, are defined in its [reference](https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar).
 
 <a id="audit-bucket"></a>Audit bucket
-:   The bucket [`rapid-<env>-audit-<account>`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/storage.py), where CloudTrail writes its record of every read and write of the objects of the provider buckets and the replica, each log file locked with S3 Object Lock and never replicated ([The audit trail](../how-it-works/access.md#the-audit-trail)).
+:   The bucket [`rapid-<env>-audit-<account>`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/storage.py), where CloudTrail writes its record of every read and write of the objects of the provider buckets, each log file locked with S3 Object Lock ([The audit trail](../how-it-works/access.md#the-audit-trail)).
 
 <a id="batch"></a>Batch
 :   One delivery of files from a contributor: the folder [`<sourceId>/<batchId>/`](https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar) in a [provider](#provider)'s bucket, the [RDDC batch location](https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar), uploaded with [upload credentials](#upload-credentials) ([Uploading a batch](../contribute/upload-with-other-tools.md)).
@@ -20,9 +20,6 @@ The RDDC model's own terms, such as the batch location, are defined in its [refe
 
 <a id="provider"></a>Provider
 :   An organization that sends data, with its own provider bucket and Synapse project ([Adding a provider](../develop/add-a-provider.md)).
-
-<a id="replica"></a>Replica
-:   The bucket `rapid-<env>-replica-<account>`, in another region, that holds a copy of every provider bucket and of the Pulumi state bucket ([One stack per environment](../how-it-works/index.md#one-stack-per-environment)).
 
 <a id="service-account"></a>Service account
 :   The [certified](#certified-user) Synapse user named by a bucket's [`service_account_id`](schemas.md#bucket.service_account_id), as whom [`infra/projects.py`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/projects.py) applies the bucket's project on each deploy, with its [personal access token](#personal-access-token). It is the creator of the project and its storage locations, and is listed in the bucket's [`owner.txt`](#owner-txt) ([The service account sets the project up](../how-it-works/access.md#the-service-account-sets-the-project-up)).

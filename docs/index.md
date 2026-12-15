@@ -25,7 +25,7 @@ s3://rapid-dev-provider-example/example-source/batch-01/
 
 Each batch goes to its RDDC batch location, [`s3://<bucket>/<sourceId>/<batchId>/`](https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar).
 The uploaded files stay objects in the bucket, and are not registered in Synapse.
-The [audit trail](how-it-works/access.md#the-audit-trail) records each write, and the [replica](how-it-works/index.md#one-stack-per-environment) keeps a copy in another region.
+The [audit trail](how-it-works/access.md#the-audit-trail) records each write.
 
 ## Find your path
 
