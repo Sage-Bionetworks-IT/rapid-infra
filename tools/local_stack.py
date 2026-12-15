@@ -79,14 +79,14 @@ EXTERNAL = "org.sagebionetworks.repo.model.curation.execution.ExternalExecutionT
 # (docs/develop/deploy.md#register-the-executors), and which alone holds its scopes: reporting and
 # completing a run take view and modify, and the stub reads no file. allowRefresh is false since
 # nothing refreshes a run's access token, so a refresh token in the run's secret would only be one
-# more token to leak; the intake's access token lasts the longest run, SYNC.run_timeout_hours
+# more token to leak; the intake's access token outlasts the longest run, SYNC.run_timeout_hours
 EXCHANGE_POLICIES = {
     "intake": {
         "maxScopes": ["view", "download", "modify"],
         "subjectTokenLifetimeSeconds": 300,
-        "accessTokenLifetimeSeconds": 24 * 3600,
+        "accessTokenLifetimeSeconds": 25 * 3600,
         "allowRefresh": False,
-        "maxDelegationLifetimeSeconds": 24 * 3600,
+        "maxDelegationLifetimeSeconds": 25 * 3600,
         "allowExecutionConsent": True,
     },
     "cirro": {

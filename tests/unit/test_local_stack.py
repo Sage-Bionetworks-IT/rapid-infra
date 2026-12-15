@@ -130,8 +130,9 @@ def test_each_exchange_policy_follows_synapses_rules_and_lasts_its_runs():
         assert {"view", "modify"} <= scopes, name
         # Nothing refreshes a run's access token
         assert policy["allowRefresh"] is False, name
-    # So an intake run's access token lasts the longest run; the stub's run is one invocation
+    # So an intake run's access token outlasts the longest run, and Cleanup can complete a run
+    # that timed out; the stub's run is one invocation
     intake = local_stack.EXCHANGE_POLICIES["intake"]
-    assert intake["accessTokenLifetimeSeconds"] >= longest_run * 3600
+    assert intake["accessTokenLifetimeSeconds"] > longest_run * 3600
     # The stub reads no file
     assert "download" not in local_stack.EXCHANGE_POLICIES["cirro"]["maxScopes"]

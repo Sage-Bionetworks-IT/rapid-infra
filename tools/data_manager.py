@@ -99,6 +99,9 @@ def upload_task(syn, project: dict, source_id: str, run_as: int) -> dict:
     failure = ids((project.get("notify") or {}).get("failure") or {})
     if failure:
         properties["onErrorNotifyPrincipalId"] = str(failure[0])
+    # Synapse refuses a submission that accepts another version of the attestation text
+    if project.get("attestation_text_version"):
+        properties["attestationTextVersion"] = project["attestation_text_version"]
     next_task = project.get("next_task_template")
     if next_task:
         properties["nextTaskTemplate"] = {

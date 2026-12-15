@@ -103,20 +103,27 @@ if registered:
     )
     sync, synapse = config["SYNC"], config["SYNAPSE"]
     projects = compile_projects(load_template(ROOT / f"config/synapse/{env}.yaml"), buckets)
+    runs_lifecycle = {
+        "id": "runs",
+        "status": "Enabled",
+        "filter": {"prefix": "runs/"},
+        "expiration": {"days": sync["runs_retention_days"]},
+        "noncurrent_version_expiration": {"noncurrent_days": 30},
+    }
     results_bucket, _ = secure_bucket(
         "results",
         f"{prefix}-results-{account}",
         replication=replication,
         tags=data_tags,
-        lifecycle_rules=[
-            {
-                "id": "runs",
-                "status": "Enabled",
-                "filter": {"prefix": "runs/"},
-                "expiration": {"days": sync["runs_retention_days"]},
-                "noncurrent_version_expiration": {"noncurrent_days": 30},
-            },
-        ],
+        lifecycle_rules=[runs_lifecycle],
+    )
+    # S3 replicates no lifecycle expiration, so the replica expires its copies of runs/ by the
+    # same rule
+    aws.s3.BucketLifecycleConfiguration(
+        "replica-lifecycle",
+        bucket=replication.bucket.id,
+        region=REPLICA_REGION,
+        rules=[runs_lifecycle],
     )
     # Its receipts and items list every file
     audited.append(f"{prefix}-results-{account}")

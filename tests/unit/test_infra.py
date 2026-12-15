@@ -359,11 +359,20 @@ def test_every_bucket_but_the_replica_and_the_audit_bucket_replicates_to_the_rep
         [rule] = rules
         assert rule["status"] == "Enabled" and rule["filter"] == {}, bucket
         assert rule["destination"]["bucket"] == f"arn:aws:s3:::{REPLICA}", bucket
-        # A delete marker stays in its source: the replica keeps every version
+        # A delete marker stays in its source: the replica keeps every version but runs/'s
         assert rule["deleteMarkerReplication"] == {"status": "Disabled"}, bucket
     # Nor does any version of a provider's objects expire
     lifecycle = "aws:s3/bucketLifecycleConfiguration:BucketLifecycleConfiguration"
     assert not _for_bucket(resources, lifecycle, PROVIDER)
+
+
+def test_the_replica_expires_its_copies_of_runs_as_the_results_bucket_does(resources):
+    lifecycle = "aws:s3/bucketLifecycleConfiguration:BucketLifecycleConfiguration"
+    [results] = _for_bucket(resources, lifecycle, f"{PREFIX}-results-{ACCOUNT}")
+    [replica] = [r for r in resources[lifecycle] if r.name == "replica-lifecycle"]
+    assert replica.inputs["region"] == "us-west-2"
+    assert replica.inputs["rules"] == results.inputs["rules"]
+    assert [rule["filter"] for rule in replica.inputs["rules"]] == [{"prefix": "runs/"}]
 
 
 def test_the_audit_bucket_locks_each_log_file_for_the_configs_retention_then_expires_it(
@@ -597,8 +606,8 @@ def _definition(resources, kind):
 
 
 def test_an_intake_run_times_out_before_its_run_token_expires(resources):
-    # The run's access token lasts 72 hours, and nothing refreshes it; poc's run_timeout_hours
-    assert _definition(resources, "intake")["TimeoutSeconds"] == 24 * 3600 < 72 * 3600
+    # The run's access token lasts 25 hours, and nothing refreshes it; poc's run_timeout_hours
+    assert _definition(resources, "intake")["TimeoutSeconds"] == 24 * 3600 < 25 * 3600
 
 
 def test_a_throttled_sync_batch_waits_for_a_slot(resources):
@@ -712,7 +721,7 @@ def test_only_invoke_may_create_secrets(roles, function_roles):
 def test_only_an_executors_functions_and_cleanup_may_read_its_run_secrets(
     roles, function_roles, secret, readers
 ):
-    # A run secret holds T2 and R, which act as the data manager for 72 hours
+    # A run secret holds T2 and R, which act as the data manager for up to 25 hours
     assert _allowed_roles(roles, "secretsmanager:GetSecretValue", secret) == {
         function_roles[f"{PREFIX}-{f}"] for f in readers
     }

@@ -76,7 +76,7 @@ The keys of [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rap
 |---|---|---|---|
 | <a id="awsconfig.aws_account"></a>`AWS_ACCOUNT` | string<br>matches `^[0-9]{12}$` |  | **AWS account.** The AWS account ID the environment deploys to: a deploy with credentials for any other account fails. Unset, the deploy's credentials choose the account. Example: `"123456789012"`. |
 | <a id="awsconfig.tags"></a>`TAGS` | map of string<br>each value at most 256 characters | `{"CostCenter": "RAPID - ARPA-H - BP01 / 126500"}` | **Tags.** Tags added to every resource. |
-| <a id="awsconfig.data_store_tags"></a>`DATA_STORE_TAGS` | map of string<br>each value matches `^[A-Za-z0-9 +=._:/@-]*$`<br>each value at most 256 characters | `{"VantaContainsUserData": "true", "VantaUserDataStored": "Data provider contributions that can contain controlled access data"}` | **Data store tags.** Tags added to the provider buckets only, where contributed data is stored. The compliance tool Vanta reads them to classify the data. |
+| <a id="awsconfig.data_store_tags"></a>`DATA_STORE_TAGS` | map of string<br>each value matches `^[A-Za-z0-9 +=._:/@-]*$`<br>each value at most 256 characters | `{"VantaContainsUserData": "true", "VantaUserDataStored": "Data provider contributions that can contain controlled access data"}` | **Data store tags.** Tags added to every bucket the stack makes, and to the replication role and the audit trail: the provider buckets hold contributed data, the replica holds a copy of it, and the [results bucket](glossary.md#results-bucket)'s receipts and the audit trail's log files list its file paths. |
 | <a id="awsconfig.synapse"></a>`SYNAPSE` (required) | object |  | **Synapse.** The Synapse stack the executors work with: its endpoint, its AWS accounts and the executors' OAuth clients. |
 | <a id="awsconfig.synapse.endpoint"></a>`SYNAPSE.endpoint` (required) | string | `"https://repo-prod.prod.sagebase.org"` | **Endpoint.** The Synapse stack's base URL, whose run tokens the executors accept: its REST API is at `/repo/v1`. Example: `"https://repo-prod.dev.sagebase.org"`. |
 | <a id="awsconfig.synapse.api_url"></a>`SYNAPSE.api_url` | string<br>matches `^https?://[^?#]+[^/?#]$` |  | **API URL.** Where the executors call Synapse, when they reach it at another address than `endpoint`: a local stack's functions reach its backend on their Docker network. Example: `"http://backend:8080/services-repository-develop-SNAPSHOT"`. |
@@ -95,6 +95,9 @@ The keys of [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rap
 | <a id="awsconfig.buckets"></a>`BUCKETS` | array of [Bucket](#bucket) | `[]` | **Buckets.** The Synapse-connected provider buckets. |
 
 ???+ note "Details"
+
+    [`DATA_STORE_TAGS`](#awsconfig.data_store_tags)
+    :   The compliance tool Vanta reads them to classify the data.
 
     [`SYNAPSE.endpoint`](#awsconfig.synapse.endpoint)
     :   A local stack's, such as Synapse-Repository-Services' `./local/synapse` runs, may be `http://localhost` with a port and a path. Matches `^(https://[^/?#]+|http://localhost(:[0-9]+)?(/[^?#]*[^/?#])?)$`.
@@ -125,8 +128,8 @@ The keys of [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rap
 | <a id="sync.prepare_memory_mb"></a>`prepare_memory_mb` (required) | integer<br>128 to 10240 | `10240` | **Prepare memory.** Memory (MB) of the [Prepare](../how-it-works/run.md#prepare) Lambda, which parses and validates the whole sidecar, within Lambda's range: about 4.4 KB for each file the sidecar lists, so 10240 holds about 2.3 million. |
 | <a id="sync.sync_memory_mb"></a>`sync_memory_mb` (required) | integer<br>128 to 10240 | `1024` | **Sync memory.** Memory (MB) of the sync Lambda, within Lambda's range. Each invocation indexes a batch of [`files_per_batch`](#sync.files_per_batch) files. |
 | <a id="sync.finalize_memory_mb"></a>`finalize_memory_mb` (required) | integer<br>128 to 10240 | `10240` | **Finalize memory.** Memory (MB) of the [Finalize](../how-it-works/run.md#finalize) Lambda, which loads the whole [receipt](glossary.md#receipt) and builds the whole report, within Lambda's range. |
-| <a id="sync.run_timeout_hours"></a>`run_timeout_hours` (required) | integer<br>1 to 71 | `24` | **Run timeout.** Hours a run may take before the [state machine](../how-it-works/run.md) times it out: at most 71, within the 72 hours that the run's access token lasts, since nothing refreshes it. |
-| <a id="sync.runs_retention_days"></a>`runs_retention_days` (required) | integer<br>at least 1 | `365` | **Run files retention.** Days each run's files ([`runs/<runId>/`](glossary.md#results-bucket): its receipt, items, Map results and outcome) are kept in the results bucket. The run's report, in Synapse, is kept for good. |
+| <a id="sync.run_timeout_hours"></a>`run_timeout_hours` (required) | integer<br>1 to 24 | `24` | **Run timeout.** Hours a run may take before the [state machine](../how-it-works/run.md) times it out: at most 24, within the 25 hours that the run's access token lasts, since nothing refreshes it. |
+| <a id="sync.runs_retention_days"></a>`runs_retention_days` (required) | integer<br>at least 1 | `365` | **Run files retention.** Days each run's files ([`runs/<runId>/`](glossary.md#results-bucket): its receipt, items, Map results and outcome) are kept in the results bucket and in the replica. |
 
 ???+ note "Details"
 
@@ -138,6 +141,9 @@ The keys of [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rap
 
     [`prepare_memory_mb`](#sync.prepare_memory_mb)
     :   A sidecar larger than a fifteenth of this memory, about 680 MiB at 10240, rejects its batch unread.
+
+    [`runs_retention_days`](#sync.runs_retention_days)
+    :   The run's report, in Synapse, is kept for good.
 
 ### Telemetry
 
@@ -285,7 +291,7 @@ user_ids: [2000001]
     :   The Synapse user or team ID that submits batches: the Upload Task's assignee. Synapse accepts a submission only from the assignee, or from a member of the assignee team, and stores its sidecar in the [`submissions_folder`](#project.submissions_folder) as the submitter. An assignee other than the data manager gets that access in the [`submissions_folder`](#project.submissions_folder) and [`download`](#acl.download) in the [`intake-reports`](glossary.md#intake-reports-folder) folder, to read its runs' reports, and nothing elsewhere in the project. Synapse shows a task's runs only to a principal that can read the project, which [`project_acl`](#project.project_acl) [`view`](#acl.view) gives. None: no one can submit.
 
     [`attestation_text_version`](#project.attestation_text_version)
-    :   The version of the attestation text that the project's contributors accept with each submission, as [`contribute.py`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/contribute.py)'s `--attest`. Synapse refuses a submission without an accepted version, and records it on the submission's run.
+    :   The version of the attestation text that the project's contributors accept with each submission, as [`contribute.py`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/contribute.py)'s `--attest`: the Upload Task's `attestationTextVersion`. Synapse refuses a submission that does not accept this version, and records it on the submission's run. None: Synapse accepts any version.
 
     [`next_task_template`](#project.next_task_template)
     :   The task Synapse creates and runs, as the data manager, each time an intake run completes [`SUCCEEDED`](#outcome.succeeded): the Upload Task's `nextTaskTemplate`. A run with findings, or one that failed, starts none, so the chain stops until the batch is submitted again and its run succeeds. None: no next task.

@@ -99,7 +99,7 @@ Each run reads the files' current state from Synapse, never from an earlier run'
 
 The [results bucket](../reference/glossary.md#results-bucket) holds:
 
-- **each run's working files** under [`runs/<runId>/`](run.md), which expire after [`SYNC.runs_retention_days`](../reference/schemas.md#sync.runs_retention_days) (365 by default), and
+- **each run's working files** under [`runs/<runId>/`](run.md), which expire after [`SYNC.runs_retention_days`](../reference/schemas.md#sync.runs_retention_days) (365 by default), their copies in the replica with them, and
 - **the batch locks** under [`locks/`](run.md#one-run-per-batch).
 
 ## Limits
@@ -117,7 +117,7 @@ Each resource below that config sets is a [`SYNC`](../reference/schemas.md#sync)
 | One invocation of [Prepare](run.md#prepare), [Sync](run.md#syncfiles) or [Finalize](run.md#finalize) | 15 minutes | Lambda's maximum, which no setting raises. |
 | Prepare's, Sync's and Finalize's memory | [`SYNC.prepare_memory_mb`](../reference/schemas.md#sync.prepare_memory_mb) (10,240), [`sync_memory_mb`](../reference/schemas.md#sync.sync_memory_mb) (1024), [`finalize_memory_mb`](../reference/schemas.md#sync.finalize_memory_mb) (10,240) | Config, 128 to 10,240 MB. Prepare holds the whole sidecar, Finalize the whole receipt and report, and Sync one [Map batch](../reference/glossary.md#map-batch). |
 | Prepare's `/tmp` | 2,048 MB | The downloaded sidecar, which the validator reads where it is ([`PREPARE_TMP_MB`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/executor.py)). |
-| One run | [`SYNC.run_timeout_hours`](../reference/schemas.md#sync.run_timeout_hours) (24) | Config, at most 71, and within the life of the run's access token, which nothing refreshes: the `rapid-intake` client's `accessTokenLifetimeSeconds`, 24 hours ([Register the executors](../develop/deploy.md#register-the-executors)). The [state machine](run.md) times the run out. |
+| One run | [`SYNC.run_timeout_hours`](../reference/schemas.md#sync.run_timeout_hours) (24) | Config, at most 24, within the life of the run's access token, which nothing refreshes: the `rapid-intake` client's `accessTokenLifetimeSeconds`, 25 hours ([Register the executors](../develop/deploy.md#register-the-executors)). The [state machine](run.md) times the run out. |
 | Throughput | [`SYNC.max_concurrency`](../reference/schemas.md#sync.max_concurrency) (20) Sync invocations at once, across every run | Config: Sync's reserved concurrency, so that runs at the same time share it, and a throttled Map batch waits for a slot. Synapse's request rate is the real limit. |
 | Runs starting at once | 5 invocations of Invoke | Its reserved concurrency, so that requests to its public URL cannot take the account's. Synapse tries a throttled invocation again later. |
 | Message recipients | 50 distinct team or user IDs per project | Synapse's limit per message, a team counting as one. Config validation enforces it. |

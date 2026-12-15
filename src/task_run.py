@@ -54,7 +54,7 @@ class SynapseError(Exception):
 def tokens(token_ref: str) -> dict:
     """The run's {access_token, refresh_token}, from its secret; refresh_token may be None."""
     # ponytail: nothing refreshes T2, so a run must finish within its lifetime, its client's
-    # accessTokenLifetimeSeconds (24 h for rapid-intake), or its complete is refused and it stays
+    # accessTokenLifetimeSeconds (25 h for rapid-intake), or its complete is refused and it stays
     # RUNNING; a refresh broker (allowRefresh, R, a conditional write) is the upgrade path
     return json.loads(secrets.get_secret_value(SecretId=token_ref)["SecretString"])
 

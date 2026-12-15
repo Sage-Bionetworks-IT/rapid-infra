@@ -27,7 +27,7 @@
     },
     "DATA_STORE_TAGS": {
       "title": "Data store tags",
-      "description": "Tags added to the provider buckets only, where contributed data is stored. The compliance tool Vanta reads them to classify the data.",
+      "description": "Tags added to every bucket the stack makes, and to the replication role and the audit trail: the provider buckets hold contributed data, the replica holds a copy of it, and the results bucket's receipts and the audit trail's log files list its file paths. The compliance tool Vanta reads them to classify the data.",
       "type": "object",
       "additionalProperties": {
         "title": "Tag value",

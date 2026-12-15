@@ -48,7 +48,7 @@
     },
     "attestation_text_version": {
       "title": "Attestation text version",
-      "description": "A data manager's bucket only. The version of the attestation text that the project's contributors accept with each submission, as `contribute.py`'s `--attest`. Synapse refuses a submission without an accepted version, and records it on the submission's run.",
+      "description": "A data manager's bucket only. The version of the attestation text that the project's contributors accept with each submission, as `contribute.py`'s `--attest`: the Upload Task's `attestationTextVersion`. Synapse refuses a submission that does not accept this version, and records it on the submission's run. None: Synapse accepts any version.",
       "type": "string",
       "pattern": "^\\S+$",
       "examples": ["intake-attestation-v1"]

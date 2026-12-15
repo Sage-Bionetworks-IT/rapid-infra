@@ -148,6 +148,19 @@ def test_the_upload_tasks_error_contact_is_the_first_of_its_failure_list(syn):
     assert task["taskProperties"]["onErrorNotifyPrincipalId"] == "1000005"
 
 
+def test_the_upload_task_names_the_projects_attestation_text_version(syn):
+    project = {
+        "name": PROJECT,
+        "sidecar_schema_id": "example.org-Sidecar-1.0.0",
+        "attestation_text_version": "intake-attestation-v1",
+    }
+
+    # call under test
+    task = data_manager.upload_task(syn, project, "src-01", DATA_MANAGER)
+
+    assert task["taskProperties"]["attestationTextVersion"] == "intake-attestation-v1"
+
+
 def test_the_upload_tasks_heartbeat_outlasts_a_run_waiting_for_sync_slots():
     retry = executor.THROTTLE_RETRY
     # Step Functions waits IntervalSeconds, then BackoffRate times longer before each next retry,

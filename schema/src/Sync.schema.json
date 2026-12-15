@@ -53,15 +53,15 @@
     },
     "run_timeout_hours": {
       "title": "Run timeout",
-      "description": "Hours a run may take before the state machine times it out: at most 71, within the 72 hours that the run's access token lasts, since nothing refreshes it.",
+      "description": "Hours a run may take before the state machine times it out: at most 24, within the 25 hours that the run's access token lasts, since nothing refreshes it.",
       "type": "integer",
       "minimum": 1,
-      "maximum": 71,
+      "maximum": 24,
       "default": 24
     },
     "runs_retention_days": {
       "title": "Run files retention",
-      "description": "Days each run's files (`runs/<runId>/`: its receipt, items, Map results and outcome) are kept in the results bucket. The run's report, in Synapse, is kept for good.",
+      "description": "Days each run's files (`runs/<runId>/`: its receipt, items, Map results and outcome) are kept in the results bucket and in the replica. The run's report, in Synapse, is kept for good.",
       "type": "integer",
       "minimum": 1,
       "default": 365

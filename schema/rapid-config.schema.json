@@ -117,7 +117,7 @@
         },
         "DATA_STORE_TAGS": {
           "title": "Data store tags",
-          "description": "Tags added to the provider buckets only, where contributed data is stored. The compliance tool Vanta reads them to classify the data.",
+          "description": "Tags added to every bucket the stack makes, and to the replication role and the audit trail: the provider buckets hold contributed data, the replica holds a copy of it, and the results bucket's receipts and the audit trail's log files list its file paths. The compliance tool Vanta reads them to classify the data.",
           "type": "object",
           "additionalProperties": {
             "title": "Tag value",
@@ -721,7 +721,7 @@
         },
         "attestation_text_version": {
           "title": "Attestation text version",
-          "description": "A data manager's bucket only. The version of the attestation text that the project's contributors accept with each submission, as `contribute.py`'s `--attest`. Synapse refuses a submission without an accepted version, and records it on the submission's run.",
+          "description": "A data manager's bucket only. The version of the attestation text that the project's contributors accept with each submission, as `contribute.py`'s `--attest`: the Upload Task's `attestationTextVersion`. Synapse refuses a submission that does not accept this version, and records it on the submission's run. None: Synapse accepts any version.",
           "type": "string",
           "pattern": "^\\S+$",
           "examples": [
@@ -1370,15 +1370,15 @@
         },
         "run_timeout_hours": {
           "title": "Run timeout",
-          "description": "Hours a run may take before the state machine times it out: at most 71, within the 72 hours that the run's access token lasts, since nothing refreshes it.",
+          "description": "Hours a run may take before the state machine times it out: at most 24, within the 25 hours that the run's access token lasts, since nothing refreshes it.",
           "type": "integer",
           "minimum": 1,
-          "maximum": 71,
+          "maximum": 24,
           "default": 24
         },
         "runs_retention_days": {
           "title": "Run files retention",
-          "description": "Days each run's files (`runs/<runId>/`: its receipt, items, Map results and outcome) are kept in the results bucket. The run's report, in Synapse, is kept for good.",
+          "description": "Days each run's files (`runs/<runId>/`: its receipt, items, Map results and outcome) are kept in the results bucket and in the replica. The run's report, in Synapse, is kept for good.",
           "type": "integer",
           "minimum": 1,
           "default": 365
@@ -1459,7 +1459,7 @@
         },
         "DATA_STORE_TAGS": {
           "title": "Data store tags",
-          "description": "Tags added to the provider buckets only, where contributed data is stored. The compliance tool Vanta reads them to classify the data.",
+          "description": "Tags added to every bucket the stack makes, and to the replication role and the audit trail: the provider buckets hold contributed data, the replica holds a copy of it, and the results bucket's receipts and the audit trail's log files list its file paths. The compliance tool Vanta reads them to classify the data.",
           "type": "object",
           "additionalProperties": {
             "title": "Tag value",
@@ -1640,15 +1640,15 @@
             },
             "run_timeout_hours": {
               "title": "Run timeout",
-              "description": "Hours a run may take before the state machine times it out: at most 71, within the 72 hours that the run's access token lasts, since nothing refreshes it.",
+              "description": "Hours a run may take before the state machine times it out: at most 24, within the 25 hours that the run's access token lasts, since nothing refreshes it.",
               "type": "integer",
               "minimum": 1,
-              "maximum": 71,
+              "maximum": 24,
               "default": 24
             },
             "runs_retention_days": {
               "title": "Run files retention",
-              "description": "Days each run's files (`runs/<runId>/`: its receipt, items, Map results and outcome) are kept in the results bucket. The run's report, in Synapse, is kept for good.",
+              "description": "Days each run's files (`runs/<runId>/`: its receipt, items, Map results and outcome) are kept in the results bucket and in the replica. The run's report, in Synapse, is kept for good.",
               "type": "integer",
               "minimum": 1,
               "default": 365

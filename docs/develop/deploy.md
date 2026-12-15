@@ -139,12 +139,12 @@ In the [executor design](../how-it-works/index.md#the-executor-design), each exe
 
     | Client of | `maxScopes` | `subjectTokenLifetimeSeconds` | `accessTokenLifetimeSeconds` | `allowRefresh` | `maxDelegationLifetimeSeconds` | `allowExecutionConsent` |
     |---|---|---|---|---|---|---|
-    | [`rapid-intake`](../reference/glossary.md#executor) | `view`, `download`, `modify` | 300 | 86400 | `false` | 86400 | `true` |
+    | [`rapid-intake`](../reference/glossary.md#executor) | `view`, `download`, `modify` | 300 | 90000 | `false` | 90000 | `true` |
     | [`rapid-infra-apply`](../reference/glossary.md#executor) | `view`, `modify` | 300 | 3600 | `false` | 3600 | `true` |
     | [`cirro-qc-stub`](../reference/glossary.md#executor) | `view`, `modify` | 300 | 3600 | `false` | 3600 | `true` |
 
-    - **Why 24 hours for `rapid-intake`.** Nothing refreshes a run's access token, so it must last the run: [`SYNC.run_timeout_hours`](../reference/schemas.md#sync.run_timeout_hours), 24 hours.
-      A longer run timeout needs a longer `accessTokenLifetimeSeconds` too.
+    - **Why 25 hours for `rapid-intake`.** Nothing refreshes a run's access token, so it must outlast the run: [`SYNC.run_timeout_hours`](../reference/schemas.md#sync.run_timeout_hours), at most 24 hours.
+      Cleanup completes a timed-out run with the same token, so the token lasts an hour longer than the longest run.
       An apply run, at most 20 minutes, and a stub run, one invocation, need an hour at most.
     - **Why no refresh.** No executor refreshes a token, so a refresh token in the run's secret would only be one more token to leak.
     - **Why `view` and `modify`.** Reading a run, reporting its progress and completing it take `view` and `modify`, so every client's `maxScopes` holds both, though the stub reads no file.

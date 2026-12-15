@@ -183,7 +183,7 @@ def test_dev_runs_the_base_configs_sync_lambdas_at_once():
     [
         {"SYNC__sync_memory_mb": 128},
         {"SYNC__prepare_memory_mb": 10240},
-        {"SYNC__run_timeout_hours": 71},
+        {"SYNC__run_timeout_hours": 24},
     ],
 )
 def test_lambda_memory_and_run_timeout_bounds_are_valid(changes):
@@ -309,9 +309,9 @@ def test_telemetry_is_optional():
         ({"SYNC__files_per_batch": 101}, "SYNC.files_per_batch: "),
         ({"SYNC__files_per_batch": None}, "SYNC.files_per_batch: "),
         ({"SYNC__sync_memory_mb": 10241}, "SYNC.sync_memory_mb: "),
-        # SYNC.run_timeout_hours: whole hours, within the run's access token's 72 hours
+        # SYNC.run_timeout_hours: whole hours, within the run's access token's 25 hours
         ({"SYNC__run_timeout_hours": 0}, "SYNC.run_timeout_hours: "),
-        ({"SYNC__run_timeout_hours": 72}, "SYNC.run_timeout_hours: "),
+        ({"SYNC__run_timeout_hours": 25}, "SYNC.run_timeout_hours: "),
         ({"SYNC__run_timeout_hours": 1.5}, "SYNC.run_timeout_hours: "),
     ],
 )

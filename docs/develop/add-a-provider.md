@@ -221,12 +221,12 @@ Resources:
 
 #### What the executor design deploys { #what-the-executor-design-deploys }
 
-The stack's 94 resources, and the stack itself, grouped by kind.
+The stack's 95 resources, and the stack itself, grouped by kind.
 Every name starts with the environment's prefix, `rapid-local`, but a provider bucket's, which is its [`bucket_name`](../reference/schemas.md#bucket.bucket_name), and the run explorer's, `customWidget-rapid-local-explorer`.
 
 | Kind | In the example | Code |
 |---|---|---|
-| Buckets | The provider's `rapid-local-provider`, the [results bucket](../reference/glossary.md#results-bucket) `rapid-local-results-000000000000` and the replica `rapid-local-replica-000000000000`, each with Block Public Access, owner-enforced objects, SSE-S3 encryption and versioning. The provider's bucket also has CORS for browser uploads from Synapse and its [`owner.txt`](../reference/glossary.md#owner-txt), `3412393`; the results bucket has a lifecycle rule for `runs/`. | [`provider_bucket`, `secure_bucket`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/storage.py), [`infra/__main__.py`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/__main__.py) |
+| Buckets | The provider's `rapid-local-provider`, the [results bucket](../reference/glossary.md#results-bucket) `rapid-local-results-000000000000` and the replica `rapid-local-replica-000000000000`, each with Block Public Access, owner-enforced objects, SSE-S3 encryption and versioning. The provider's bucket also has CORS for browser uploads from Synapse and its [`owner.txt`](../reference/glossary.md#owner-txt), `3412393`; the results bucket and the replica each have a lifecycle rule for `runs/`. | [`provider_bucket`, `secure_bucket`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/storage.py), [`infra/__main__.py`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/__main__.py) |
 | Bucket policies | One per bucket, each denying any request without TLS. The provider's also lets Synapse's AWS accounts list, read and write it, and makes upload sessions write-only ([What the bucket allows an upload](../how-it-works/access.md#what-the-bucket-allows-an-upload)). | [`provider_bucket`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/storage.py) |
 | Replication | The role `rapid-local-replication`, and a replication rule and role policy for each of the provider, results and Pulumi state buckets, to the replica in us-west-2. | [`Replication`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/storage.py) |
 | KMS key | `token-key`, with the alias `alias/rapid-local-tokens`: the key of every run's token secret, rotated yearly. | [`token_key`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/executor.py) |
@@ -243,11 +243,12 @@ A stack whose [`SYNAPSE.executors`](../reference/schemas.md#awsconfig.synapse.ex
 ??? example "Every resource of the example, by kind"
     The resources of `pulumi stack export --stack local`, each as its Pulumi type, its name and its ID.
 
-    ```text title="Buckets (24)"
+    ```text title="Buckets (25)"
     bucket  bucket-rapid-local-provider  rapid-local-provider
     bucket  replica  rapid-local-replica-000000000000
     bucket  results  rapid-local-results-000000000000
     bucketCorsConfiguration  bucket-rapid-local-provider-cors  rapid-local-provider
+    bucketLifecycleConfiguration  replica-lifecycle  rapid-local-replica-000000000000
     bucketLifecycleConfiguration  results-lifecycle  rapid-local-results-000000000000
     bucketObjectv2  bucket-rapid-local-provider-owner-txt  rapid-local-provider/owner.txt
     bucketOwnershipControls  bucket-rapid-local-provider-ownership  rapid-local-provider
