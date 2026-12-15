@@ -248,7 +248,7 @@ user_ids: [2000001]
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| <a id="project.name"></a>`name` (required) | string<br>matches `^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$` |  | **Name.** The Synapse project's name, unique in the template. Project names are global in Synapse: renaming one here makes a new project, so rename it in Synapse first. Example: `"RAPID dev provider example"`. |
+| <a id="project.name"></a>`name` (required) | string<br>matches `^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$` |  | **Name.** The Synapse project's name, unique in the template. Example: `"RAPID dev provider example"`. |
 | <a id="project.bucket"></a>`bucket` (required) | string |  | **Bucket.** The project's bucket, `$ref.BucketName.<bucket_name>`: the environment's [`BUCKETS`](#awsconfig.buckets) entry with that [`bucket_name`](#bucket.bucket_name). A bucket has one project. Example: `"$ref.BucketName.rapid-dev-provider-example"`. |
 | <a id="project.sts_folder"></a>`sts_folder` | string<br>matches `^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$` | `"sts"` | **STS folder.** The name of the folder that issues [upload credentials](glossary.md#upload-credentials). |
 | <a id="project.submissions_folder"></a>`submissions_folder` | string<br>matches `^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$` | `"submissions"` | **Submissions folder.** A data manager's bucket only. |
@@ -265,6 +265,9 @@ user_ids: [2000001]
 | <a id="project.notify"></a>`notify` | [Notify](#notify) |  | **Run notifications.** A data manager's bucket only. Who is messaged after each run. None: no one. |
 
 ???+ note "Details"
+
+    [`name`](#project.name)
+    :   A new name renames the project in place. Project names are global in Synapse, so the apply fails when another project already has the name.
 
     [`bucket`](#project.bucket)
     :   Matches `^\$ref\.BucketName\.[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`.

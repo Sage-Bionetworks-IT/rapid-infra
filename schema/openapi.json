@@ -670,7 +670,7 @@
         "properties": {
           "name": {
             "title": "Name",
-            "description": "The Synapse project's name, unique in the template. Project names are global in Synapse: renaming one here makes a new project, so rename it in Synapse first.",
+            "description": "The Synapse project's name, unique in the template. A new name renames the project in place. Project names are global in Synapse, so the apply fails when another project already has the name.",
             "type": "string",
             "pattern": "^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$",
             "examples": [

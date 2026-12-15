@@ -54,9 +54,8 @@ Edit the project in [`config/synapse/<env>.yaml`](../reference/schemas.md#synaps
 
 **Result:** after the apply, the project's and its folders' sharing settings match the file exactly, and every principal the file does not list is removed, except the service account or data manager that set the project up ([Sharing matches config](../how-it-works/access.md#sharing-matches-config)).
 
-!!! warning "Renaming a project makes a new one"
-    Project names are global in Synapse, so a new [`name`](../reference/schemas.md#project.name) makes the apply create a new project.
-    Rename the project in Synapse first.
+!!! warning "A project's name is global in Synapse"
+    A new [`name`](../reference/schemas.md#project.name) renames the project in place, and the apply fails when another Synapse project already has that name.
 
 ## What the checks catch { #what-the-checks-catch }
 
