@@ -40,7 +40,6 @@ schema, and the project and its folders.
 
 import argparse
 import base64
-import contextlib
 import json
 import os
 import secrets
@@ -473,12 +472,8 @@ def _register(act, registrations: dict) -> None:
         print(f"registered {registration['executorId']}")
 
 
-@contextlib.contextmanager
-def project_env(state):
-    """
-    The environment synapseformation applies the provider's project in, as its data manager: set
-    for the block, then as it was.
-    """
+def project_stack():
+    """The Pulumi stack, in .local/, of the provider's project (src/synapse_stack.py)."""
     import synapseformation.providers
 
     if not hasattr(synapseformation.providers, "ENDPOINT_ENV_VAR"):
@@ -486,31 +481,7 @@ def project_env(state):
             "This synapseformation ignores SYNAPSEFORMATION_ENDPOINT, so it would send the data "
             "manager's token to production Synapse: install requirements-dev.txt's"
         )
-    env = {
-        "SYNAPSE_AUTH_TOKEN": state["users"]["dm"]["token"],
-        "SYNAPSEFORMATION_ENDPOINT": SYNAPSE,
-        "SYNAPSEFORMATION_REQUIRE_TOKEN": "1",
-        # Over the PULUMI_BACKEND_URL of the infra stack's state bucket
-        "PULUMI_BACKEND_URL": f"file://{ROOT / '.local/synapseformation'}",
-        "PULUMI_CONFIG_PASSPHRASE": "",
-    }
-    before = {name: os.environ.get(name) for name in env}
-    os.environ.update(env)
-    try:
-        yield
-    finally:
-        for name, value in before.items():
-            if value is None:
-                os.environ.pop(name, None)
-            else:
-                os.environ[name] = value
-
-
-def project_stack():
-    """The Pulumi stack, in .local/, of the provider's project; run it in project_env()."""
-    from pulumi import automation as auto
-    from synapseformation.engine import build_program
-
+    from src import synapse_stack
     from src.synapse_template import compile_projects, load_template
     from src.utils import load_context_config
 
@@ -519,21 +490,22 @@ def project_stack():
         load_template(ROOT / f"config/synapse/{ENV}.yaml"), config["BUCKETS"]
     )
     (ROOT / ".local/synapseformation").mkdir(parents=True, exist_ok=True)
-    return auto.create_or_select_stack(
-        stack_name=f"{ENV}-{BUCKET}",
-        project_name="rapid-infra-synapse",
-        program=build_program(compiled[BUCKET]["template"]),
-        opts=auto.LocalWorkspaceOptions(
-            secrets_provider="passphrase",
-            project_settings=auto.ProjectSettings(name="rapid-infra-synapse", runtime="python"),
-        ),
+    # Not the infra stack's state bucket: LOCAL_ENV's passphrase, which encrypts nothing here
+    return synapse_stack.stack(
+        ENV,
+        BUCKET,
+        compiled[BUCKET]["template"],
+        endpoint=SYNAPSE,
+        backend_url=f"file://{ROOT / '.local/synapseformation'}",
+        secrets_provider="passphrase",
     )
 
 
 def project(_args):
+    from src import synapse_stack
+
     state = json.loads(STATE.read_text())
-    with project_env(state):
-        result = project_stack().up(on_output=print)
+    result = synapse_stack.apply(project_stack(), state["users"]["dm"]["token"], SYNAPSE)
     ids = {name: output.value for name, output in result.outputs.items()}
     folders = {
         "data": ids["data_folder"],
@@ -726,7 +698,9 @@ def down(_args):
     if STATE.exists():
         state = json.loads(STATE.read_text())
         if "projectId" in state:
-            with project_env(state):
+            from src import synapse_stack
+
+            with synapse_stack.as_user(state["users"]["dm"]["token"], SYNAPSE):
                 project_stack().destroy(on_output=print)
         act = Synapse(state["users"]["act"]["token"])
         for executor in EXECUTORS.values():

@@ -209,7 +209,7 @@ def test_compile_projects_gives_each_bucket_its_runs_settings():
     }
     assert projects["rapid-test-b"]["dataManagerId"] == "7000002"
     assert projects["rapid-test-b"]["template"] == synapseformation_template(
-        template["projects"][1], "rapid-test-b", "7000002"
+        template["projects"][1], "rapid-test-b", "7000002", True
     )
 
 
@@ -309,17 +309,17 @@ def test_compile_projects_rejects_a_project_whose_bucket_is_not_in_buckets():
 @pytest.mark.parametrize("field", ["project_acl", "sts_acl", "report_acl"])
 def test_compile_projects_rejects_an_acl_that_lists_the_data_manager(field):
     project = {**PRIVATE, field: {"edit": {"user_ids": [7000002]}}}
-    with pytest.raises(ValueError, match=f"{field}.edit lists the data manager 7000002"):
+    with pytest.raises(ValueError, match=f"{field}.edit lists 7000002, who sets the project up"):
         compile_projects({"projects": [project]}, TASK_BUCKETS[1:])
 
 
-def _resources(project=SHARED):
-    return synapseformation_template(project, "rapid-test-a", "2000001")["resources"]
+def _resources(project=SHARED, executors=True):
+    return synapseformation_template(project, "rapid-test-a", "2000001", executors)["resources"]
 
 
 @pytest.mark.parametrize("project", [SHARED, PRIVATE])
 def test_synapseformation_template_references_only_its_own_resources(project):
-    template = synapseformation_template(project, "rapid-test-a", "2000001")
+    template = synapseformation_template(project, "rapid-test-a", "2000001", True)
     resources = template["resources"]
     refs = []
 
@@ -458,15 +458,73 @@ def test_submissions_folder_has_no_acl_of_its_own_without_another_assignee(assig
     assert "submissions_folder_acl" not in _resources({**SHARED, "assignee": assignee})
 
 
+@pytest.mark.parametrize("executors", [False, True])
 @pytest.mark.parametrize("project", [SHARED, PRIVATE])
-def test_synapseformation_parses_the_template(project):
-    # requirements-dev.txt installs the apply image's synapseformation
+def test_synapseformation_parses_the_template(project, executors):
+    # requirements.txt installs the apply image's synapseformation
     from synapseformation import engine
 
-    specs = engine.parse_template(synapseformation_template(project, "rapid-test-a", "2000001"))
+    specs = engine.parse_template(
+        synapseformation_template(project, "rapid-test-a", "2000001", executors)
+    )
     order = [spec.logical_name for spec in specs]
-    assert sorted(order) == sorted(_resources(project))
+    assert sorted(order) == sorted(_resources(project, executors))
     assert order.index("sts_folder_acl") < order.index("sts_uploads")
+
+
+# What production Synapse has: no Upload Task, and no storage location that requires entity
+# authorization (Synapse-Repository-Services' develop branch)
+PRODUCTION_TYPES = {"project", "folder", "acl", "storage_location", "upload_destination"}
+
+
+@pytest.mark.parametrize("project", [SHARED, PRIVATE])
+def test_a_service_accounts_project_holds_only_what_production_synapse_has(project):
+    resources = _resources(project, executors=False)
+    assert {r["type"] for r in resources.values()} <= PRODUCTION_TYPES
+    assert "require_entity_authorization" not in resources["bucket_location"]["properties"]
+    # Only the sts folder: the submissions, data and intake-reports folders are the executors'
+    assert [n for n, r in resources.items() if r["type"] == "folder"] == ["sts_folder"]
+    assert set(resources) == {
+        "project",
+        "bucket_location",
+        "project_uploads",
+        "sts_folder",
+        "sts_folder_acl",
+        "sts_location",
+        "sts_uploads",
+        "project_acl",
+    }
+
+
+def test_a_data_managers_project_requires_entity_authorization():
+    location = _resources(SHARED, executors=True)["bucket_location"]["properties"]
+    assert location == {"bucket": "rapid-test-a", "require_entity_authorization": True}
+
+
+def test_compile_projects_gives_a_service_accounts_bucket_only_its_account_and_template():
+    buckets = [{"bucket_name": "rapid-test-a", "service_account_id": "3000001"}]
+    projects = compile_projects({"projects": [{"name": "RAPID A", "bucket": A}]}, buckets)
+    assert projects == {
+        "rapid-test-a": {
+            "serviceAccountId": "3000001",
+            "template": synapseformation_template(
+                {"name": "RAPID A", "bucket": A}, "rapid-test-a", "3000001", False
+            ),
+        }
+    }
+
+
+def test_compile_projects_rejects_an_acl_that_lists_the_service_account():
+    buckets = [{"bucket_name": "rapid-test-a", "service_account_id": "3000001"}]
+    project = {"name": "RAPID A", "bucket": A, "sts_acl": {"edit_delete": {"user_ids": [3000001]}}}
+    with pytest.raises(ValueError, match="sts_acl.edit_delete lists 3000001, who sets the project"):
+        compile_projects({"projects": [project]}, buckets)
+
+
+@pytest.mark.parametrize("env", sorted(VALID_ENVS - {"local"}))
+def test_every_environments_config_compiles(env):
+    config = load_context_config(env)
+    compile_projects(load_template(f"config/synapse/{env}.yaml"), config.get("BUCKETS") or [])
 
 
 @pytest.mark.parametrize("principal", [273948, 273949])

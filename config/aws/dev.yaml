@@ -8,18 +8,11 @@ BUCKETS:
   # Globally unique S3 bucket name (lowercase, digits, dashes), and how config/synapse/dev.yaml
   # refers to it
   - bucket_name: rapid-dev-provider-example
-    # The bucket's data manager: the Synapse user whose consent the apply and intake executors act
-    # on, with a token of each run; one user can serve many buckets. It is added to owner.txt, must
-    # be certified, and creates this bucket's project (the apply executor acts as it), since only a
-    # storage location's creator can index into it.
-    data_manager_id: "3631461"  # rapid-dev-infra-service
-    # The source this bucket is registered for (a placeholder here). Every sidecar's sourceId
-    # must equal it; it labels every file and names each batch's report. Each batch's S3 folder
-    # is <source_id>/<batchId>/, the RDDC batch location
-    source_id: example-source-dev
-    # The contributor this bucket is registered for (a placeholder here). Every sidecar's
-    # contributorId must equal it, and it labels every file
-    contributor_id: example-contributor-dev
-    # Synapse teams and users written to owner.txt (the data manager is added for you)
+    # The bucket's service account: the certified Synapse user that CI sets up this bucket's
+    # project as, with its token from the dev environment's SYNAPSE_SERVICE_ACCOUNT_TOKENS secret.
+    # It is added to owner.txt, and creates the bucket's storage locations, since only a storage
+    # location's creator can register files in it. One account can serve many buckets
+    service_account_id: "3631461"  # rapid-dev-infra-service
+    # Synapse teams and users written to owner.txt (the service account is added for you)
     synapse_owners:
       team_ids: [3627882]  # "RAPID Test" team

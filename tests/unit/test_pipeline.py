@@ -124,10 +124,7 @@ def definition():
             "contributor_id": CONTRIBUTOR,
         }
     ]
-    projects = {
-        bucket: {k: v[k] for k in ("contributorId", "notify", "dataManagerId")}
-        for bucket, v in compile_projects(template, buckets).items()
-    }
+    projects = compile_projects(template, buckets)
     arns = {
         "prepare": "prepare.handler",
         "resolve": "sync.resolve_storage",

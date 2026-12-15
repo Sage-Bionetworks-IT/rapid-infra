@@ -1,11 +1,9 @@
 # yaml-language-server: $schema=../../schema/rapid-config.schema.json#/definitions/SynapseTemplate
-# Synapse resources of the dev environment, which the apply executor sets up as each bucket's
-# data manager. config/synapse/example.yaml explains every key
+# Synapse resources of the dev environment, which CI sets up after each deploy as each bucket's
+# service account. config/synapse/example.yaml explains every key
 projects:
   - name: RAPID dev provider example
     bucket: $ref.BucketName.rapid-dev-provider-example
-    # A placeholder: the $id of the RDDC sidecar schema once it is registered in Synapse
-    sidecar_schema_id: example.org-Sidecar-1.0.0
     sts_folder: sts
     project_acl:
       edit:
@@ -15,7 +13,3 @@ projects:
     sts_acl:
       edit_delete:
         team_ids: [3453016]  # DPE (Sage Bionetworks Data Processing & Engineering)
-    notify:
-      contributors: {}
-      failure: {}
-      success: {}

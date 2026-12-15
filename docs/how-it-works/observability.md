@@ -12,7 +12,7 @@ Everything else stays in the stack's AWS account, in CloudWatch and the [results
 | The report | Synapse, [`intake-reports`](../reference/glossary.md#intake-reports-folder) | each file's status and findings, for anyone with [`download`](../reference/schemas.md#acl.download) on it, from the project's [`project_acl`](../reference/schemas.md#project.project_acl) or its [`report_acl`](../reference/schemas.md#project.report_acl) |
 | The run's files | [results bucket](../reference/glossary.md#results-bucket), [`runs/<runId>/`](run.md) | the receipt, the items to register, each [Map batch](../reference/glossary.md#map-batch)'s results and [`outcome.json`](../reference/glossary.md#outcome) |
 | Log lines | CloudWatch Logs, one group per function and one per [state machine](run.md), each kept 365 days | one JSON line per event of the executors' own, each naming the run by its [`runId`](../reference/glossary.md#run-id) |
-| Run metrics | CloudWatch metrics, namespace `<PROJECT_NAME>-<env>/Intake` | runs by outcome, files by status, durations and failed Map batches |
+| Run metrics | CloudWatch metrics, namespace `rapid-<env>/Intake` | runs by outcome, files by status, durations and failed Map batches |
 | Traces | CloudWatch, the [`aws/spans`](#a-setting-of-the-whole-account) log group | one trace per run, [Synapse's](#one-trace-per-run), with a span per stage, per file and per AWS or Synapse call |
 | Alarms | CloudWatch alarms, through an [SNS topic](#alarms) | an email to [`ALARM_EMAIL`](../reference/schemas.md#awsconfig.alarm_email) for each failed run and each failing function or queue |
 | The audit trail | the [audit bucket](../reference/glossary.md#audit-bucket), through CloudTrail | every read and write of the objects of the provider buckets, the replica and the results bucket: who, when, from where, and which object ([The audit trail](#the-audit-trail)) |
@@ -23,7 +23,7 @@ The report leaves a failed file's error message out, since every principal with 
 
 ## The audit trail
 
-The trail `<PROJECT_NAME>-<env>-audit` records every read and write of the objects of the buckets that hold controlled data, their S3 data events, as CloudTrail log files in the [audit bucket](../reference/glossary.md#audit-bucket), `<PROJECT_NAME>-<env>-audit-<account>` ([`audit_trail`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/storage.py)).
+The trail `rapid-<env>-audit` records every read and write of the objects of the buckets that hold controlled data, their S3 data events, as CloudTrail log files in the [audit bucket](../reference/glossary.md#audit-bucket), `rapid-<env>-audit-<account>` ([`audit_trail`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/storage.py)).
 Those buckets are the provider buckets, the replica, which holds a copy of their objects in another region, and the [results bucket](../reference/glossary.md#results-bucket), whose receipts and items list every file of a batch.
 The trail records every region.
 Each event names the object, the action, the time, and the principal with its account and source address, whether a contributor's upload credentials, Synapse or anyone else.
@@ -43,7 +43,7 @@ Each event names the object, the action, the time, and the principal with its ac
 
 ## The dashboard
 
-The stack's CloudWatch dashboard, named `<PROJECT_NAME>-<env>`, shows these records in four parts ([`infra/dashboard.py`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/dashboard.py)):
+The stack's CloudWatch dashboard, named `rapid-<env>`, shows these records in four parts ([`infra/dashboard.py`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/dashboard.py)):
 
 - **Every intake run together.** Executions, runs by outcome, files by status, each state's duration, the latest runs and the failed runs.
 - **Apply runs and tokens.** The apply executions and what each changed, and each Invoke and Cleanup, so that every token secret written is seen deleted.
@@ -56,10 +56,10 @@ Every alarm, and the rule for failed runs, notifies the stack's alarm topic, an 
 
 | Alarm or rule | Notifies when |
 |---|---|
-| [`<PROJECT_NAME>-<env>-run-failed`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/executor.py) | An executor's execution fails, times out or is aborted. The message has the [run ID](../reference/glossary.md#run-id), the state machine, the time, the status, the error and cause, and a console link to the execution, never its input. |
+| [`rapid-<env>-run-failed`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/executor.py) | An executor's execution fails, times out or is aborted. The message has the [run ID](../reference/glossary.md#run-id), the state machine, the time, the status, the error and cause, and a console link to the execution, never its input. |
 | [`<function>-errors`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/functions.py) | A Lambda function's [`Errors`](https://docs.aws.amazon.com/lambda/latest/dg/monitoring-metrics-types.html) metric reaches [`LAMBDA_ERROR_ALARMS.errors_per_5_minutes`](../reference/schemas.md#awsconfig.lambda_error_alarms.errors_per_5_minutes) (1 by default) in 5 minutes. Every Lambda function has this alarm, which notifies again on recovery. |
-| [`<PROJECT_NAME>-<env>-cleanup-dlq-depth`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/functions.py) | A stopped run's event is in the cleanup dead-letter queue: its run may be left `RUNNING`, and its token secret undeleted. |
-| [`<PROJECT_NAME>-<env>-cleanup-dlq-age`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/functions.py) | That event has been in the queue for an hour. |
+| [`rapid-<env>-cleanup-dlq-depth`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/functions.py) | A stopped run's event is in the cleanup dead-letter queue: its run may be left `RUNNING`, and its token secret undeleted. |
+| [`rapid-<env>-cleanup-dlq-age`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/functions.py) | That event has been in the queue for an hour. |
 
 ## Metrics without a run dimension
 

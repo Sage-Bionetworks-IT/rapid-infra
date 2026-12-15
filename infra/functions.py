@@ -114,6 +114,54 @@ class Context:
         return None if self.localstack else self.tags
 
 
+def alarm_topic(prefix: str, account: str, region: str, tags: dict, email) -> aws.sns.Topic:
+    """
+    {prefix}-alarms, the topic every alarm and every failed run emails, and its email
+    subscription when there is an address.
+    """
+    topic = aws.sns.Topic("alarms", name=f"{prefix}-alarms", tags=tags)
+    aws.sns.TopicPolicy(
+        "alarms-policy",
+        arn=topic.arn,
+        policy=policy_document(
+            [
+                {
+                    "Sid": "CloudWatchAlarms",
+                    "Effect": "Allow",
+                    "Principal": {"Service": "cloudwatch.amazonaws.com"},
+                    "Action": "sns:Publish",
+                    "Resource": topic.arn,
+                    "Condition": {
+                        "StringEquals": {"aws:SourceAccount": account},
+                        "ArnLike": {
+                            "aws:SourceArn": f"arn:aws:cloudwatch:{region}:{account}:alarm:*"
+                        },
+                    },
+                },
+                {
+                    "Sid": "FailedRunEmails",
+                    "Effect": "Allow",
+                    "Principal": {"Service": "events.amazonaws.com"},
+                    "Action": "sns:Publish",
+                    "Resource": topic.arn,
+                    "Condition": {"StringEquals": {"aws:SourceAccount": account}},
+                },
+                {
+                    "Sid": "DenyInsecureTransport",
+                    "Effect": "Deny",
+                    "Principal": "*",
+                    "Action": "sns:Publish",
+                    "Resource": topic.arn,
+                    "Condition": {"Bool": {"aws:SecureTransport": "false"}},
+                },
+            ]
+        ),
+    )
+    if email:
+        aws.sns.TopicSubscription("alarms-email", topic=topic.arn, protocol="email", endpoint=email)
+    return topic
+
+
 def assume_role_policy(service: str) -> str:
     return json.dumps(
         {

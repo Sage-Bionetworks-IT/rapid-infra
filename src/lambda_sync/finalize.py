@@ -53,7 +53,7 @@ telemetry.setup("finalize")
 s3 = boto3.client("s3")
 
 RESULTS_BUCKET = os.environ["RESULTS_BUCKET"]
-# The run metrics' namespace (<PROJECT_NAME>/Intake) and Environment dimension (the env's name)
+# The run metrics' namespace (rapid-<env>/Intake) and Environment dimension (the env's name)
 METRICS_NAMESPACE = os.environ["METRICS_NAMESPACE"]
 ENVIRONMENT = os.environ["ENVIRONMENT"]
 

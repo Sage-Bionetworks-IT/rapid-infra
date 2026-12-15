@@ -104,7 +104,9 @@ def pulumi(monkeypatch, synapse):
 
     # The apply image's synapseformation, which _apply imports as it runs
     engine = ModuleType("synapseformation.engine")
-    engine.build_program = lambda template: fake.built.append(template) or "the program"
+    engine.build_program = lambda template, environment: (
+        fake.built.append((template, environment)) or "the program"
+    )
     monkeypatch.setitem(sys.modules, "synapseformation.engine", engine)
     monkeypatch.setattr(task_run, "secrets", FakeSecrets())
     monkeypatch.setattr(apply.auto, "create_or_select_stack", create_or_select_stack)
@@ -210,13 +212,14 @@ def test_up_refreshes_then_synapse_is_checked_against_the_template(pulumi):
 
 def test_token_and_endpoint_are_in_the_environment_only_while_pulumi_runs(pulumi):
     apply.handler(_event(), None)
-    # The run's Synapse, as SYNAPSE_ENDPOINT names it (tests/conftest.py)
+    # The run's Synapse, as SYNAPSE_ENDPOINT names it (tests/conftest.py), for up, refresh and
+    # preview; not for the export, which reads only the state
     assert [env for _, _, env in pulumi.calls] == [
         {
             "SYNAPSE_AUTH_TOKEN": ACCESS_TOKEN,
             "SYNAPSEFORMATION_ENDPOINT": "https://repo-prod.dev.sagebase.org",
         }
-    ] * 4
+    ] * 3 + [{"SYNAPSE_AUTH_TOKEN": None, "SYNAPSEFORMATION_ENDPOINT": None}]
     assert not set(RUN_ENV) & set(os.environ)
 
 
@@ -257,7 +260,9 @@ def test_stack_is_the_environment_and_bucket_with_the_kms_secrets_provider(pulum
     [stack] = pulumi.stacks
     assert stack["stack_name"] == "poc-rapid-test-a"
     assert stack["project_name"] == "rapid-synapse"
-    assert pulumi.built == [TEMPLATE] and stack["program"] == "the program"
+    # The stack records the run's Synapse
+    assert pulumi.built == [(TEMPLATE, "https://repo-prod.dev.sagebase.org")]
+    assert stack["program"] == "the program"
     opts = stack["opts"]
     assert opts.work_dir == "/tmp/apply/poc-rapid-test-a"
     assert opts.secrets_provider == SECRETS_PROVIDER

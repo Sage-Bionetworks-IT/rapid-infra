@@ -1,3 +1,6 @@
+# The Synapse projects (infra/projects.py), at the apply image's commit (infra/executor.py's
+# SYNAPSEFORMATION)
+synapseformation @ git+https://github.com/BryanFauble/synapseformation@905260a7ac2753c0c64eeaf99fdd2965e4b05eb3
 # The Pulumi program (infra/) and the config it loads
 pulumi==3.280.0
 pulumi-aws==7.56.0

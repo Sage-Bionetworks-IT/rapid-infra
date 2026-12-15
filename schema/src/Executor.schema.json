@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Executor",
-  "description": "An executor's OAuth client, verified by ACT and registered with Synapse. Its client secret is the Secrets Manager secret `{PROJECT_NAME}-{env}/executor/<executorId>`, created by hand and never in config.",
+  "description": "An executor's OAuth client, verified by ACT and registered with Synapse. Its client secret is the Secrets Manager secret `rapid-{env}/executor/<executorId>`, created by hand and never in config.",
   "type": "object",
   "properties": {
     "client_id": {

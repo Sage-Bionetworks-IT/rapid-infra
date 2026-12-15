@@ -17,6 +17,7 @@ import pulumi
 import pytest
 import yaml
 
+import dashboard
 import executor
 import functions
 import storage
@@ -94,9 +95,8 @@ def built():
     return SimpleNamespace(bundles={}, rddc_targets=[], wheels=[])
 
 
-@pytest.fixture(scope="module")
-def resources(tmp_path_factory, built):
-    """{type: [resource]} of everything the poc stack's program creates."""
+def _run(stack, tmp_path_factory, built):
+    """{type: [resource]} of everything the stack's program creates."""
     mocks = Mocks()
     build, rddc = tmp_path_factory.mktemp("build"), tmp_path_factory.mktemp("rddc")
     for name in RDDC_FILES:
@@ -125,15 +125,16 @@ def resources(tmp_path_factory, built):
 
     with pytest.MonkeyPatch.context() as mp:
         # No uv install, Docker build or rddc-sidecar download: the image is a mocked resource
-        mp.setattr(functions, "BUILD", build)
+        mp.setattr(executor, "BUILD", build)
         mp.setattr(executor, "bundle", fake_bundle)
+        mp.setattr(dashboard, "bundle", fake_bundle)
         mp.setattr(rddc_sidecar, "prepare_files", fake_prepare_files)
         mp.setattr(subprocess, "run", pip_wheel)
         # Pulumi's runtime needs a current event loop, which an earlier asyncio.run() unsets
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
         try:
-            pulumi.runtime.set_mocks(mocks, project="rapid-infra", stack="poc", preview=False)
+            pulumi.runtime.set_mocks(mocks, project="rapid-infra", stack=stack, preview=False)
             pulumi.runtime.test(run_program)()
         finally:
             asyncio.set_event_loop(None)
@@ -142,6 +143,70 @@ def resources(tmp_path_factory, built):
     for r in mocks.resources:
         by_type[r.type].append(r)
     return by_type
+
+
+@pytest.fixture(scope="module")
+def resources(tmp_path_factory, built):
+    """{type: [resource]} of everything the poc stack's program creates."""
+    return _run("poc", tmp_path_factory, built)
+
+
+@pytest.fixture(scope="module")
+def dev(tmp_path_factory):
+    """
+    {type: [resource]} of everything the dev stack's program creates: a stack with no executor,
+    whose bucket names a service account, as every stack against production Synapse.
+    """
+    return _run("dev", tmp_path_factory, SimpleNamespace(bundles={}, rddc_targets=[], wheels=[]))
+
+
+# What the executor design adds, none of which a stack without executors has
+EXECUTOR_TYPES = {
+    "aws:lambda/function:Function",
+    "aws:lambda/functionUrl:FunctionUrl",
+    "aws:sfn/stateMachine:StateMachine",
+    "aws:kms/key:Key",
+    "aws:sns/topic:Topic",
+    "aws:sqs/queue:Queue",
+    "aws:cloudwatch/eventRule:EventRule",
+    "aws:cloudwatch/dashboard:Dashboard",
+    "aws:cloudwatch/metricAlarm:MetricAlarm",
+    "aws:ecr/repository:Repository",
+}
+
+
+def test_a_stack_without_executors_has_only_the_buckets_the_replica_and_the_audit_trail(dev):
+    assert not EXECUTOR_TYPES & set(dev)
+    buckets = {b.inputs["bucket"] for b in dev["aws:s3/bucket:Bucket"]}
+    assert buckets == {
+        "rapid-dev-provider-example",
+        f"rapid-dev-replica-{ACCOUNT}",
+        f"rapid-dev-audit-{ACCOUNT}",
+    }
+    [trail] = dev["aws:cloudtrail/trail:Trail"]
+    [selector] = trail.inputs["advancedEventSelectors"]
+    audited = next(f for f in selector["fieldSelectors"] if f["field"] == "resources.ARN")
+    assert {arn.split(":::")[1].rstrip("/") for arn in audited["startsWiths"]} == {
+        "rapid-dev-provider-example",
+        f"rapid-dev-replica-{ACCOUNT}",
+    }
+
+
+def test_owner_txt_lists_the_buckets_service_account(dev):
+    [owner] = dev["aws:s3/bucketObjectv2:BucketObjectv2"]
+    # config/aws/dev.yaml's synapse_owners team, then its service account
+    assert owner.inputs["content"] == "3627882,3631461"
+
+
+def test_a_stack_without_executors_hardens_and_replicates_every_bucket(dev):
+    hardened = {
+        r.inputs["bucket"] for r in dev["aws:s3/bucketPublicAccessBlock:BucketPublicAccessBlock"]
+    }
+    assert hardened == {b.inputs["bucket"] for b in dev["aws:s3/bucket:Bucket"]}
+    replicated = {
+        r.inputs["bucket"] for r in dev["aws:s3/bucketReplicationConfig:BucketReplicationConfig"]
+    }
+    assert replicated == {"rapid-dev-provider-example", f"rapid-dev-pulumi-state-{ACCOUNT}"}
 
 
 def _statements(policy: str) -> list:
@@ -667,12 +732,11 @@ def test_apply_lets_synapseformation_log_in_with_the_runs_token_only(resources):
 
 
 def test_the_apply_image_installs_the_pinned_synapseformation_the_tests_use(resources, built):
-    program = (ROOT / "infra/__main__.py").read_text()
-    pinned = re.search(r'SYNAPSEFORMATION = \(\s*"([^"]+)"', program)[1]
+    pinned = executor.SYNAPSEFORMATION
     # One commit, which git checks the fetched tree against
     assert re.fullmatch(r"git\+https://github\.com/[^@]+@[0-9a-f]{40}", pinned)
     assert built.wheels == [pinned]
-    assert f"synapseformation @ {pinned}\n" in (ROOT / "requirements-dev.txt").read_text()
+    assert f"synapseformation @ {pinned}\n" in (ROOT / "requirements.txt").read_text()
 
 
 def test_apply_may_write_only_the_synapse_stacks_state(roles, function_roles):

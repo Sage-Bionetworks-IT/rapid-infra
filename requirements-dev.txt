@@ -8,6 +8,3 @@ boto3>=1.40
 -r src/lambda_prepare/requirements.txt
 -r src/lambda_sync/requirements.txt
 -r src/lambda_invoke/requirements.txt
-# The apply image's synapseformation (infra/__main__.py's SYNAPSEFORMATION), whose parser
-# test_synapse_template.py checks each template with
-synapseformation @ git+https://github.com/BryanFauble/synapseformation@905260a7ac2753c0c64eeaf99fdd2965e4b05eb3

@@ -4,13 +4,6 @@
   "description": "The Pulumi program's config (`infra/`): `config/aws/base.yaml` deep-merged with `config/aws/{env}.yaml`. The env file wins, nested mappings merge key by key, and lists are replaced. The program validates the merged config. Each default is the value in `base.yaml`.",
   "type": "object",
   "properties": {
-    "PROJECT_NAME": {
-      "title": "Project name",
-      "description": "Part of every resource name, `{PROJECT_NAME}-{env}`, except a provider bucket's, which is its `bucket_name`.",
-      "type": "string",
-      "pattern": "^[A-Za-z][A-Za-z0-9-]*$",
-      "default": "rapid"
-    },
     "AWS_ACCOUNT": {
       "title": "AWS account",
       "description": "The AWS account ID the environment deploys to: a deploy with credentials for any other account fails. Unset, the deploy's credentials choose the account.",
@@ -92,7 +85,7 @@
         },
         "executors": {
           "title": "Executors",
-          "description": "The OAuth client of each executor this environment runs, by its `executorId` in Synapse. Invoke accepts a run only for `rapid-intake` or `rapid-infra-apply` when listed, and `cirro-qc-stub` is deployed only when listed. None: no executor.",
+          "description": "The OAuth client of each executor this environment runs, by its `executorId` in Synapse. Invoke accepts a run only for `rapid-intake` or `rapid-infra-apply` when listed, and `cirro-qc-stub` is deployed only when listed. None: no executor, so the environment deploys only the provider buckets, the replica and the audit trail, as against production Synapse, which runs no executor.",
           "type": "object",
           "properties": {
             "rapid-intake": {
@@ -166,6 +159,6 @@
       "default": []
     }
   },
-  "required": ["PROJECT_NAME", "SYNAPSE", "SYNC", "AUDIT"],
+  "required": ["SYNAPSE", "SYNC", "AUDIT"],
   "additionalProperties": false
 }

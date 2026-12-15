@@ -22,6 +22,10 @@ import json
 import pulumi
 import pulumi_aws as aws
 
+from functions import ROOT, Context, bundle, function
+
+SRC = ROOT / "src"
+
 OUTCOMES = ("SUCCEEDED", "SUCCEEDED_WITH_FINDINGS", "FAILED")
 # The report's statuses (docs/contribute/after-the-run.md#statuses), each a run metric
 STATUSES = (
@@ -412,4 +416,79 @@ def dashboard(
             pulumi.Output.all(**{label: q.name for label, q in queues.items()}),
             explorer.arn,
         ).apply(lambda args: _body(settings, *args)),
+    )
+
+
+def explorer(
+    ctx: Context,
+    *,
+    intake: aws.sfn.StateMachine,
+    intake_logs: aws.cloudwatch.LogGroup,
+    stages: tuple,
+    results_bucket: aws.s3.Bucket,
+    synapse_web_url: str,
+) -> aws.lambda_.Function:
+    """
+    The run explorer's function (src/lambda_explorer/), the dashboard's custom widget. Read-only:
+    the intake executions and their histories, runs/ in the results bucket, and Logs Insights
+    queries of the log groups of the intake machine and of its functions, labelled stages.
+    """
+    p, region, account = ctx.prefix, ctx.region, ctx.account
+    groups = ctx.functions
+    run_logs = [groups[label][1].name for label in stages]
+    spans = bool(ctx.telemetry.get("enabled"))
+    queried = [*run_logs, intake_logs.name, *(["aws/spans"] if spans else [])]
+    log_arn = f"arn:aws:logs:{region}:{account}:log-group:"
+    runs = results_bucket.arn.apply(lambda a: f"{a}/runs/*")
+    code = bundle(
+        "explorer",
+        None,
+        [
+            *sorted((SRC / "lambda_explorer").glob("*.py")),
+            ROOT / "schema/rapid-config.schema.json",
+            SRC / "web",
+        ],
+    )
+    return function(
+        ctx,
+        "explorer",
+        name=f"customWidget-{p}-explorer",
+        handler="explorer.handler",
+        code=code,
+        stage=None,
+        timeout=60,
+        memory=512,
+        environment={
+            "STATE_MACHINE_ARN": intake.arn,
+            "RESULTS_BUCKET": results_bucket.bucket,
+            "FINALIZE_LOG_GROUP": groups["finalize"][1].name,
+            "SYNC_LOG_GROUP": groups["sync"][1].name,
+            "RUN_LOG_GROUPS": pulumi.Output.all(*run_logs).apply(",".join),
+            "STATE_MACHINE_LOG_GROUP": intake_logs.name,
+            "SPANS_LOG_GROUP": "aws/spans" if spans else "",
+            "SYNAPSE_WEB_URL": synapse_web_url,
+        },
+        statements=[
+            {"Effect": "Allow", "Action": "s3:GetObject", "Resource": runs},
+            {"Effect": "Allow", "Action": "s3:ListBucket", "Resource": results_bucket.arn},
+            {
+                "Effect": "Allow",
+                "Action": "states:ListExecutions",
+                "Resource": f"arn:aws:states:{region}:{account}:stateMachine:{p}-intake",
+            },
+            {
+                "Effect": "Allow",
+                "Action": ["states:DescribeExecution", "states:GetExecutionHistory"],
+                "Resource": f"arn:aws:states:{region}:{account}:execution:{p}-intake:*",
+            },
+            {
+                "Effect": "Allow",
+                "Action": ["logs:StartQuery", "logs:GetQueryResults"],
+                "Resource": [
+                    pulumi.Output.concat(log_arn, g, end) for g in queried for end in ("", ":*")
+                ],
+            },
+            # StopQuery has no resource type: only its query's ID, which StartQuery returned
+            {"Effect": "Allow", "Action": "logs:StopQuery", "Resource": "*"},
+        ],
     )

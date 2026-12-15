@@ -102,7 +102,7 @@ def test_an_env_config_requires_only_a_list_items_keys():
     document = json.loads(Path("schema/rapid-config.schema.json").read_text())
     validator = Draft7Validator({**document, "$ref": "#/definitions/AwsEnvConfig"})
     assert validator.is_valid({"SYNC": {"files_per_batch": 10}, "SYNAPSE": {}})
-    assert not validator.is_valid({"BUCKETS": [{"bucket_name": "rapid-dev-x"}]})
+    assert not validator.is_valid({"BUCKETS": [{"service_account_id": "3000001"}]})
     assert not validator.is_valid({"NOT_A_KEY": 1})
 
 

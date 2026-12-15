@@ -27,6 +27,14 @@ def _sidecar_ids() -> dict:
     }
 
 
+def run_as(bucket: Dict[str, Any]) -> str:
+    """
+    The Synapse user a bucket's project is set up as, who creates its storage locations: its
+    service account, or its data manager in the executor design.
+    """
+    return bucket.get("service_account_id") or bucket["data_manager_id"]
+
+
 def _deep_merge(base: dict, override: dict) -> dict:
     """Recursively merge override into base, returning a new dict."""
     result = base.copy()
@@ -97,8 +105,10 @@ def _read_file(path: Path) -> Dict[str, Any]:
 def validate_config(config: Dict[str, Any]) -> None:
     """
     Fail the Pulumi program early, naming the offending key, instead of at deploy time: the config
-    must follow the AwsConfig schema (schema/src/), no two buckets may have the same bucket_name,
-    and each bucket's source_id and contributor_id must match the pinned RDDC schema's patterns.
+    must follow the AwsConfig schema (schema/src/), and no two buckets may have the same
+    bucket_name. Each bucket names a service_account_id or a data_manager_id. A data manager's
+    bucket is the executor design's: it needs SYNAPSE.executors, and a source_id and
+    contributor_id that match the pinned RDDC schema's patterns.
     """
     config_schema.check("AwsConfig", config)
     # api_url receives the client secrets and run tokens: plain HTTP only on a local stack
@@ -115,7 +125,18 @@ def validate_config(config: Dict[str, Any]) -> None:
                 f"{where}.bucket_name '{bucket['bucket_name']}' is used by another bucket"
             )
         seen.add(bucket["bucket_name"])
+        if ("service_account_id" in bucket) == ("data_manager_id" in bucket):
+            raise ValueError(f"{where} names one of service_account_id and data_manager_id")
+        if "service_account_id" in bucket:
+            continue
+        if not synapse.get("executors"):
+            raise ValueError(
+                f"{where}.data_manager_id needs SYNAPSE.executors: production Synapse runs no "
+                "executor, so name a service_account_id"
+            )
         for field, pattern in _sidecar_ids().items():
+            if field not in bucket:
+                raise ValueError(f"{where}.{field} is required with a data_manager_id")
             if not pattern.fullmatch(bucket[field]):
                 raise ValueError(
                     f"{where}.{field} must match {pattern.pattern}, got '{bucket[field]}'"

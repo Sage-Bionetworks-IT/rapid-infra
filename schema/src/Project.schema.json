@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Project",
-  "description": "A provider's Synapse project, whose only upload destination is its bucket. The apply executor (`rapid-infra-apply`) sets the project up with synapseformation, acting as the bucket's data manager with the token of one run. A project made by hand stores uploads in Synapse's default storage until an apply runs, and the executor refuses a project its data manager did not create.",
+  "description": "A provider's Synapse project, whose only upload destination is its bucket. synapseformation sets the project up as the bucket's service account, applied by CI after each deploy (`infra/projects.py`). In the executor design, the apply executor (`rapid-infra-apply`) applies it instead, acting as the bucket's data manager with the token of one run. A project made by hand stores uploads in Synapse's default storage until an apply runs, and the executor refuses a project its data manager did not create.",
   "type": "object",
   "properties": {
     "name": {
@@ -27,20 +27,20 @@
     },
     "submissions_folder": {
       "title": "Submissions folder",
-      "description": "The name of the folder, at the project's root, that a batch's sidecar is uploaded to through Synapse: the Upload Task's `submissionsFolderId`. The intake executor reads the sidecar from there with the run's token, never from the bucket, and refuses a sidecar in any other folder. With an `assignee` other than the data manager, the folder has its own sharing settings: the project's `project_acl`, and READ, CREATE and UPDATE added to whatever the assignee has there, which Synapse checks when it stores a sidecar as its submitter. The data manager keeps its administrator access, which the run's token reads the sidecar with. Otherwise the folder has the project's sharing settings.",
+      "description": "A data manager's bucket only. The name of the folder, at the project's root, that a batch's sidecar is uploaded to through Synapse: the Upload Task's `submissionsFolderId`. The intake executor reads the sidecar from there with the run's token, never from the bucket, and refuses a sidecar in any other folder. With an `assignee` other than the data manager, the folder has its own sharing settings: the project's `project_acl`, and READ, CREATE and UPDATE added to whatever the assignee has there, which Synapse checks when it stores a sidecar as its submitter. The data manager keeps its administrator access, which the run's token reads the sidecar with. Otherwise the folder has the project's sharing settings.",
       "type": "string",
       "pattern": "^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$",
       "default": "submissions"
     },
     "sidecar_schema_id": {
       "title": "Sidecar schema",
-      "description": "The `$id` of the JSON schema registered in Synapse that every submitted sidecar must validate against: the Upload Task's `sidecarSchemaId`. Synapse refuses a submission whose sidecar does not.",
+      "description": "A data manager's bucket only. The `$id` of the JSON schema registered in Synapse that every submitted sidecar must validate against: the Upload Task's `sidecarSchemaId`. Synapse refuses a submission whose sidecar does not.",
       "type": "string",
       "examples": ["example.org-Sidecar-1.0.0"]
     },
     "assignee": {
       "title": "Assignee",
-      "description": "The Synapse user or team ID that submits batches: the Upload Task's assignee. Synapse accepts a submission only from the assignee, or from a member of the assignee team, and stores its sidecar in the `submissions_folder` as the submitter. An assignee other than the data manager gets that access in the `submissions_folder` and `download` in the `intake-reports` folder, to read its runs' reports, and nothing elsewhere in the project. Synapse shows a task's runs only to a principal that can read the project, which `project_acl` `view` gives. None: no one can submit.",
+      "description": "A data manager's bucket only. The Synapse user or team ID that submits batches: the Upload Task's assignee. Synapse accepts a submission only from the assignee, or from a member of the assignee team, and stores its sidecar in the `submissions_folder` as the submitter. An assignee other than the data manager gets that access in the `submissions_folder` and `download` in the `intake-reports` folder, to read its runs' reports, and nothing elsewhere in the project. Synapse shows a task's runs only to a principal that can read the project, which `project_acl` `view` gives. None: no one can submit.",
       "type": "string",
       "pattern": "^[0-9]+$",
       "not": {"enum": ["273948", "273949"]},
@@ -48,14 +48,14 @@
     },
     "attestation_text_version": {
       "title": "Attestation text version",
-      "description": "The version of the attestation text that the project's contributors accept with each submission, as `contribute.py`'s `--attest`. Synapse refuses a submission without an accepted version, and records it on the submission's run.",
+      "description": "A data manager's bucket only. The version of the attestation text that the project's contributors accept with each submission, as `contribute.py`'s `--attest`. Synapse refuses a submission without an accepted version, and records it on the submission's run.",
       "type": "string",
       "pattern": "^\\S+$",
       "examples": ["intake-attestation-v1"]
     },
     "next_task_template": {
       "title": "Next task",
-      "description": "The task Synapse creates and runs, as the data manager, each time an intake run completes `SUCCEEDED`: the Upload Task's `nextTaskTemplate`. A run with findings, or one that failed, starts none, so the chain stops until the batch is submitted again and its run succeeds. None: no next task.",
+      "description": "A data manager's bucket only. The task Synapse creates and runs, as the data manager, each time an intake run completes `SUCCEEDED`: the Upload Task's `nextTaskTemplate`. A run with findings, or one that failed, starts none, so the chain stops until the batch is submitted again and its run succeeds. None: no next task.",
       "type": "object",
       "properties": {
         "data_type": {
@@ -83,24 +83,24 @@
     "project_acl": {
       "$ref": "#/definitions/Acl",
       "title": "Project sharing settings",
-      "description": "The project's sharing settings, which the apply executor makes Synapse match exactly (an exclusive ACL). `view` lets a principal see the files' metadata. None: only the data manager has access."
+      "description": "The project's sharing settings, which each apply makes Synapse match exactly (an exclusive ACL). `view` lets a principal see the files' metadata. None: only the data manager has access."
     },
     "sts_acl": {
       "$ref": "#/definitions/Acl",
       "title": "STS folder sharing settings",
-      "description": "The `sts` folder's own sharing settings, which the apply executor makes Synapse match exactly before it sets the folder's STS location. Only the principals in `sts_acl` get upload (read-write STS) credentials, which Synapse issues only with `edit_delete`. None: only the data manager can upload."
+      "description": "The `sts` folder's own sharing settings, which each apply makes Synapse match exactly before it sets the folder's STS location. Only the principals in `sts_acl` get upload (read-write STS) credentials, which Synapse issues only with `edit_delete`. None: only the data manager can upload."
     },
     "report_acl": {
       "$ref": "#/definitions/Acl",
       "title": "Report folder sharing settings",
-      "description": "Principals who get access to the `intake-reports` folder (its reports) and not to the files a run registers. The apply executor gives the folder its own sharing settings, which hold the project's `project_acl` and `report_acl` together, with `download` for an `assignee` other than the data manager: a principal in both gets the higher level. Opening and downloading a report takes `download`. None, and no such assignee: the folder has the project's sharing settings."
+      "description": "Principals who get access to the `intake-reports` folder (its reports) and not to the files a run registers. A data manager's bucket only. The apply executor gives the folder its own sharing settings, which hold the project's `project_acl` and `report_acl` together, with `download` for an `assignee` other than the data manager: a principal in both gets the higher level. Opening and downloading a report takes `download`. None, and no such assignee: the folder has the project's sharing settings."
     },
     "notify": {
       "$ref": "#/definitions/Notify",
       "title": "Run notifications",
-      "description": "Who is messaged after each run. None: no one."
+      "description": "A data manager's bucket only. Who is messaged after each run. None: no one."
     }
   },
-  "required": ["name", "bucket", "sidecar_schema_id"],
+  "required": ["name", "bucket"],
   "additionalProperties": false
 }

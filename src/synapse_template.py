@@ -4,11 +4,12 @@ AWS config (config/aws/{env}.yaml) declares its AWS resources. A project names i
 $ref.BucketName.<bucket_name>, the BUCKETS entry with that bucket_name.
 
 The template follows the SynapseTemplate schema (schema/src/, docs/reference/schemas.md);
-config/synapse/example.yaml is an annotated example. compile_projects() turns it into what the
-executors need that a Synapse task does not hold, by bucket: the synapseformation template the
-apply executor applies as the bucket's data manager, and the contributor and notify lists of the
-intake executor's runs of the project's Upload Task, which the data manager saves
-(tools/data_manager.py).
+config/synapse/example.yaml is an annotated example. compile_projects() turns it into each
+bucket's synapseformation template, applied as the bucket's service account by CI
+(infra/projects.py). In the executor design, a data manager's bucket also gets what its
+executors need that a Synapse task does not hold: the contributor and notify lists of the intake
+executor's runs of the project's Upload Task, which the data manager saves
+(tools/data_manager.py), and the template that the apply executor applies as the data manager.
 """
 
 import re
@@ -18,6 +19,7 @@ from typing import Any, Dict, Iterator, NamedTuple, Optional, Tuple
 import yaml
 
 from src import config_schema
+from src.utils import run_as
 
 # https://docs.aws.amazon.com/AmazonS3/latest/userguide/bucketnamingrules.html (the common subset),
 # without dots, the separator of $ref.BucketName.<bucket_name> (and AWS advises against them, as
@@ -184,11 +186,11 @@ def ids(principals: Dict[str, list]) -> list:
 
 def compile_projects(template: Dict[str, Any], buckets: list) -> Dict[str, Dict[str, Any]]:
     """
-    By bucket_name, what its executors need that Synapse's tasks do not hold:
-    - an intake run: contributorId, the bucket's contributor_id, notify (_notify()), and
-      dataManagerId, the bucket's data_manager_id, the only run-as user its runs accept;
-    - an apply run: dataManagerId too, the only user it applies as, and template, the project's
-      synapseformation template.
+    By bucket_name, its project's synapseformation template (synapseformation_template()), and:
+    - for a service account's bucket, serviceAccountId, the user CI applies the template as;
+    - for a data manager's bucket, what its executors need that Synapse's tasks do not hold:
+      contributorId, the bucket's contributor_id, notify (_notify()), and dataManagerId, the
+      bucket's data_manager_id, the only run-as user its intake and apply runs accept.
     Every bucket must have a project.
     """
     projects = {parse_ref(p["bucket"]).bucket: p for p in template["projects"]}
@@ -196,7 +198,7 @@ def compile_projects(template: Dict[str, Any], buckets: list) -> Dict[str, Dict[
     if missing:
         raise ValueError(
             f"BUCKETS {', '.join(missing)} have no project in the Synapse template "
-            "(config/synapse/{env}.yaml): the pipeline would have nowhere to index them"
+            "(config/synapse/{env}.yaml): nothing would set up their storage in Synapse"
         )
     by_name = {b["bucket_name"]: b for b in buckets}
     compiled = {}
@@ -204,19 +206,27 @@ def compile_projects(template: Dict[str, Any], buckets: list) -> Dict[str, Dict[
         if bucket_name not in by_name:
             raise ValueError(f"Project '{project['name']}' names {bucket_name}, not in BUCKETS")
         bucket = by_name[bucket_name]
-        # The data manager keeps the administrator access it created the project with; an
-        # exclusive ACL that also lists them would be refused at apply time
+        owner = run_as(bucket)
+        # The user who sets the project up keeps the administrator access it created the project
+        # with; an exclusive ACL that also lists them would be refused at apply time
         for at, _, principal in principals(project):
-            if at.split(".")[0] in ACL_FIELDS and str(principal) == bucket["data_manager_id"]:
+            if at.split(".")[0] in ACL_FIELDS and str(principal) == owner:
                 raise ValueError(
-                    f"Project '{project['name']}': {at} lists the data manager "
-                    f"{principal}, who administers the project already"
+                    f"Project '{project['name']}': {at} lists {principal}, who sets the project "
+                    "up and administers it already"
                 )
+        executors = "data_manager_id" in bucket
         compiled[bucket_name] = {
-            "contributorId": bucket["contributor_id"],
-            "notify": _notify(project),
-            "dataManagerId": bucket["data_manager_id"],
-            "template": synapseformation_template(project, bucket_name, bucket["data_manager_id"]),
+            "template": synapseformation_template(project, bucket_name, owner, executors),
+            **(
+                {
+                    "contributorId": bucket["contributor_id"],
+                    "notify": _notify(project),
+                    "dataManagerId": owner,
+                }
+                if executors
+                else {"serviceAccountId": owner}
+            ),
         }
     return compiled
 
@@ -230,31 +240,35 @@ def _grants(acl: Dict[str, Any]) -> list:
 
 
 def synapseformation_template(
-    project: Dict[str, Any], bucket: str, data_manager_id: str
+    project: Dict[str, Any], bucket: str, owner: str, executors: bool
 ) -> Dict[str, Any]:
     """
     The synapseformation template of a bucket's project, with every reference a !Ref
     ({"Ref": name}) to a resource in it, never a Synapse ID, so the template cannot reach outside
-    its project:
+    its project. owner sets the project up: the bucket's service account, or with executors, its
+    data manager. Every bucket's project has:
 
-    - the project, and a non-STS location on the bucket as its only upload destination (files
-      are registered there, mirroring S3); the location requires entity authorization, so
-      Synapse serves each of the bucket's files only through its FileEntity, to the creator and
-      administrators too;
+    - the project, and a non-STS location on the bucket as its only upload destination;
     - the sts folder, with exactly sts_acl's sharing settings, then an STS location on the
-      bucket as its only upload destination: only sts_acl's principals get upload credentials,
-      and Synapse protects the location's files as the bucket's;
+      bucket as its only upload destination: only sts_acl's principals get upload credentials;
+    - the project's sharing settings, exactly project_acl's.
+
+    With executors, the bucket is the executor design's, whose Synapse protects a location's
+    files and runs an Upload Task. Its project also has:
+
+    - on the non-STS location, require_entity_authorization: Synapse serves each of the bucket's
+      files only through its FileEntity, to the creator and administrators too, and protects the
+      STS location's files as the bucket's;
     - the submissions folder, where Synapse stores each submitted sidecar as its submitter, with
       Synapse's own storage as its upload destination, and its own sharing settings when the
       assignee is not the data manager: SUBMIT_ACCESS for the assignee (_folder_grants());
     - the data folder, where the intake executor registers each file at its S3 key;
     - the intake-reports folder, with Synapse's own storage as its upload destination, and its
       own sharing settings when there is a report_acl or an assignee who is not the data
-      manager: report_acl's, and download for that assignee, who reads its runs' reports there;
-    - the project's sharing settings, exactly project_acl's, whatever the assignee.
+      manager: report_acl's, and download for that assignee, who reads its runs' reports there.
 
-    Every ACL is exclusive: a principal shared by hand is removed by the next apply. The data
-    manager, who creates the project, keeps its own administrator access.
+    Every ACL is exclusive: a principal shared by hand is removed by the next apply. The owner,
+    who creates the project, keeps its own administrator access.
     """
 
     def ref(name):
@@ -269,12 +283,10 @@ def synapseformation_template(
             "properties": {"name": name, "parent": ref("project")},
         }
 
+    location = {"bucket": bucket, **({"require_entity_authorization": True} if executors else {})}
     resources = {
         "project": {"type": "project", "properties": {"name": project["name"]}},
-        "bucket_location": {
-            "type": "storage_location",
-            "properties": {"bucket": bucket, "require_entity_authorization": True},
-        },
+        "bucket_location": {"type": "storage_location", "properties": location},
         "project_uploads": {
             "type": "upload_destination",
             "properties": {"resource": ref("project"), "locations": [ref("bucket_location")]},
@@ -303,31 +315,44 @@ def synapseformation_template(
             "depends_on": ["sts_folder_acl"],
             "properties": {"resource": ref("sts_folder"), "locations": [ref("sts_location")]},
         },
-        "submissions_folder": in_project(
-            project.get("submissions_folder", DEFAULT_SUBMISSIONS_FOLDER)
-        ),
-        "data_folder": in_project(DATA_FOLDER),
-        "report_folder": in_project(REPORT_FOLDER),
-        "submissions_uploads": {
-            "type": "upload_destination",
-            "properties": {"resource": ref("submissions_folder"), "locations": [SYNAPSE_STORAGE]},
-        },
-        "report_uploads": {
-            "type": "upload_destination",
-            "properties": {"resource": ref("report_folder"), "locations": [SYNAPSE_STORAGE]},
-        },
-        "project_acl": {
-            "type": "acl",
-            "properties": {
-                "resource": ref("project"),
-                "exclusive": True,
-                "grants": _grants(project.get("project_acl") or {}),
-            },
+    }
+    if executors:
+        resources.update(
+            {
+                "submissions_folder": in_project(
+                    project.get("submissions_folder", DEFAULT_SUBMISSIONS_FOLDER)
+                ),
+                "data_folder": in_project(DATA_FOLDER),
+                "report_folder": in_project(REPORT_FOLDER),
+                "submissions_uploads": {
+                    "type": "upload_destination",
+                    "properties": {
+                        "resource": ref("submissions_folder"),
+                        "locations": [SYNAPSE_STORAGE],
+                    },
+                },
+                "report_uploads": {
+                    "type": "upload_destination",
+                    "properties": {
+                        "resource": ref("report_folder"),
+                        "locations": [SYNAPSE_STORAGE],
+                    },
+                },
+            }
+        )
+    resources["project_acl"] = {
+        "type": "acl",
+        "properties": {
+            "resource": ref("project"),
+            "exclusive": True,
+            "grants": _grants(project.get("project_acl") or {}),
         },
     }
+    if not executors:
+        return {"version": 1, "name": project["name"], "resources": resources}
     assignee = project.get("assignee")
     # The data manager administers every folder already
-    other = [] if not assignee or assignee == data_manager_id else [int(assignee)]
+    other = [] if not assignee or assignee == owner else [int(assignee)]
     report_grants = _grants(project.get("report_acl") or {}) + [
         {"principal": p, "access_type": PERMISSIONS["download"]} for p in other
     ]

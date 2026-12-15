@@ -1,7 +1,7 @@
-# Reusable: deploy one environment's AWS resources (infra/, one Pulumi stack per environment) to
-# its AWS account. No Synapse credential is in CI: each project's Synapse resources are the apply
-# executor's, run as the project's data manager (docs/how-it-works/index.md). It deploys nothing
-# until the repository variable PULUMI_DEPLOY_ENABLED is true (docs/develop/deploy.md)
+# Reusable: deploy one environment (infra/deploy.sh) to its AWS account: its AWS resources, one
+# Pulumi stack per environment, then each service account's Synapse projects, with the tokens in
+# the GitHub environment's SYNAPSE_SERVICE_ACCOUNT_TOKENS secret. It deploys nothing until the
+# repository variable PULUMI_DEPLOY_ENABLED is true (docs/develop/deploy.md)
 name: aws-deploy
 
 on:
@@ -64,8 +64,10 @@ jobs:
         with:
           path: ~/.cache/rapid-infra/rddc-sidecar
           key: rddc-sidecar-aarch64-${{ hashFiles('src/rddc_sidecar.py') }}
-      # The state bucket and key (infra/state.yaml), then the stack
+      # The state bucket and key (infra/state.yaml), the AWS stack, then the Synapse projects
       - run: infra/deploy.sh ${{ inputs.environment }} --yes --non-interactive --suppress-progress
+        env:
+          SYNAPSE_SERVICE_ACCOUNT_TOKENS: ${{ secrets.SYNAPSE_SERVICE_ACCOUNT_TOKENS }}
       - uses: actions/cache/save@v4
         if: always() && steps.rddc-sidecar.outputs.cache-hit != 'true'
         with:

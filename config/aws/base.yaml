@@ -4,9 +4,6 @@
 # env file only lists the keys it changes), and lists are replaced. Synapse resources are in
 # config/synapse/{env}.yaml.
 
-# Every resource name but a provider bucket's (its bucket_name) holds {PROJECT_NAME}-{env}
-PROJECT_NAME: rapid
-
 # Tags added to every resource
 TAGS:
   CostCenter: RAPID - ARPA-H - BP01 / 126500

@@ -7,10 +7,11 @@ import yaml
 from src.utils import VALID_ENVS, _deep_merge, load_context_config, validate_config
 
 VALID = {
-    "PROJECT_NAME": "rapid",
+    # A data manager's bucket is the executor design's
     "SYNAPSE": {
         "endpoint": "https://repo-prod.prod.sagebase.org",
         "aws_account_ids": ["325565585839"],
+        "executors": {"rapid-intake": {"client_id": "100001"}},
     },
     "SYNC": {
         "files_per_batch": 25,
@@ -89,8 +90,7 @@ class TestLoadContextConfig:
     # local's config is tools/local_stack.py's, written for one machine and git-ignored
     @pytest.mark.parametrize("env", sorted(VALID_ENVS - {"local"}))
     def test_repo_configs_load(self, env):
-        config = load_context_config(env)
-        assert config["PROJECT_NAME"] == "rapid"
+        assert load_context_config(env)["SYNAPSE"]["endpoint"]
 
     @pytest.mark.parametrize("invalid_env", ["stage", "production", "development", ""])
     def test_invalid_environment_rejected(self, invalid_env):
@@ -151,7 +151,7 @@ class TestLoadContextConfig:
 
     def test_merged_config_is_validated(self, tmp_path):
         _write(tmp_path / "dev.yaml", {"TAGS": {}})
-        with pytest.raises(ValueError, match="'PROJECT_NAME' is a required property"):
+        with pytest.raises(ValueError, match="'SYNAPSE' is a required property"):
             load_context_config("dev", str(tmp_path))
 
 
@@ -267,11 +267,6 @@ def test_telemetry_is_optional():
     validate_config(config)
 
 
-def test_missing_project_name_rejected():
-    with pytest.raises(ValueError, match="'PROJECT_NAME' is a required property"):
-        validate_config({})
-
-
 @pytest.mark.parametrize(
     "changes, message",
     [
@@ -325,23 +320,48 @@ def test_invalid_config_rejected(changes, message):
         validate_config(_with(**changes))
 
 
-def test_missing_bucket_field_rejected():
+SERVICE_ACCOUNT_BUCKET = {"bucket_name": "rapid-test-c", "service_account_id": "3000001"}
+
+
+def test_a_service_accounts_bucket_needs_no_executor_source_or_contributor():
     config = copy.deepcopy(VALID)
-    del config["BUCKETS"][0]["bucket_name"]
-    with pytest.raises(ValueError, match=r"BUCKETS\[0\]: 'bucket_name' is a required property"):
+    config["SYNAPSE"].pop("executors")
+    config["BUCKETS"] = [SERVICE_ACCOUNT_BUCKET]
+    validate_config(config)
+
+
+@pytest.mark.parametrize(
+    "bucket",
+    [
+        {"bucket_name": "rapid-test-c"},
+        {**SERVICE_ACCOUNT_BUCKET, "data_manager_id": "1234567"},
+    ],
+)
+def test_a_bucket_names_one_service_account_or_data_manager(bucket):
+    config = {**copy.deepcopy(VALID), "BUCKETS": [bucket]}
+    with pytest.raises(ValueError, match=r"BUCKETS\[0\] names one of service_account_id and"):
+        validate_config(config)
+
+
+def test_a_data_managers_bucket_needs_executors():
+    config = copy.deepcopy(VALID)
+    config["SYNAPSE"]["executors"] = {}
+    with pytest.raises(ValueError, match=r"BUCKETS\[0\].data_manager_id needs SYNAPSE.executors"):
         validate_config(config)
 
 
 @pytest.mark.parametrize("field", ["source_id", "contributor_id"])
-def test_missing_source_or_contributor_rejected(field):
+def test_a_data_managers_bucket_needs_its_source_and_contributor(field):
     config = copy.deepcopy(VALID)
     del config["BUCKETS"][1][field]
-    with pytest.raises(ValueError, match=rf"BUCKETS\[1\]: '{field}' is a required property"):
+    with pytest.raises(
+        ValueError, match=rf"BUCKETS\[1\].{field} is required with a data_manager_id"
+    ):
         validate_config(config)
 
 
-def test_missing_data_manager_rejected():
+def test_missing_bucket_field_rejected():
     config = copy.deepcopy(VALID)
-    del config["BUCKETS"][1]["data_manager_id"]
-    with pytest.raises(ValueError, match=r"BUCKETS\[1\]: 'data_manager_id' is a required"):
+    del config["BUCKETS"][0]["bucket_name"]
+    with pytest.raises(ValueError, match=r"BUCKETS\[0\]: 'bucket_name' is a required property"):
         validate_config(config)
