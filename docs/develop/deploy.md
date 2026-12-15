@@ -23,7 +23,8 @@ CI and a laptop deploy an environment with the same script, [`infra/deploy.sh`](
 1. It deploys [`infra/state.yaml`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/state.yaml), the CloudFormation stack `rapid-<env>-pulumi-state`: the state bucket and `alias/rapid-<env>-pulumi`, the key of both halves' Pulumi secrets.
    Both are kept when the stack is deleted, since a new key could not read the stacks' secrets.
    When `state.yaml` is unchanged, the deploy leaves the stack as it is.
-2. It runs [`pulumi up`](https://www.pulumi.com/docs/iac/cli/commands/pulumi_up/) on the AWS stack named after the environment, and makes the stack on the first deploy.
+2. It runs [`pulumi up --refresh`](https://www.pulumi.com/docs/iac/cli/commands/pulumi_up/) on the AWS stack named after the environment, and makes the stack on the first deploy.
+   The refresh reads each of the stack's resources from AWS first, so the update puts back whatever changed by hand.
 3. It runs [`infra/projects.py`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/projects.py), which applies each bucket's Synapse project as the bucket's service account ([`service_account_id`](../reference/schemas.md#bucket.service_account_id)), with that account's token from `SYNAPSE_SERVICE_ACCOUNT_TOKENS` ([Prepare a new account](#prepare-a-new-account)).
    It first checks that each token is its account's, and stops when one is missing or another user's.
    Each project is the stack `<env>-<bucket_name>` ([`src/synapse_stack.py`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/synapse_stack.py)): `pulumi up`, which refreshes first so that whatever changed by hand is put back, then a refresh and a preview that each expect no changes, then a check that the stack's state holds no trace of the token.

@@ -22,7 +22,7 @@ The site, [sage-bionetworks-it.github.io/rapid-infra](https://sage-bionetworks-i
 A [Pulumi](https://www.pulumi.com/docs/iac/) program, [`infra/`](infra/), deploys every AWS resource of an environment as one stack: the provider buckets, the replica bucket, and the audit bucket and its CloudTrail trail.
 It reads two YAML files per environment, [`config/aws/<env>.yaml`](config/aws/) and [`config/synapse/<env>.yaml`](config/synapse/), which the JSON Schemas in [`schema/src/`](schema/src/) validate.
 
-- **CI deploys.** A pull request into `dev` runs the tests and pre-commit hooks. Merging it runs [`infra/deploy.sh`](infra/deploy.sh) `dev` in the dev account, and a `dev` → `prod` pull request does the same for prod ([Deploying](https://sage-bionetworks-it.github.io/rapid-infra/develop/deploy.html)). The script deploys [`infra/state.yaml`](infra/state.yaml), runs `pulumi up --stack dev` with an AWS role, then runs [`infra/projects.py`](infra/projects.py).
+- **CI deploys.** A pull request into `dev` runs the tests and pre-commit hooks. Merging it runs [`infra/deploy.sh`](infra/deploy.sh) `dev` in the dev account, and a `dev` → `prod` pull request does the same for prod ([Deploying](https://sage-bionetworks-it.github.io/rapid-infra/develop/deploy.html)). The script deploys [`infra/state.yaml`](infra/state.yaml), runs `pulumi up --refresh --stack dev` with an AWS role, then runs [`infra/projects.py`](infra/projects.py).
 - **Synapse setup runs as the bucket's service account.** `infra/projects.py` applies each bucket's project as the Pulumi stack `<env>-<bucket_name>`, with the token of the bucket's `service_account_id` from the GitHub environment's `SYNAPSE_SERVICE_ACCOUNT_TOKENS` secret.
 
 ## Layout

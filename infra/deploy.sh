@@ -6,8 +6,9 @@
 # 1. infra/state.yaml's CloudFormation stack, rapid-<env>-pulumi-state: the state bucket and the
 #    key of the Pulumi secrets. When state.yaml is unchanged, the stack is left as it is.
 # 2. pulumi up of the AWS stack named after the environment (infra/__main__.py), made on the first
-#    deploy, its state under /aws. The backend is this process's PULUMI_BACKEND_URL, so the
-#    machine's `pulumi login` stays as it is.
+#    deploy, its state under /aws. It refreshes first, so a change made by hand in AWS to a
+#    resource the stack declares is put back. The backend is this process's PULUMI_BACKEND_URL, so
+#    the machine's `pulumi login` stays as it is.
 # 3. Each service account's Synapse projects (infra/projects.py), their state under /synapse
 set -euo pipefail
 env_name=${1:?usage: infra/deploy.sh <env> [pulumi up options]}
@@ -30,7 +31,7 @@ aws cloudformation deploy --region "$region" --stack-name "${prefix}-pulumi-stat
 # writes stays on the machine that made it: every later deploy reads the provider from the state
 export PULUMI_FALLBACK_TO_STATE_SECRETS_MANAGER=true
 PULUMI_BACKEND_URL="${state}/aws" pulumi stack select --create "$env_name" --secrets-provider "$secrets"
-PULUMI_BACKEND_URL="${state}/aws" pulumi up --stack "$env_name" "$@"
+PULUMI_BACKEND_URL="${state}/aws" pulumi up --refresh --stack "$env_name" "$@"
 
 # synapseformation's providers run in a Python of their own, which must be the stack's
 PATH="$PWD/.venv/bin:$PATH" PULUMI_BACKEND_URL="${state}/synapse" PULUMI_SECRETS_PROVIDER="$secrets" \
