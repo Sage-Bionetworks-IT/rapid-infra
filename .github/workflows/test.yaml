@@ -25,20 +25,5 @@ jobs:
         with:
           python-version: "3.13"
       - run: pip install -r requirements.txt -r requirements-dev.txt
+      # Includes the Pulumi program's own tests (tests/unit/test_infra.py), with Pulumi's mocks
       - run: python -m pytest tests/ -v
-
-  synth:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.13"
-      - uses: actions/setup-node@v6
-      - run: npm install -g aws-cdk
-      - run: pip install -r requirements.txt
-      # The sync Lambda is bundled for arm64
-      - uses: docker/setup-qemu-action@v3
-        with:
-          platforms: arm64
-      - run: cdk synth --context env=${{ inputs.environment }} --no-lookups --output ./cdk.out

@@ -4,15 +4,18 @@ import json
 import pytest
 import yaml
 
-from src.utils import _deep_merge, load_context_config, validate_config
+from src.utils import VALID_ENVS, _deep_merge, load_context_config, validate_config
 
 VALID = {
-    "PROJECT_NAME": "rapid",
-    "SYNAPSE": {"aws_account_id": "325565585839", "service_account_id": "1234567"},
-    "SYNC": {"sidecar_filename": "sidecar.json"},
+    "SYNAPSE": {
+        "endpoint": "https://repo-prod.prod.sagebase.org",
+        "aws_account_ids": ["325565585839"],
+    },
+    "AUDIT": {"object_lock_mode": "GOVERNANCE", "retention_days": 365},
+    # One service account can serve several buckets
     "BUCKETS": [
-        {"bucket_name": "rapid-test-a"},
-        {"bucket_name": "rapid-test-b"},
+        {"bucket_name": "rapid-test-a", "service_account_id": "1234567"},
+        {"bucket_name": "rapid-test-b", "service_account_id": "1234567"},
     ],
 }
 
@@ -41,9 +44,9 @@ class TestDeepMerge:
         assert _deep_merge({"a": 1, "b": 2}, {"b": 3, "c": 4}) == {"a": 1, "b": 3, "c": 4}
 
     def test_nested_merge_preserves_base_keys(self):
-        base = {"SYNC": {"max_concurrency": 10, "results_retention_days": 90}}
-        result = _deep_merge(base, {"SYNC": {"max_concurrency": 5}})
-        assert result == {"SYNC": {"max_concurrency": 5, "results_retention_days": 90}}
+        base = {"AUDIT": {"object_lock_mode": "GOVERNANCE", "retention_days": 365}}
+        result = _deep_merge(base, {"AUDIT": {"retention_days": 2555}})
+        assert result == {"AUDIT": {"object_lock_mode": "GOVERNANCE", "retention_days": 2555}}
 
     def test_lists_are_replaced(self):
         assert _deep_merge({"a": [1, 2]}, {"a": [3]}) == {"a": [3]}
@@ -58,10 +61,9 @@ class TestDeepMerge:
 
 
 class TestLoadContextConfig:
-    @pytest.mark.parametrize("env", ["dev", "prod", "sandbox"])
+    @pytest.mark.parametrize("env", sorted(VALID_ENVS))
     def test_repo_configs_load(self, env):
-        config = load_context_config(env)
-        assert config["PROJECT_NAME"] == "rapid"
+        assert load_context_config(env)["SYNAPSE"]["endpoint"]
 
     @pytest.mark.parametrize("invalid_env", ["stage", "production", "development", ""])
     def test_invalid_environment_rejected(self, invalid_env):
@@ -88,15 +90,14 @@ class TestLoadContextConfig:
         assert load_context_config("dev", str(tmp_path)) == data
 
     def test_base_config_deep_merging(self, tmp_path):
+        _write(tmp_path / "base.yaml", {**VALID, "TAGS": {"CostCenter": "a"}})
         _write(
-            tmp_path / "base.yaml",
-            {**VALID, "SHARED": "from_base", "NESTED": {"concurrency": 10, "retention": 90}},
+            tmp_path / "dev.yaml", {"TAGS": {"CostCenter": "b"}, "AUDIT": {"retention_days": 90}}
         )
-        _write(tmp_path / "dev.yaml", {"SHARED": "from_env", "NESTED": {"concurrency": 5}})
         assert load_context_config("dev", str(tmp_path)) == {
             **VALID,
-            "SHARED": "from_env",
-            "NESTED": {"concurrency": 5, "retention": 90},
+            "TAGS": {"CostCenter": "b"},
+            "AUDIT": {**VALID["AUDIT"], "retention_days": 90},
         }
 
     def test_no_base_config(self, tmp_path):
@@ -122,7 +123,7 @@ class TestLoadContextConfig:
 
     def test_merged_config_is_validated(self, tmp_path):
         _write(tmp_path / "dev.yaml", {"TAGS": {}})
-        with pytest.raises(ValueError, match="Missing config key PROJECT_NAME"):
+        with pytest.raises(ValueError, match="'SYNAPSE' is a required property"):
             load_context_config("dev", str(tmp_path))
 
 
@@ -130,22 +131,49 @@ def test_valid_config_passes():
     validate_config(copy.deepcopy(VALID))
 
 
-def test_missing_project_name_rejected():
-    with pytest.raises(ValueError, match="Missing config key PROJECT_NAME"):
-        validate_config({})
+@pytest.mark.parametrize("missing", ["AUDIT", "AUDIT.object_lock_mode", "AUDIT.retention_days"])
+def test_a_config_without_the_audit_trails_settings_is_invalid(missing):
+    # infra/__main__.py reads both for every stack with a provider bucket
+    config = copy.deepcopy(VALID)
+    *parents, key = missing.split(".")
+    target = config
+    for parent in parents:
+        target = target[parent]
+    del target[key]
+
+    with pytest.raises(ValueError, match=f"'{key}' is a required property"):
+        # call under test
+        validate_config(config)
+
+
+def test_the_audit_trail_is_kept_in_governance_mode_7_years_in_prod_and_a_year_elsewhere():
+    assert load_context_config("prod")["AUDIT"] == {
+        "object_lock_mode": "GOVERNANCE",
+        "retention_days": 2555,
+    }
+    for env in sorted(VALID_ENVS - {"prod"}):
+        assert load_context_config(env)["AUDIT"] == {
+            "object_lock_mode": "GOVERNANCE",
+            "retention_days": 365,
+        }, env
 
 
 @pytest.mark.parametrize(
     "changes, message",
     [
         ({"BUCKETS__1__bucket_name": "rapid-test-a"}, "used by another bucket"),
-        ({"BUCKETS__0__bucket_name": "Not_A_Bucket"}, "must match"),
-        ({"BUCKETS__0__bucket_name": "rapid.test.a"}, "must match"),  # dots break stack names
-        ({"BUCKETS__0__synapse_owner_ids": ["jdoe"]}, "not a numeric Synapse ID"),
-        ({"BUCKETS__0__s3_user_arns": "arn:aws:iam::1:root"}, "must be a list"),
-        ({"SYNAPSE__service_account_id": "TODO"}, "service_account_id"),
-        ({"SYNC__sidecar_filename": "a/sidecar.json"}, "sidecar_filename"),
-        ({"AWS_ACCOUNT": "dnt-dev"}, "12-digit"),
+        ({"BUCKETS__0__bucket_name": "Not_A_Bucket"}, r"BUCKETS\[0\].bucket_name: "),
+        # Dots break $ref.BucketName.<bucket_name>
+        ({"BUCKETS__0__bucket_name": "rapid.test.a"}, r"BUCKETS\[0\].bucket_name: "),
+        (
+            {"BUCKETS__0__synapse_owners": {"user_ids": ["jdoe"]}},
+            r"BUCKETS\[0\].synapse_owners.user_ids\[0\]: 'jdoe' is not of type 'integer'",
+        ),
+        ({"BUCKETS__1__service_account_id": "TODO"}, r"BUCKETS\[1\].service_account_id: "),
+        ({"AWS_ACCOUNT": "dnt-dev"}, "AWS_ACCOUNT: "),
+        ({"SYNAPSE__endpoint": "http://repo-prod.prod.sagebase.org"}, "SYNAPSE.endpoint: "),
+        # A misspelled key
+        ({"AUDIT__retention_day": 90}, r"AUDIT: .* \('retention_day' was unexpected\)"),
     ],
 )
 def test_invalid_config_rejected(changes, message):
@@ -156,5 +184,14 @@ def test_invalid_config_rejected(changes, message):
 def test_missing_bucket_field_rejected():
     config = copy.deepcopy(VALID)
     del config["BUCKETS"][0]["bucket_name"]
-    with pytest.raises(ValueError, match=r"BUCKETS\[0\].bucket_name is required"):
+    with pytest.raises(ValueError, match=r"BUCKETS\[0\]: 'bucket_name' is a required property"):
+        validate_config(config)
+
+
+def test_a_bucket_without_a_service_account_is_invalid():
+    config = copy.deepcopy(VALID)
+    del config["BUCKETS"][1]["service_account_id"]
+    with pytest.raises(
+        ValueError, match=r"BUCKETS\[1\]: 'service_account_id' is a required property"
+    ):
         validate_config(config)

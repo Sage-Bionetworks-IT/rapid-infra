@@ -1,0 +1,8 @@
+name: rapid-infra
+description: rapid-infra's AWS resources (docs/how-it-works/index.md); one stack per environment
+runtime:
+  name: python
+  options:
+    # Made with `uv venv infra/.venv && uv pip install --python infra/.venv -r requirements.txt pip`
+    # (Pulumi lists the environment's packages with pip)
+    virtualenv: .venv

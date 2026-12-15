@@ -1,0 +1,367 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "rapid-infra",
+    "version": "1.0.0",
+    "description": "The config files of rapid-infra: AwsConfig and SynapseTemplate, each in definitions, by name. Written by tools/make_schema_docs.py from schema/src/: edit the files there, then run it."
+  },
+  "components": {
+    "schemas": {
+      "Acl": {
+        "title": "Sharing settings",
+        "description": "Synapse sharing settings, by permission level: the levels of Synapse's sharing dialog, each with the principals that get it. Each apply makes the project's or `sts` folder's own sharing settings match these exactly (an exclusive ACL). Each principal gets exactly its level's access types. Every other principal, such as anyone shared by hand or public access, is removed, except the service account, which keeps the administrator access it created the project with. A principal is under one level only, and the service account under none.",
+        "type": "object",
+        "properties": {
+          "view": {
+            "$ref": "#/components/schemas/Principals",
+            "title": "Can view",
+            "description": "Access types: READ."
+          },
+          "download": {
+            "$ref": "#/components/schemas/Principals",
+            "title": "Can download",
+            "description": "Access types: READ, DOWNLOAD."
+          },
+          "edit": {
+            "$ref": "#/components/schemas/Principals",
+            "title": "Can edit",
+            "description": "Access types: READ, DOWNLOAD, CREATE, UPDATE."
+          },
+          "edit_delete": {
+            "$ref": "#/components/schemas/Principals",
+            "title": "Can edit and delete",
+            "description": "Access types: READ, DOWNLOAD, CREATE, UPDATE, DELETE."
+          },
+          "admin": {
+            "$ref": "#/components/schemas/Principals",
+            "title": "Administrator",
+            "description": "Access types: READ, DOWNLOAD, CREATE, UPDATE, DELETE, CHANGE_PERMISSIONS, CHANGE_SETTINGS, MODERATE."
+          }
+        },
+        "additionalProperties": false,
+        "examples": [
+          {
+            "edit": {
+              "team_ids": [
+                1000001
+              ]
+            },
+            "edit_delete": {
+              "team_ids": [
+                1000007
+              ]
+            }
+          }
+        ]
+      },
+      "Audit": {
+        "title": "Audit",
+        "description": "`AUDIT`: the audit trail of the buckets that hold controlled data. CloudTrail records every read and write of the objects of the provider buckets and the replica, their S3 data events in every region, in the stack's audit bucket, which S3 Object Lock keeps from any change or delete for `retention_days`. The audit bucket is a stand-in for delivering these events to log-central, which IT-5276 tracks (PSI-258 REQ-06).",
+        "type": "object",
+        "properties": {
+          "object_lock_mode": {
+            "title": "Object Lock mode",
+            "description": "The audit bucket's default Object Lock mode, for each log file CloudTrail writes.",
+            "oneOf": [
+              {
+                "const": "GOVERNANCE",
+                "title": "Governance",
+                "description": "No one can change or delete a log file before its retention ends without `s3:BypassGovernanceRetention`, which the audit bucket's policy denies to everyone: only a principal who may first change that policy can."
+              },
+              {
+                "const": "COMPLIANCE",
+                "title": "Compliance",
+                "description": "No one, the account's root user included, can change or delete a log file, or shorten its retention, before its retention ends. A log file written in this mode cannot be taken back."
+              }
+            ],
+            "default": "GOVERNANCE"
+          },
+          "retention_days": {
+            "title": "Retention",
+            "description": "Days each log file is locked, then kept until it expires: at least 90, the least that Synapse's System Security Plan keeps audit records (AU-11), and at most 36500, the longest default retention S3 allows.",
+            "type": "integer",
+            "minimum": 90,
+            "maximum": 36500,
+            "default": 365
+          }
+        },
+        "required": [
+          "object_lock_mode",
+          "retention_days"
+        ],
+        "additionalProperties": false
+      },
+      "AwsConfig": {
+        "title": "AWS config",
+        "description": "The Pulumi program's config (`infra/`): `config/aws/base.yaml` deep-merged with `config/aws/{env}.yaml`. The env file wins, nested mappings merge key by key, and lists are replaced. The program validates the merged config. Each default is the value in `base.yaml`.",
+        "type": "object",
+        "properties": {
+          "AWS_ACCOUNT": {
+            "title": "AWS account",
+            "description": "The AWS account ID the environment deploys to: a deploy with credentials for any other account fails. Unset, the deploy's credentials choose the account.",
+            "type": "string",
+            "pattern": "^[0-9]{12}$",
+            "examples": [
+              "123456789012"
+            ]
+          },
+          "TAGS": {
+            "title": "Tags",
+            "description": "Tags added to every resource.",
+            "type": "object",
+            "additionalProperties": {
+              "title": "Tag value",
+              "description": "A tag's value, by its key.",
+              "type": "string",
+              "maxLength": 256
+            },
+            "default": {
+              "CostCenter": "RAPID - ARPA-H - BP01 / 126500"
+            }
+          },
+          "DATA_STORE_TAGS": {
+            "title": "Data store tags",
+            "description": "Tags added to every bucket the stack makes, and to the replication role and the audit trail: the provider buckets hold contributed data, the replica holds a copy of it, and the audit trail's log files list its file paths. The compliance tool Vanta reads them to classify the data.",
+            "type": "object",
+            "additionalProperties": {
+              "title": "Tag value",
+              "description": "A tag's value, by its key. S3 tag values may only use letters, digits, spaces and `+ - = . _ : / @`.",
+              "type": "string",
+              "pattern": "^[A-Za-z0-9 +=._:/@-]*$",
+              "maxLength": 256
+            },
+            "default": {
+              "VantaContainsUserData": "true",
+              "VantaUserDataStored": "Data provider contributions that can contain controlled access data"
+            }
+          },
+          "SYNAPSE": {
+            "title": "Synapse",
+            "description": "The Synapse stack the environment works with: its endpoint and its AWS accounts.",
+            "type": "object",
+            "properties": {
+              "endpoint": {
+                "title": "Endpoint",
+                "description": "The Synapse stack's base URL: its REST API is at `/repo/v1`. CI applies each project there, and checks each service account's token there first (`infra/projects.py`).",
+                "type": "string",
+                "pattern": "^https://[^/?#]+$",
+                "default": "https://repo-prod.prod.sagebase.org",
+                "examples": [
+                  "https://repo-prod.dev.sagebase.org"
+                ]
+              },
+              "aws_account_ids": {
+                "title": "Synapse's AWS accounts",
+                "description": "The AWS account IDs of the Synapse stacks that read and write the provider buckets for Synapse uploads and downloads: https://help.synapse.org/docs/Custom-Storage-Locations.2048327803.html",
+                "type": "array",
+                "items": {
+                  "title": "AWS account",
+                  "description": "A Synapse stack's AWS account ID.",
+                  "type": "string",
+                  "pattern": "^[0-9]{12}$"
+                },
+                "minItems": 1,
+                "uniqueItems": true,
+                "default": [
+                  "325565585839"
+                ]
+              }
+            },
+            "required": [
+              "endpoint",
+              "aws_account_ids"
+            ],
+            "additionalProperties": false
+          },
+          "AUDIT": {
+            "$ref": "#/components/schemas/Audit",
+            "title": "Audit",
+            "description": "The audit trail of the buckets that hold controlled data."
+          },
+          "BUCKETS": {
+            "title": "Buckets",
+            "description": "The Synapse-connected provider buckets.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Bucket"
+            },
+            "default": []
+          }
+        },
+        "required": [
+          "SYNAPSE",
+          "AUDIT"
+        ],
+        "additionalProperties": false
+      },
+      "Bucket": {
+        "title": "Bucket",
+        "description": "A `BUCKETS` entry: a provider's S3 bucket, created by the Pulumi program (`infra/`). The bucket's Synapse project is in `config/synapse/{env}.yaml`.",
+        "type": "object",
+        "properties": {
+          "bucket_name": {
+            "title": "Bucket name",
+            "description": "The S3 bucket's name, unique across S3, following S3's naming rules without dots. `config/synapse/{env}.yaml` refers to the bucket by this name.",
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$",
+            "examples": [
+              "rapid-dev-provider-example"
+            ]
+          },
+          "service_account_id": {
+            "title": "Service account",
+            "description": "The Synapse user ID of the service account that sets up the bucket's project, written to `owner.txt`. After each deploy, CI applies the project's template with this account's token, from the environment's `SYNAPSE_SERVICE_ACCOUNT_TOKENS` secret (`infra/projects.py`). The account creates the bucket's storage locations, so only it can register file handles in them. One account can serve many buckets.",
+            "type": "string",
+            "pattern": "^[0-9]+$",
+            "examples": [
+              "3631461"
+            ]
+          },
+          "synapse_owners": {
+            "$ref": "#/components/schemas/Principals",
+            "title": "owner.txt",
+            "description": "The principals in the bucket's `owner.txt`, who may create a Synapse storage location on the bucket. The service account is always added. Synapse matches a user, or any team the user is in."
+          }
+        },
+        "required": [
+          "bucket_name",
+          "service_account_id"
+        ],
+        "additionalProperties": false
+      },
+      "Principals": {
+        "title": "Principals",
+        "description": "Synapse principals, by kind: teams and users. Team IDs and user IDs share one ID space, so each ID's kind is stated. The Pulumi program rejects an ID that a project lists as a team in one place and as a user in another, and Synapse's public groups (273948 all signed-in users, 273949 the public): RAPID data is never shared with them. Either list may be left out.",
+        "type": "object",
+        "properties": {
+          "team_ids": {
+            "title": "Team IDs",
+            "description": "Synapse team IDs: every member of a team gets what the team is given.",
+            "type": "array",
+            "items": {
+              "title": "Team ID",
+              "description": "A Synapse team's ID.",
+              "type": "integer",
+              "minimum": 1,
+              "not": {
+                "enum": [
+                  273948,
+                  273949
+                ]
+              }
+            },
+            "uniqueItems": true,
+            "default": [],
+            "examples": [
+              [
+                1000001
+              ]
+            ]
+          },
+          "user_ids": {
+            "title": "User IDs",
+            "description": "Synapse user IDs.",
+            "type": "array",
+            "items": {
+              "title": "User ID",
+              "description": "A Synapse user's ID.",
+              "type": "integer",
+              "minimum": 1,
+              "not": {
+                "enum": [
+                  273948,
+                  273949
+                ]
+              }
+            },
+            "uniqueItems": true,
+            "default": [],
+            "examples": [
+              [
+                2000001
+              ]
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "examples": [
+          {
+            "team_ids": [
+              1000001
+            ],
+            "user_ids": [
+              2000001
+            ]
+          }
+        ]
+      },
+      "Project": {
+        "title": "Project",
+        "description": "A provider's Synapse project, whose only upload destination is its bucket. synapseformation sets the project up as the bucket's service account, applied by CI after each deploy (`infra/projects.py`). A project made by hand stores uploads in Synapse's default storage until an apply runs.",
+        "type": "object",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "description": "The Synapse project's name, unique in the template. A new name renames the project in place. Project names are global in Synapse, so the apply fails when another project already has the name.",
+            "type": "string",
+            "pattern": "^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$",
+            "examples": [
+              "RAPID dev provider example"
+            ]
+          },
+          "bucket": {
+            "title": "Bucket",
+            "description": "The project's bucket, `$ref.BucketName.<bucket_name>`: the environment's `BUCKETS` entry with that `bucket_name`. A bucket has one project.",
+            "type": "string",
+            "pattern": "^\\$ref\\.BucketName\\.[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$",
+            "examples": [
+              "$ref.BucketName.rapid-dev-provider-example"
+            ]
+          },
+          "sts_folder": {
+            "title": "STS folder",
+            "description": "The name of the folder that issues upload credentials. The folder is empty, at the project's root, with an STS storage location on the whole bucket. The principals that `sts_acl` gives `edit_delete` get read-write STS (temporary AWS) credentials from the folder.",
+            "type": "string",
+            "pattern": "^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$",
+            "default": "sts"
+          },
+          "project_acl": {
+            "$ref": "#/components/schemas/Acl",
+            "title": "Project sharing settings",
+            "description": "The project's sharing settings, which each apply makes Synapse match exactly (an exclusive ACL). `view` lets a principal see the project and its folders. None: only the service account has access."
+          },
+          "sts_acl": {
+            "$ref": "#/components/schemas/Acl",
+            "title": "STS folder sharing settings",
+            "description": "The `sts` folder's own sharing settings, which each apply makes Synapse match exactly before it sets the folder's STS location. Only the principals in `sts_acl` get upload (read-write STS) credentials, which Synapse issues only with `edit_delete`. None: only the service account can upload."
+          }
+        },
+        "required": [
+          "name",
+          "bucket"
+        ],
+        "additionalProperties": false
+      },
+      "SynapseTemplate": {
+        "title": "Synapse template",
+        "description": "`config/synapse/{env}.yaml`: the Synapse resources of an environment, as `config/aws/{env}.yaml` declares its AWS resources. CI sets up each project after each deploy, as its bucket's service account (`infra/projects.py`). An empty file has no projects.",
+        "type": "object",
+        "properties": {
+          "projects": {
+            "title": "Projects",
+            "description": "One project per `BUCKETS` entry of the AWS config: the Pulumi program fails for a bucket with none.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Project"
+            },
+            "default": []
+          }
+        },
+        "required": [
+          "projects"
+        ],
+        "additionalProperties": false
+      }
+    }
+  }
+}

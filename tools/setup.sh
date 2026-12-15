@@ -3,8 +3,8 @@
 # Safer bash scripts
 set -euxo pipefail
 
-# Install Node.js dependencies
-npm install -g aws-cdk
+# Install the Pulumi CLI, which runs the program in infra/
+curl -fsSL https://get.pulumi.com | sh -s -- --version 3.280.0
 
 # Install Python dependencies
 python -m venv .venv
