@@ -55,7 +55,7 @@ Run again, `up` changes nothing.
 $ python tools/local_stack.py up
 ...
 Resources:
-    95 unchanged
+    81 unchanged
 registered rapid-intake
 registered cirro-qc-stub
 ...

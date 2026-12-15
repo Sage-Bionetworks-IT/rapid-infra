@@ -59,8 +59,7 @@ The stack reads [`config/aws/<env>.yaml`](../reference/schemas.md#awsconfig), an
 | Part of the stack | Holds | Deployed in |
 |---|---|---|
 | One bucket per provider | The provider's data, its [bucket policy](access.md#what-the-bucket-allows-an-upload) and its [`owner.txt`](../reference/glossary.md#owner-txt) ([`provider_bucket`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/storage.py)) | every environment |
-| The replica bucket | A copy of every other bucket but the audit bucket, in another region ([`Replication`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/storage.py)) | every environment |
-| The [audit bucket](../reference/glossary.md#audit-bucket) and its trail | CloudTrail's record of every read and write of the objects of the provider buckets, the replica and the results bucket, locked ([The audit trail](observability.md#the-audit-trail)) | every environment with a provider bucket, but `local` |
+| The [audit bucket](../reference/glossary.md#audit-bucket) and its trail | CloudTrail's record of every read and write of the objects of the provider buckets and the results bucket, locked ([The audit trail](observability.md#the-audit-trail)) | every environment with a provider bucket, but `local` |
 | The executors | Invoke, the [state machines](run.md) and their functions, Cleanup and the token key ([`token_key`, `intake_functions`, `apply_function`, `state_machines`, `front_doors`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/executor.py)) | the [executor design](#the-executor-design) |
 | The [results bucket](../reference/glossary.md#results-bucket) | Each run's working files and the batch locks | the executor design |
 | Alarms and the dashboard | The [alarms](observability.md#alarms), their topic and the [dashboard](observability.md#the-dashboard) | the executor design |
@@ -99,7 +98,7 @@ Each run reads the files' current state from Synapse, never from an earlier run'
 
 The [results bucket](../reference/glossary.md#results-bucket) holds:
 
-- **each run's working files** under [`runs/<runId>/`](run.md), which expire after [`SYNC.runs_retention_days`](../reference/schemas.md#sync.runs_retention_days) (365 by default), their copies in the replica with them, and
+- **each run's working files** under [`runs/<runId>/`](run.md), which expire after [`SYNC.runs_retention_days`](../reference/schemas.md#sync.runs_retention_days) (365 by default), and
 - **the batch locks** under [`locks/`](run.md#one-run-per-batch).
 
 ## Limits

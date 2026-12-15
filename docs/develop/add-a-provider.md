@@ -88,7 +88,6 @@ Merging runs [`infra/deploy.sh`](https://github.com/Sage-Bionetworks-IT/rapid-in
 |---|---|---|
 | `<env>` | The provider bucket, named its [`bucket_name`](../reference/schemas.md#bucket.bucket_name), with Block Public Access, owner-enforced objects, SSE-S3 encryption, versioning, CORS for browser uploads from Synapse, and its [`owner.txt`](../reference/glossary.md#owner-txt). | [`provider_bucket`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/storage.py) |
 | `<env>` | The bucket's policy, which denies any request without TLS, lets Synapse's AWS accounts list, read and write the bucket, and makes upload sessions write-only ([What the bucket allows an upload](../how-it-works/access.md#what-the-bucket-allows-an-upload)). | [`provider_bucket`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/storage.py) |
-| `<env>` | A replication rule and role policy, to the environment's replica `rapid-<env>-replica-<account>` in us-west-2, with the role `rapid-<env>-replication`. | [`Replication`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/storage.py) |
 | `<env>` | The bucket's place in the audit trail `rapid-<env>-audit`, which records every read and write of its objects ([The audit trail](../how-it-works/observability.md#the-audit-trail)). | [`audit_trail`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/storage.py) |
 | `<env>-<bucket_name>` | The project, its `sts` folder, both storage locations, their upload destinations and both ACLs ([What connects the provider to Synapse](#what-connects-the-provider-to-synapse)). | [`synapseformation_template`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/synapse_template.py) |
 
@@ -212,23 +211,21 @@ Outputs:
     invokeFunction : "rapid-local-invoke"
     invokeUrl      : "http://p3bp2rz2zox60sxahbnvhsuyul4itrbf.lambda-url.us-east-1.localhost.localstack.cloud:4566/"
     providerBuckets: ["rapid-local-provider"]
-    replicaBucket  : "rapid-local-replica-000000000000"
     resultsBucket  : "rapid-local-results-000000000000"
     stateMachines  : {intake: "arn:aws:states:us-east-1:000000000000:stateMachine:rapid-local-intake"}
 Resources:
-    95 unchanged
+    81 unchanged
 ```
 
 #### What the executor design deploys { #what-the-executor-design-deploys }
 
-The stack's 95 resources, and the stack itself, grouped by kind.
+The stack's 81 resources, and the stack itself, grouped by kind.
 Every name starts with the environment's prefix, `rapid-local`, but a provider bucket's, which is its [`bucket_name`](../reference/schemas.md#bucket.bucket_name), and the run explorer's, `customWidget-rapid-local-explorer`.
 
 | Kind | In the example | Code |
 |---|---|---|
-| Buckets | The provider's `rapid-local-provider`, the [results bucket](../reference/glossary.md#results-bucket) `rapid-local-results-000000000000` and the replica `rapid-local-replica-000000000000`, each with Block Public Access, owner-enforced objects, SSE-S3 encryption and versioning. The provider's bucket also has CORS for browser uploads from Synapse and its [`owner.txt`](../reference/glossary.md#owner-txt), `3412393`; the results bucket and the replica each have a lifecycle rule for `runs/`. | [`provider_bucket`, `secure_bucket`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/storage.py), [`infra/__main__.py`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/__main__.py) |
+| Buckets | The provider's `rapid-local-provider`, and the [results bucket](../reference/glossary.md#results-bucket) `rapid-local-results-000000000000`, each with Block Public Access, owner-enforced objects, SSE-S3 encryption and versioning. The provider's bucket also has CORS for browser uploads from Synapse and its [`owner.txt`](../reference/glossary.md#owner-txt), `3412393`; the results bucket has a lifecycle rule for `runs/`. | [`provider_bucket`, `secure_bucket`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/storage.py), [`infra/__main__.py`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/__main__.py) |
 | Bucket policies | One per bucket, each denying any request without TLS. The provider's also lets Synapse's AWS accounts list, read and write it, and makes upload sessions write-only ([What the bucket allows an upload](../how-it-works/access.md#what-the-bucket-allows-an-upload)). | [`provider_bucket`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/storage.py) |
-| Replication | The role `rapid-local-replication`, and a replication rule and role policy for each of the provider, results and Pulumi state buckets, to the replica in us-west-2. | [`Replication`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/storage.py) |
 | KMS key | `token-key`, with the alias `alias/rapid-local-tokens`: the key of every run's token secret, rotated yearly. | [`token_key`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/executor.py) |
 | Functions | `rapid-local-invoke`, `-prepare`, `-resolve-storage`, `-sync`, `-finalize`, `-cleanup`, `-cirro-qc-stub` and `customWidget-rapid-local-explorer`, each with its own role and role policy, a 365-day log group and an errors alarm. | [`function`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/functions.py), [`intake_functions`, `front_doors`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/executor.py), [`explorer`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/dashboard.py) |
 | Function URLs | `invoke-url`, Invoke's, which is the stack output [`invokeUrl`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/__main__.py), and `cirro-qc-stub-url`, the output [`cirroStubUrl`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/__main__.py). Each has two permissions that let any caller reach it, since the subject token in each call authenticates it. | [`_public_url`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/executor.py) |
@@ -243,35 +240,25 @@ A stack whose [`SYNAPSE.executors`](../reference/schemas.md#awsconfig.synapse.ex
 ??? example "Every resource of the example, by kind"
     The resources of `pulumi stack export --stack local`, each as its Pulumi type, its name and its ID.
 
-    ```text title="Buckets (25)"
+    ```text title="Buckets (15)"
     bucket  bucket-rapid-local-provider  rapid-local-provider
-    bucket  replica  rapid-local-replica-000000000000
     bucket  results  rapid-local-results-000000000000
     bucketCorsConfiguration  bucket-rapid-local-provider-cors  rapid-local-provider
-    bucketLifecycleConfiguration  replica-lifecycle  rapid-local-replica-000000000000
     bucketLifecycleConfiguration  results-lifecycle  rapid-local-results-000000000000
     bucketObjectv2  bucket-rapid-local-provider-owner-txt  rapid-local-provider/owner.txt
     bucketOwnershipControls  bucket-rapid-local-provider-ownership  rapid-local-provider
-    bucketOwnershipControls  replica-ownership  rapid-local-replica-000000000000
     bucketOwnershipControls  results-ownership  rapid-local-results-000000000000
     bucketPolicy  bucket-rapid-local-provider-policy  rapid-local-provider
-    bucketPolicy  replica-policy  rapid-local-replica-000000000000
     bucketPolicy  results-policy  rapid-local-results-000000000000
     bucketPublicAccessBlock  bucket-rapid-local-provider-public-access-block  rapid-local-provider
-    bucketPublicAccessBlock  replica-public-access-block  rapid-local-replica-000000000000
     bucketPublicAccessBlock  results-public-access-block  rapid-local-results-000000000000
-    bucketReplicationConfig  bucket-rapid-local-provider-replication  rapid-local-provider
-    bucketReplicationConfig  results-replication  rapid-local-results-000000000000
-    bucketReplicationConfig  state-replication  rapid-local-pulumi-state-000000000000
     bucketServerSideEncryptionConfiguration  bucket-rapid-local-provider-encryption  rapid-local-provider
-    bucketServerSideEncryptionConfiguration  replica-encryption  rapid-local-replica-000000000000
     bucketServerSideEncryptionConfiguration  results-encryption  rapid-local-results-000000000000
     bucketVersioning  bucket-rapid-local-provider-versioning  rapid-local-provider
-    bucketVersioning  replica-versioning  rapid-local-replica-000000000000
     bucketVersioning  results-versioning  rapid-local-results-000000000000
     ```
 
-    ```text title="Policies and roles (29)"
+    ```text title="Policies and roles (25)"
     permission  cirro-qc-stub-url-invoke-permission  cirro-qc-stub-url-invoke-permission-730e30b
     permission  cirro-qc-stub-url-permission  cirro-qc-stub-url-permission-5a706cc
     permission  cleanup-from-events  cleanup-from-events-10f53f2
@@ -284,11 +271,9 @@ A stack whose [`SYNAPSE.executors`](../reference/schemas.md#awsconfig.synapse.ex
     role  finalize-role  rapid-local-finalize-role
     role  invoke-role  rapid-local-invoke-role
     role  prepare-role  rapid-local-prepare-role
-    role  replication-role  rapid-local-replication
     role  resolve-storage-role  rapid-local-resolve-storage-role
     role  states-role  rapid-local-states
     role  sync-role  rapid-local-sync-role
-    rolePolicy  bucket-rapid-local-provider-replication-policy  rapid-local-replication:bucket-rapid-local-provider-replication-policy-bfee92b
     rolePolicy  cirro-qc-stub-policy  rapid-local-cirro-qc-stub-role:cirro-qc-stub-policy-be33e2a
     rolePolicy  cleanup-policy  rapid-local-cleanup-role:cleanup-policy-91d24e4
     rolePolicy  explorer-policy  customWidget-rapid-local-explorer-role:explorer-policy-79e51fe
@@ -296,8 +281,6 @@ A stack whose [`SYNAPSE.executors`](../reference/schemas.md#awsconfig.synapse.ex
     rolePolicy  invoke-policy  rapid-local-invoke-role:invoke-policy-aabb8f2
     rolePolicy  prepare-policy  rapid-local-prepare-role:prepare-policy-ecbd392
     rolePolicy  resolve-storage-policy  rapid-local-resolve-storage-role:resolve-storage-policy-154293f
-    rolePolicy  results-replication-policy  rapid-local-replication:results-replication-policy-91da313
-    rolePolicy  state-replication-policy  rapid-local-replication:state-replication-policy-2cef61b
     rolePolicy  states-policy  rapid-local-states:states-policy-24fea8e
     rolePolicy  sync-policy  rapid-local-sync-role:sync-policy-eda96cf
     topicPolicy  alarms-policy  arn:aws:sns:us-east-1:000000000000:rapid-local-alarms

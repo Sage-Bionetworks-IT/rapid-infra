@@ -4,16 +4,15 @@ config/aws/{env}.yaml, and run with an AWS role, never with a Synapse credential
 infra/deploy.sh runs it with its state in s3://rapid-{env}-pulumi-state-{account}/aws
 (infra/state.yaml), then applies each service account's Synapse projects (infra/projects.py).
 
-Every environment gets each provider's bucket and its owner.txt, the replica every bucket
-replicates to, and the audit trail of the buckets' objects. An environment whose
-SYNAPSE.executors registers an executor also gets the executor design (executor.py): the results
-bucket, the intake and apply state machines, their functions and front doors, the alarm topic and
-the dashboard. Production Synapse cannot invoke an executor, so dev, prod and sandbox register
-none.
+Every environment gets each provider's bucket and its owner.txt, and the audit trail of the
+buckets' objects. An environment whose SYNAPSE.executors registers an executor also gets the
+executor design (executor.py): the results bucket, the intake and apply state machines, their
+functions and front doors, the alarm topic and the dashboard. Production Synapse cannot invoke an
+executor, so dev, prod and sandbox register none.
 
-Every bucket is hardened and replicated (storage.py), except the audit bucket, which is locked
-instead; every function has its 365-day log group and Errors alarm (functions.py), and the one
-queue its age alarm, as Vanta's AWS tests require.
+Every bucket is hardened (storage.py), and the audit bucket also locks each log file; every
+function has its 365-day log group and Errors alarm (functions.py), and the one queue its age
+alarm, as Vanta's AWS tests require.
 """
 
 import sys
@@ -24,15 +23,13 @@ import pulumi_aws as aws
 import dashboard
 import executor
 from functions import RDDC_TARGET, ROOT, Context, alarm_topic
-from storage import Replication, audit_trail, provider_bucket, secure_bucket
+from storage import audit_trail, provider_bucket, secure_bucket
 
 sys.path.insert(0, str(ROOT))
 
 from src import rddc_sidecar  # noqa: E402
 from src.synapse_template import compile_projects, ids, load_template  # noqa: E402
 from src.utils import load_context_config, run_as  # noqa: E402
-
-REPLICA_REGION = "us-west-2"
 
 env = pulumi.get_stack()
 stack_config = pulumi.Config("rapid")
@@ -52,13 +49,10 @@ buckets = config.get("BUCKETS") or []
 registered = config["SYNAPSE"].get("executors")
 
 # -------------------
-# Every environment: the replica, the state bucket's replication, one bucket per provider, and
-# the audit trail of the buckets that hold contributed data
+# Every environment: one bucket per provider, and the audit trail of the buckets that hold
+# contributed data
 # -------------------
-replica = f"{prefix}-replica-{account}"
-replication = Replication(prefix, replica, REPLICA_REGION, data_tags)
 state_bucket = f"{prefix}-pulumi-state-{account}"
-replication.add("state", state_bucket, f"arn:aws:s3:::{state_bucket}", depends_on=[])
 providers = {}
 for b in buckets:
     owners = [str(o) for o in ids(b.get("synapse_owners") or {})]
@@ -71,11 +65,9 @@ for b in buckets:
         b["bucket_name"],
         synapse_accounts=config["SYNAPSE"]["aws_account_ids"],
         owners=owners,
-        replication=replication,
         tags=data_tags,
     )
-# The replica holds a copy of every provider bucket's objects
-audited = [*providers, replica]
+audited = list(providers)
 
 # -------------------
 # The executor design: only where SYNAPSE.executors registers an executor
@@ -113,17 +105,8 @@ if registered:
     results_bucket, _ = secure_bucket(
         "results",
         f"{prefix}-results-{account}",
-        replication=replication,
         tags=data_tags,
         lifecycle_rules=[runs_lifecycle],
-    )
-    # S3 replicates no lifecycle expiration, so the replica expires its copies of runs/ by the
-    # same rule
-    aws.s3.BucketLifecycleConfiguration(
-        "replica-lifecycle",
-        bucket=replication.bucket.id,
-        region=REPLICA_REGION,
-        rules=[runs_lifecycle],
     )
     # Its receipts and items list every file
     audited.append(f"{prefix}-results-{account}")
@@ -203,4 +186,3 @@ if providers and not localstack:
     pulumi.export("auditBucket", audit_bucket.bucket)
 
 pulumi.export("providerBuckets", list(providers))
-pulumi.export("replicaBucket", replication.bucket.bucket)

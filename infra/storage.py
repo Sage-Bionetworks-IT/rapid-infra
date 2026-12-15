@@ -1,7 +1,7 @@
 """
 S3 buckets. secure_bucket() gives every bucket this program makes what Vanta's AWS tests and the
 RAPID boundary ask of a bucket: Block Public Access, owner-enforced objects (no ACLs), HTTPS only,
-encryption at rest, versioning, and replication to the replica bucket in another region.
+encryption at rest and versioning.
 
 provider_bucket() is a provider's bucket, usable as a Synapse external storage location
 (https://help.synapse.org/docs/Custom-Storage-Locations.2048327803.html):
@@ -25,16 +25,15 @@ provider_bucket() is a provider's bucket, usable as a Synapse external storage l
 - CORS for browser uploads (any origin).
 
 audit_trail() is the audit trail of the buckets that hold controlled data: a CloudTrail trail of
-every read and write of their objects (S3 data events), kept in an Object Lock bucket that is
-hardened but not replicated, since S3 replicates an Object Lock bucket only to another Object
-Lock bucket. The bucket's policy lets only the trail write, and lets no one bypass or change a
-log file's retention.
+every read and write of their objects (S3 data events), kept in a hardened Object Lock bucket.
+The bucket's policy lets only the trail write, and lets no one bypass or change a log file's
+retention.
 """
 
 import pulumi
 import pulumi_aws as aws
 
-from functions import assume_role_policy, policy_document
+from functions import policy_document
 
 # aws:userid of a Synapse STS session: "<role ID>:<session name>", the session name being
 # sts-<user ID>-<entity ID> (Synapse's StsManagerImpl). Only the session name is matched: Synapse
@@ -53,86 +52,8 @@ def _tls_only(arn: pulumi.Output) -> dict:
     }
 
 
-class Replication:
-    """The replica bucket in another region and the role S3 replicates with."""
-
-    def __init__(self, prefix: str, bucket_name: str, region: str, tags: dict):
-        self.bucket = aws.s3.Bucket(
-            "replica",
-            bucket=bucket_name,
-            region=region,
-            tags=tags,
-            opts=pulumi.ResourceOptions(retain_on_delete=True),
-        )
-        self.versioning, _ = _harden("replica", self.bucket, region, statements=[])
-        self.role = aws.iam.Role(
-            "replication-role",
-            name=f"{prefix}-replication",
-            assume_role_policy=assume_role_policy("s3.amazonaws.com"),
-            tags=tags,
-        )
-        self.sources: list[pulumi.Output] = []
-
-    def add(
-        self,
-        label: str,
-        bucket_name: pulumi.Input[str],
-        bucket_arn: pulumi.Input[str],
-        depends_on: list,
-    ):
-        """Replicate every object of a versioned source bucket to the replica."""
-        arn = pulumi.Output.from_input(bucket_arn)
-        aws.iam.RolePolicy(
-            f"{label}-replication-policy",
-            role=self.role.id,
-            policy=policy_document(
-                [
-                    {
-                        "Effect": "Allow",
-                        "Action": ["s3:GetReplicationConfiguration", "s3:ListBucket"],
-                        "Resource": arn,
-                    },
-                    {
-                        "Effect": "Allow",
-                        "Action": [
-                            "s3:GetObjectVersionForReplication",
-                            "s3:GetObjectVersionAcl",
-                            "s3:GetObjectVersionTagging",
-                        ],
-                        "Resource": arn.apply(lambda a: f"{a}/*"),
-                    },
-                    {
-                        "Effect": "Allow",
-                        "Action": ["s3:ReplicateObject", "s3:ReplicateTags"],
-                        "Resource": self.bucket.arn.apply(lambda a: f"{a}/*"),
-                    },
-                ]
-            ),
-        )
-        # ponytail: one replica for every bucket, so keys must not collide across sources (the
-        # provider bucket's <sourceId>/ and owner.txt, results' runs/ and locks/, state's
-        # .pulumi/); give each provider bucket its own replica when a second one lands
-        aws.s3.BucketReplicationConfig(
-            f"{label}-replication",
-            bucket=bucket_name,
-            role=self.role.arn,
-            rules=[
-                {
-                    "id": "everything-to-replica",
-                    "status": "Enabled",
-                    "filter": {},
-                    "delete_marker_replication": {"status": "Disabled"},
-                    "destination": {"bucket": self.bucket.arn, "storage_class": "STANDARD_IA"},
-                }
-            ],
-            # S3 replicates only between versioned buckets
-            opts=pulumi.ResourceOptions(depends_on=[*depends_on, self.versioning]),
-        )
-
-
-def _harden(label: str, bucket: aws.s3.Bucket, region: str | None, statements: list):
+def _harden(label: str, bucket: aws.s3.Bucket, statements: list):
     """Block Public Access, owner-enforced objects, HTTPS only, SSE-S3, versioning."""
-    regional = {"region": region} if region else {}
     access = aws.s3.BucketPublicAccessBlock(
         f"{label}-public-access-block",
         bucket=bucket.id,
@@ -140,13 +61,11 @@ def _harden(label: str, bucket: aws.s3.Bucket, region: str | None, statements: l
         block_public_policy=True,
         ignore_public_acls=True,
         restrict_public_buckets=True,
-        **regional,
     )
     aws.s3.BucketOwnershipControls(
         f"{label}-ownership",
         bucket=bucket.id,
         rule={"object_ownership": "BucketOwnerEnforced"},
-        **regional,
     )
     # SSE-S3, not SSE-KMS: Synapse's account signs the uploads and downloads of a provider bucket
     # and has no grant on this account's keys (docs/how-it-works/access.md#encryption-and-transport)
@@ -154,20 +73,17 @@ def _harden(label: str, bucket: aws.s3.Bucket, region: str | None, statements: l
         f"{label}-encryption",
         bucket=bucket.id,
         rules=[{"apply_server_side_encryption_by_default": {"sse_algorithm": "AES256"}}],
-        **regional,
     )
     versioning = aws.s3.BucketVersioning(
         f"{label}-versioning",
         bucket=bucket.id,
         versioning_configuration={"status": "Enabled"},
-        **regional,
     )
     policy = aws.s3.BucketPolicy(
         f"{label}-policy",
         bucket=bucket.id,
         policy=policy_document([_tls_only(bucket.arn), *statements]),
         opts=pulumi.ResourceOptions(depends_on=[access]),
-        **regional,
     )
     return versioning, policy
 
@@ -176,17 +92,16 @@ def secure_bucket(
     label: str,
     bucket_name: str,
     *,
-    replication: Replication,
     tags: dict,
     statements=lambda arn: [],
     lifecycle_rules=None,
     retain=False,
 ):
-    """A bucket in the program's region, hardened by _harden() and replicated."""
+    """A bucket hardened by _harden()."""
     bucket = aws.s3.Bucket(
         label, bucket=bucket_name, tags=tags, opts=pulumi.ResourceOptions(retain_on_delete=retain)
     )
-    versioning, policy = _harden(label, bucket, None, statements(bucket.arn))
+    versioning, policy = _harden(label, bucket, statements(bucket.arn))
     if lifecycle_rules:
         aws.s3.BucketLifecycleConfiguration(
             f"{label}-lifecycle",
@@ -194,7 +109,6 @@ def secure_bucket(
             rules=lifecycle_rules,
             opts=pulumi.ResourceOptions(depends_on=[versioning]),
         )
-    replication.add(label, bucket.id, bucket.arn, depends_on=[versioning])
     return bucket, policy
 
 
@@ -204,7 +118,6 @@ def provider_bucket(
     *,
     synapse_accounts: list[str],
     owners: list[str],
-    replication: Replication,
     tags: dict,
 ) -> aws.s3.Bucket:
     """A provider's bucket, as the module docstring describes; owners go in owner.txt."""
@@ -280,7 +193,6 @@ def provider_bucket(
     bucket, policy = secure_bucket(
         label,
         bucket_name,
-        replication=replication,
         tags=tags,
         statements=statements,
         retain=True,
@@ -321,10 +233,10 @@ def audit_trail(
     tags: dict,
 ) -> aws.s3.Bucket:
     """
-    The trail {prefix}-audit, in every region, of the S3 data events of every object in the
-    buckets, and its bucket {prefix}-audit-{account}: each log file locked in object_lock_mode
-    for retention_days, then expired. Only the trail may write the bucket, and no one may bypass
-    or change a log file's retention.
+    The trail {prefix}-audit, of the S3 data events of every object in the buckets, and its
+    bucket {prefix}-audit-{account}: each log file locked in object_lock_mode for retention_days,
+    then expired. Only the trail may write the bucket, and no one may bypass or change a log
+    file's retention.
     """
     name = f"{prefix}-audit"
     # The trail's ARN before it exists: the bucket policy it needs first names it
@@ -342,7 +254,6 @@ def audit_trail(
     versioning, policy = _harden(
         "audit",
         bucket,
-        None,
         statements=[
             {
                 "Sid": "CloudTrailAclCheck",
@@ -406,13 +317,11 @@ def audit_trail(
         ],
         opts=pulumi.ResourceOptions(depends_on=[versioning]),
     )
-    # Data events only: the account's management events are the organization trail's. Every
-    # region, since the replica is in another
+    # Data events only: the account's management events are the organization trail's
     aws.cloudtrail.Trail(
         "audit-trail",
         name=name,
         s3_bucket_name=bucket.id,
-        is_multi_region_trail=True,
         enable_log_file_validation=True,
         advanced_event_selectors=[
             {

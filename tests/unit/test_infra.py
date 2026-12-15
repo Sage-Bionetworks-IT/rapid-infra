@@ -29,7 +29,6 @@ ACCOUNT, REGION = "111111111111", "us-east-1"
 SYNAPSE_ACCOUNTS = ["222222222222", "333333333333"]
 PREFIX = "rapid-poc"
 PROVIDER = f"{PREFIX}-provider-{ACCOUNT}"
-REPLICA = f"{PREFIX}-replica-{ACCOUNT}"
 AUDIT = f"{PREFIX}-audit-{ACCOUNT}"
 AUDIT_TRAIL = f"arn:aws:cloudtrail:{REGION}:{ACCOUNT}:trail/{PREFIX}-audit"
 RUN_SECRETS = f"arn:aws:secretsmanager:{REGION}:{ACCOUNT}:secret:{PREFIX}/run/*"
@@ -175,20 +174,15 @@ EXECUTOR_TYPES = {
 }
 
 
-def test_a_stack_without_executors_has_only_the_buckets_the_replica_and_the_audit_trail(dev):
+def test_a_stack_without_executors_has_only_the_buckets_and_the_audit_trail(dev):
     assert not EXECUTOR_TYPES & set(dev)
     buckets = {b.inputs["bucket"] for b in dev["aws:s3/bucket:Bucket"]}
-    assert buckets == {
-        "rapid-dev-provider-example",
-        f"rapid-dev-replica-{ACCOUNT}",
-        f"rapid-dev-audit-{ACCOUNT}",
-    }
+    assert buckets == {"rapid-dev-provider-example", f"rapid-dev-audit-{ACCOUNT}"}
     [trail] = dev["aws:cloudtrail/trail:Trail"]
     [selector] = trail.inputs["advancedEventSelectors"]
     audited = next(f for f in selector["fieldSelectors"] if f["field"] == "resources.ARN")
     assert {arn.split(":::")[1].rstrip("/") for arn in audited["startsWiths"]} == {
-        "rapid-dev-provider-example",
-        f"rapid-dev-replica-{ACCOUNT}",
+        "rapid-dev-provider-example"
     }
 
 
@@ -198,15 +192,11 @@ def test_owner_txt_lists_the_buckets_service_account(dev):
     assert owner.inputs["content"] == "3627882,3631461"
 
 
-def test_a_stack_without_executors_hardens_and_replicates_every_bucket(dev):
+def test_a_stack_without_executors_hardens_every_bucket(dev):
     hardened = {
         r.inputs["bucket"] for r in dev["aws:s3/bucketPublicAccessBlock:BucketPublicAccessBlock"]
     }
     assert hardened == {b.inputs["bucket"] for b in dev["aws:s3/bucket:Bucket"]}
-    replicated = {
-        r.inputs["bucket"] for r in dev["aws:s3/bucketReplicationConfig:BucketReplicationConfig"]
-    }
-    assert replicated == {"rapid-dev-provider-example", f"rapid-dev-pulumi-state-{ACCOUNT}"}
 
 
 def _statements(policy: str) -> list:
@@ -306,7 +296,7 @@ def _for_bucket(resources, type_, bucket):
 
 def test_every_bucket_is_hardened(resources):
     buckets = [b.inputs["bucket"] for b in resources["aws:s3/bucket:Bucket"]]
-    assert sorted(buckets) == sorted([REPLICA, f"{PREFIX}-results-{ACCOUNT}", PROVIDER, AUDIT])
+    assert sorted(buckets) == sorted([f"{PREFIX}-results-{ACCOUNT}", PROVIDER, AUDIT])
     for bucket in buckets:
         [versioning] = _for_bucket(resources, "aws:s3/bucketVersioning:BucketVersioning", bucket)
         assert versioning.inputs["versioningConfiguration"]["status"] == "Enabled"
@@ -345,34 +335,24 @@ def test_every_bucket_is_hardened(resources):
         } in _statements(policy.inputs["policy"])
 
 
-def test_every_bucket_but_the_replica_and_the_audit_bucket_replicates_to_the_replica(resources):
-    replicated = {
-        r.inputs["bucket"]: r.inputs["rules"]
-        for r in resources["aws:s3/bucketReplicationConfig:BucketReplicationConfig"]
-    }
-    # An Object Lock bucket replicates only to another Object Lock bucket
-    assert AUDIT not in replicated
-    sources = {b.inputs["bucket"] for b in resources["aws:s3/bucket:Bucket"]} - {REPLICA, AUDIT}
-    # And the state bucket, which infra/state.yaml makes
-    assert set(replicated) == sources | {f"{PREFIX}-pulumi-state-{ACCOUNT}"}
-    for bucket, rules in replicated.items():
-        [rule] = rules
-        assert rule["status"] == "Enabled" and rule["filter"] == {}, bucket
-        assert rule["destination"]["bucket"] == f"arn:aws:s3:::{REPLICA}", bucket
-        # A delete marker stays in its source: the replica keeps every version but runs/'s
-        assert rule["deleteMarkerReplication"] == {"status": "Disabled"}, bucket
-    # Nor does any version of a provider's objects expire
+def test_no_version_of_a_providers_objects_expires(resources):
     lifecycle = "aws:s3/bucketLifecycleConfiguration:BucketLifecycleConfiguration"
     assert not _for_bucket(resources, lifecycle, PROVIDER)
 
 
-def test_the_replica_expires_its_copies_of_runs_as_the_results_bucket_does(resources):
+def test_the_results_bucket_expires_only_runs_files(resources):
     lifecycle = "aws:s3/bucketLifecycleConfiguration:BucketLifecycleConfiguration"
     [results] = _for_bucket(resources, lifecycle, f"{PREFIX}-results-{ACCOUNT}")
-    [replica] = [r for r in resources[lifecycle] if r.name == "replica-lifecycle"]
-    assert replica.inputs["region"] == "us-west-2"
-    assert replica.inputs["rules"] == results.inputs["rules"]
-    assert [rule["filter"] for rule in replica.inputs["rules"]] == [{"prefix": "runs/"}]
+    # config/aws/base.yaml's SYNC.runs_retention_days, which poc keeps
+    assert results.inputs["rules"] == [
+        {
+            "id": "runs",
+            "status": "Enabled",
+            "filter": {"prefix": "runs/"},
+            "expiration": {"days": 365},
+            "noncurrentVersionExpiration": {"noncurrentDays": 30},
+        }
+    ]
 
 
 def test_the_audit_bucket_locks_each_log_file_for_the_configs_retention_then_expires_it(
@@ -405,10 +385,8 @@ def test_the_audit_trail_records_every_read_and_write_of_the_controlled_buckets_
     [trail] = resources["aws:cloudtrail/trail:Trail"]
     assert (trail.inputs["name"], trail.inputs["s3BucketName"]) == (f"{PREFIX}-audit", AUDIT)
     assert trail.inputs["enableLogFileValidation"] is True
-    # The replica is in another region
-    assert trail.inputs["isMultiRegionTrail"] is True
-    # Data events only, reads and writes, of the objects of the provider bucket, of the replica,
-    # which holds a copy of them, and of the results bucket, whose receipts list every file
+    # Data events only, reads and writes, of the objects of the provider bucket and of the results
+    # bucket, whose receipts list every file
     [selector] = trail.inputs["advancedEventSelectors"]
     results = f"{PREFIX}-results-{ACCOUNT}"
     assert selector["fieldSelectors"] == [
@@ -416,7 +394,7 @@ def test_the_audit_trail_records_every_read_and_write_of_the_controlled_buckets_
         {"field": "resources.type", "equals": ["AWS::S3::Object"]},
         {
             "field": "resources.ARN",
-            "startsWiths": [f"arn:aws:s3:::{b}/" for b in (PROVIDER, REPLICA, results)],
+            "startsWiths": [f"arn:aws:s3:::{b}/" for b in (PROVIDER, results)],
         },
     ]
 

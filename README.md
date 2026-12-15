@@ -26,7 +26,7 @@ The site, [sage-bionetworks-it.github.io/rapid-infra](https://sage-bionetworks-i
 
 ## How it deploys
 
-A [Pulumi](https://www.pulumi.com/docs/iac/) program, [`infra/`](infra/), deploys every AWS resource of an environment as one stack: the provider buckets, the replica bucket, and the audit bucket and its CloudTrail trail; and, where `SYNAPSE.executors` registers an executor, the executors' functions and state machines, the results bucket, and the alarms and dashboard.
+A [Pulumi](https://www.pulumi.com/docs/iac/) program, [`infra/`](infra/), deploys every AWS resource of an environment as one stack: the provider buckets, and the audit bucket and its CloudTrail trail; and, where `SYNAPSE.executors` registers an executor, the executors' functions and state machines, the results bucket, and the alarms and dashboard.
 It reads two YAML files per environment, [`config/aws/<env>.yaml`](config/aws/) and [`config/synapse/<env>.yaml`](config/synapse/), which the JSON Schemas in [`schema/src/`](schema/src/) validate.
 
 - **CI deploys.** A pull request into `dev` runs the tests and pre-commit hooks. Merging it runs [`infra/deploy.sh`](infra/deploy.sh) `dev` in the dev account, and a `dev` → `prod` pull request does the same for prod ([Deploying](https://sage-bionetworks-it.github.io/rapid-infra/develop/deploy.html)). The script runs `pulumi up --stack dev` with an AWS role, then [`infra/projects.py`](infra/projects.py).

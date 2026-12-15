@@ -52,7 +52,7 @@
     },
     "Audit": {
       "title": "Audit",
-      "description": "`AUDIT`: the audit trail of the buckets that hold controlled data. CloudTrail records every read and write of the objects of the provider buckets, the replica and the results bucket, their S3 data events in every region, in the stack's audit bucket, which S3 Object Lock keeps from any change or delete for `retention_days`. The audit bucket is a stand-in: delivering these events to log-central is IT's decision (IT-5276, PSI-258 REQ-06).",
+      "description": "`AUDIT`: the audit trail of the buckets that hold controlled data. CloudTrail records every read and write of the objects of the provider buckets and the results bucket, their S3 data events, in the stack's audit bucket, which S3 Object Lock keeps from any change or delete for `retention_days`. The audit bucket is a stand-in: delivering these events to log-central is IT's decision (IT-5276, PSI-258 REQ-06).",
       "type": "object",
       "properties": {
         "object_lock_mode": {
@@ -117,7 +117,7 @@
         },
         "DATA_STORE_TAGS": {
           "title": "Data store tags",
-          "description": "Tags added to every bucket the stack makes, and to the replication role and the audit trail: the provider buckets hold contributed data, the replica holds a copy of it, and the results bucket's receipts and the audit trail's log files list its file paths. The compliance tool Vanta reads them to classify the data.",
+          "description": "Tags added to every bucket the stack makes, and to the audit trail: the provider buckets hold contributed data, and the results bucket's receipts and the audit trail's log files list its file paths. The compliance tool Vanta reads them to classify the data.",
           "type": "object",
           "additionalProperties": {
             "title": "Tag value",
@@ -183,7 +183,7 @@
             },
             "executors": {
               "title": "Executors",
-              "description": "The OAuth client of each executor this environment runs, by its `executorId` in Synapse. Invoke accepts a run only for `rapid-intake` or `rapid-infra-apply` when listed, and `cirro-qc-stub` is deployed only when listed. None: no executor, so the environment deploys only the provider buckets, the replica and the audit trail, as against production Synapse, which runs no executor.",
+              "description": "The OAuth client of each executor this environment runs, by its `executorId` in Synapse. Invoke accepts a run only for `rapid-intake` or `rapid-infra-apply` when listed, and `cirro-qc-stub` is deployed only when listed. None: no executor, so the environment deploys only the provider buckets and the audit trail, as against production Synapse, which runs no executor.",
               "type": "object",
               "properties": {
                 "rapid-intake": {
@@ -1378,7 +1378,7 @@
         },
         "runs_retention_days": {
           "title": "Run files retention",
-          "description": "Days each run's files (`runs/<runId>/`: its receipt, items, Map results and outcome) are kept in the results bucket and in the replica. The run's report, in Synapse, is kept for good.",
+          "description": "Days each run's files (`runs/<runId>/`: its receipt, items, Map results and outcome) are kept in the results bucket. The run's report, in Synapse, is kept for good.",
           "type": "integer",
           "minimum": 1,
           "default": 365
@@ -1459,7 +1459,7 @@
         },
         "DATA_STORE_TAGS": {
           "title": "Data store tags",
-          "description": "Tags added to every bucket the stack makes, and to the replication role and the audit trail: the provider buckets hold contributed data, the replica holds a copy of it, and the results bucket's receipts and the audit trail's log files list its file paths. The compliance tool Vanta reads them to classify the data.",
+          "description": "Tags added to every bucket the stack makes, and to the audit trail: the provider buckets hold contributed data, and the results bucket's receipts and the audit trail's log files list its file paths. The compliance tool Vanta reads them to classify the data.",
           "type": "object",
           "additionalProperties": {
             "title": "Tag value",
@@ -1525,7 +1525,7 @@
             },
             "executors": {
               "title": "Executors",
-              "description": "The OAuth client of each executor this environment runs, by its `executorId` in Synapse. Invoke accepts a run only for `rapid-intake` or `rapid-infra-apply` when listed, and `cirro-qc-stub` is deployed only when listed. None: no executor, so the environment deploys only the provider buckets, the replica and the audit trail, as against production Synapse, which runs no executor.",
+              "description": "The OAuth client of each executor this environment runs, by its `executorId` in Synapse. Invoke accepts a run only for `rapid-intake` or `rapid-infra-apply` when listed, and `cirro-qc-stub` is deployed only when listed. None: no executor, so the environment deploys only the provider buckets and the audit trail, as against production Synapse, which runs no executor.",
               "type": "object",
               "properties": {
                 "rapid-intake": {
@@ -1648,7 +1648,7 @@
             },
             "runs_retention_days": {
               "title": "Run files retention",
-              "description": "Days each run's files (`runs/<runId>/`: its receipt, items, Map results and outcome) are kept in the results bucket and in the replica. The run's report, in Synapse, is kept for good.",
+              "description": "Days each run's files (`runs/<runId>/`: its receipt, items, Map results and outcome) are kept in the results bucket. The run's report, in Synapse, is kept for good.",
               "type": "integer",
               "minimum": 1,
               "default": 365

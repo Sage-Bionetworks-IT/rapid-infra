@@ -27,7 +27,7 @@
     },
     "DATA_STORE_TAGS": {
       "title": "Data store tags",
-      "description": "Tags added to every bucket the stack makes, and to the replication role and the audit trail: the provider buckets hold contributed data, the replica holds a copy of it, and the results bucket's receipts and the audit trail's log files list its file paths. The compliance tool Vanta reads them to classify the data.",
+      "description": "Tags added to every bucket the stack makes, and to the audit trail: the provider buckets hold contributed data, and the results bucket's receipts and the audit trail's log files list its file paths. The compliance tool Vanta reads them to classify the data.",
       "type": "object",
       "additionalProperties": {
         "title": "Tag value",
@@ -85,7 +85,7 @@
         },
         "executors": {
           "title": "Executors",
-          "description": "The OAuth client of each executor this environment runs, by its `executorId` in Synapse. Invoke accepts a run only for `rapid-intake` or `rapid-infra-apply` when listed, and `cirro-qc-stub` is deployed only when listed. None: no executor, so the environment deploys only the provider buckets, the replica and the audit trail, as against production Synapse, which runs no executor.",
+          "description": "The OAuth client of each executor this environment runs, by its `executorId` in Synapse. Invoke accepts a run only for `rapid-intake` or `rapid-infra-apply` when listed, and `cirro-qc-stub` is deployed only when listed. None: no executor, so the environment deploys only the provider buckets and the audit trail, as against production Synapse, which runs no executor.",
           "type": "object",
           "properties": {
             "rapid-intake": {

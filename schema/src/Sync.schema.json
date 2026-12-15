@@ -61,7 +61,7 @@
     },
     "runs_retention_days": {
       "title": "Run files retention",
-      "description": "Days each run's files (`runs/<runId>/`: its receipt, items, Map results and outcome) are kept in the results bucket and in the replica. The run's report, in Synapse, is kept for good.",
+      "description": "Days each run's files (`runs/<runId>/`: its receipt, items, Map results and outcome) are kept in the results bucket. The run's report, in Synapse, is kept for good.",
       "type": "integer",
       "minimum": 1,
       "default": 365

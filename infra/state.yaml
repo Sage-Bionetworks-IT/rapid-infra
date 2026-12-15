@@ -1,7 +1,7 @@
 # What an environment's Pulumi stacks keep their state in, made before them (infra/deploy.sh):
 # - the state bucket, rapid-<env>-pulumi-state-<account>: the AWS half's stack under /aws, the
 #   apply executor's Synapse stacks under /synapse. Versioned, Block Public Access,
-#   owner-enforced, SSE-S3 and HTTPS only; the AWS half adds its replication (infra/__main__.py)
+#   owner-enforced, SSE-S3 and HTTPS only
 # - the key of both halves' Pulumi secrets, alias/rapid-<env>-pulumi, rotated yearly
 # Each is kept when the stack is deleted, and the bucket and key when an update would replace them:
 # a new key could not read the stacks' secrets, and the bucket holds the only record of what each

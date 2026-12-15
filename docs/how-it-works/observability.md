@@ -15,7 +15,7 @@ Everything else stays in the stack's AWS account, in CloudWatch and the [results
 | Run metrics | CloudWatch metrics, namespace `rapid-<env>/Intake` | runs by outcome, files by status, durations and failed Map batches |
 | Traces | CloudWatch, the [`aws/spans`](#a-setting-of-the-whole-account) log group | one trace per run, [Synapse's](#one-trace-per-run), with a span per stage, per file and per AWS or Synapse call |
 | Alarms | CloudWatch alarms, through an [SNS topic](#alarms) | an email to [`ALARM_EMAIL`](../reference/schemas.md#awsconfig.alarm_email) for each failed run and each failing function or queue |
-| The audit trail | the [audit bucket](../reference/glossary.md#audit-bucket), through CloudTrail | every read and write of the objects of the provider buckets, the replica and the results bucket: who, when, from where, and which object ([The audit trail](#the-audit-trail)) |
+| The audit trail | the [audit bucket](../reference/glossary.md#audit-bucket), through CloudTrail | every read and write of the objects of the provider buckets and the results bucket: who, when, from where, and which object ([The audit trail](#the-audit-trail)) |
 
 [`outcome.json`](../reference/glossary.md#outcome) holds more than the report, such as a failed file's error type and message (at most 500 characters) and what the run published.
 A file of a failed [Map batch](../reference/glossary.md#map-batch) has no error of its own there.
@@ -24,8 +24,7 @@ The report leaves a failed file's error message out, since every principal with 
 ## The audit trail
 
 The trail `rapid-<env>-audit` records every read and write of the objects of the buckets that hold controlled data, their S3 data events, as CloudTrail log files in the [audit bucket](../reference/glossary.md#audit-bucket), `rapid-<env>-audit-<account>` ([`audit_trail`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/storage.py)).
-Those buckets are the provider buckets, the replica, which holds a copy of their objects in another region, and the [results bucket](../reference/glossary.md#results-bucket), whose receipts and items list every file of a batch.
-The trail records every region.
+Those buckets are the provider buckets and the [results bucket](../reference/glossary.md#results-bucket), whose receipts and items list every file of a batch.
 Each event names the object, the action, the time, and the principal with its account and source address, whether a contributor's upload credentials, Synapse or anyone else.
 
 > **Note.** The audit bucket is a stand-in in the stack's own account.

@@ -370,7 +370,7 @@ def setup(_args):
     }
     sidecar_schema(dm)
 
-    # The state bucket that infra/state.yaml makes on AWS (versioned, as replication requires)
+    # The state bucket that infra/state.yaml makes on AWS, versioned as there
     s3, sm = aws("s3"), aws("secretsmanager")
     state_bucket = f"{PREFIX}-pulumi-state-{ACCOUNT}"
     s3.create_bucket(Bucket=state_bucket)
@@ -686,7 +686,6 @@ def down(_args):
     for bucket in [
         *stack.get("providerBuckets", []),
         stack.get("resultsBucket"),
-        stack.get("replicaBucket"),
     ]:
         if bucket:
             for page in s3.get_paginator("list_object_versions").paginate(Bucket=bucket):

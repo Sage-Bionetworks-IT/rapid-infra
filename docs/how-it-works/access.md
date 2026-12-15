@@ -135,15 +135,12 @@ Each file's MD5 comes from the sidecar and its size from Prepare's listing of th
 
 ## Encryption and transport
 
-Every bucket of the stack, the provider buckets, the [results bucket](../reference/glossary.md#results-bucket) and the replica included:
+Every bucket of the stack, the provider buckets and the [results bucket](../reference/glossary.md#results-bucket) included:
 
 - **encrypts at rest** with S3-managed keys ([SSE-S3](https://docs.aws.amazon.com/AmazonS3/latest/userguide/UsingServerSideEncryption.html));
 - **denies any request without TLS;**
 - **blocks public access,** and leaves the ownership of every object to the bucket owner;
-- **is versioned and replicated** to the replica bucket in another region, but the [audit bucket](../reference/glossary.md#audit-bucket).
-
-The audit bucket is the one exception: S3 replicates an Object Lock bucket only to another Object Lock bucket, so it locks each log file instead ([The audit trail](observability.md#the-audit-trail)).
-A compliance check that every bucket replicates, such as Vanta's, may flag it.
+- **is versioned.**
 
 The run token secrets are encrypted with the stack's own KMS key, which rotates yearly.
 The submitted sidecars and the batch reports are not in the provider bucket at all, but in Synapse's own storage ([The bucket's files are reached only through their entities](#protected-storage)).

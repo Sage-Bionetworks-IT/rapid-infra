@@ -8,9 +8,9 @@
 TAGS:
   CostCenter: RAPID - ARPA-H - BP01 / 126500
 
-# Tags added to every bucket the stack makes, and to the replication role and the audit trail:
-# each bucket holds contributed data, a copy of it, or the file paths that describe it. Vanta reads
-# these to classify the data. S3 tag values may only use letters, digits, spaces and + - = . _ : / @
+# Tags added to every bucket the stack makes, and to the audit trail: each bucket holds contributed
+# data or the file paths that describe it. Vanta reads these to classify the data. S3 tag values
+# may only use letters, digits, spaces and + - = . _ : / @
 DATA_STORE_TAGS:
   VantaContainsUserData: "true"
   VantaUserDataStored: Data provider contributions that can contain controlled access data
@@ -44,8 +44,8 @@ SYNC:
   finalize_memory_mb: 10240
   # Hours a run may take before the state machine times it out
   run_timeout_hours: 24
-  # Days each run's files (runs/<runId>/) are kept in the results bucket and in the replica. The
-  # run's report, in Synapse, is kept for good
+  # Days each run's files (runs/<runId>/) are kept in the results bucket. The run's report, in
+  # Synapse, is kept for good
   runs_retention_days: 365
 
 # Where every alarm is emailed (docs/how-it-works/observability.md#alarms). SNS first sends the address a subscription
@@ -68,7 +68,7 @@ TELEMETRY:
   redact_attributes: []
 
 # The controlled buckets' audit trail: CloudTrail's record of every read and write of the
-# objects of the provider buckets, the replica and the results bucket, in an Object Lock bucket
+# objects of the provider buckets and the results bucket, in an Object Lock bucket
 # (docs/how-it-works/observability.md#the-audit-trail)
 AUDIT:
   # GOVERNANCE, or COMPLIANCE, which no one can undo (docs/develop/deploy.md#the-audit-trail)

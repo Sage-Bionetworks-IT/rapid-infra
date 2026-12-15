@@ -7,7 +7,7 @@ The RDDC model's own terms, such as [data class](https://sage-bionetworks.github
 :   A key and value on a Synapse file ([Annotating data](https://help.synapse.org/synapse-docs/annotating-data-with-metadata)). [FileAnnotations](schemas.md#fileannotations) lists the ones a run sets.
 
 <a id="audit-bucket"></a>Audit bucket
-:   The bucket `rapid-<env>-audit-<account>`, where CloudTrail writes its record of every read and write of the objects of the provider buckets, the replica and the results bucket, each log file locked with S3 Object Lock and never replicated ([The audit trail](../how-it-works/observability.md#the-audit-trail)).
+:   The bucket `rapid-<env>-audit-<account>`, where CloudTrail writes its record of every read and write of the objects of the provider buckets and the results bucket, each log file locked with S3 Object Lock ([The audit trail](../how-it-works/observability.md#the-audit-trail)).
 
 <a id="batch"></a>Batch
 :   One delivery of files for a [source](#source): the folder `<sourceId>/<batchId>/` in a [provider bucket](#provider), and the [sidecar](#sidecar) that lists its files, submitted to the project's [Upload Task](#upload-task). [Sending a batch](../contribute/send-a-batch.md) prepares and sends one.

@@ -76,7 +76,7 @@ The keys of [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rap
 |---|---|---|---|
 | <a id="awsconfig.aws_account"></a>`AWS_ACCOUNT` | string<br>matches `^[0-9]{12}$` |  | **AWS account.** The AWS account ID the environment deploys to: a deploy with credentials for any other account fails. Unset, the deploy's credentials choose the account. Example: `"123456789012"`. |
 | <a id="awsconfig.tags"></a>`TAGS` | map of string<br>each value at most 256 characters | `{"CostCenter": "RAPID - ARPA-H - BP01 / 126500"}` | **Tags.** Tags added to every resource. |
-| <a id="awsconfig.data_store_tags"></a>`DATA_STORE_TAGS` | map of string<br>each value matches `^[A-Za-z0-9 +=._:/@-]*$`<br>each value at most 256 characters | `{"VantaContainsUserData": "true", "VantaUserDataStored": "Data provider contributions that can contain controlled access data"}` | **Data store tags.** Tags added to every bucket the stack makes, and to the replication role and the audit trail: the provider buckets hold contributed data, the replica holds a copy of it, and the [results bucket](glossary.md#results-bucket)'s receipts and the audit trail's log files list its file paths. |
+| <a id="awsconfig.data_store_tags"></a>`DATA_STORE_TAGS` | map of string<br>each value matches `^[A-Za-z0-9 +=._:/@-]*$`<br>each value at most 256 characters | `{"VantaContainsUserData": "true", "VantaUserDataStored": "Data provider contributions that can contain controlled access data"}` | **Data store tags.** Tags added to every bucket the stack makes, and to the audit trail: the provider buckets hold contributed data, and the [results bucket](glossary.md#results-bucket)'s receipts and the audit trail's log files list its file paths. |
 | <a id="awsconfig.synapse"></a>`SYNAPSE` (required) | object |  | **Synapse.** The Synapse stack the executors work with: its endpoint, its AWS accounts and the executors' OAuth clients. |
 | <a id="awsconfig.synapse.endpoint"></a>`SYNAPSE.endpoint` (required) | string | `"https://repo-prod.prod.sagebase.org"` | **Endpoint.** The Synapse stack's base URL, whose run tokens the executors accept: its REST API is at `/repo/v1`. Example: `"https://repo-prod.dev.sagebase.org"`. |
 | <a id="awsconfig.synapse.api_url"></a>`SYNAPSE.api_url` | string<br>matches `^https?://[^?#]+[^/?#]$` |  | **API URL.** Where the executors call Synapse, when they reach it at another address than `endpoint`: a local stack's functions reach its backend on their Docker network. Example: `"http://backend:8080/services-repository-develop-SNAPSHOT"`. |
@@ -106,7 +106,7 @@ The keys of [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rap
     :   The executors still accept only the run tokens of the Synapse stack at `endpoint`. Plain `http://` only with an `http://localhost` `endpoint`. None: `endpoint`.
 
     [`SYNAPSE.executors`](#awsconfig.synapse.executors)
-    :   Invoke accepts a run only for `rapid-intake` or `rapid-infra-apply` when listed, and `cirro-qc-stub` is deployed only when listed. None: no executor, so the environment deploys only the provider buckets, the replica and the audit trail, as against production Synapse, which runs no executor.
+    :   Invoke accepts a run only for `rapid-intake` or `rapid-infra-apply` when listed, and `cirro-qc-stub` is deployed only when listed. None: no executor, so the environment deploys only the provider buckets and the audit trail, as against production Synapse, which runs no executor.
 
 ### Executor
 
@@ -129,7 +129,7 @@ The keys of [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rap
 | <a id="sync.sync_memory_mb"></a>`sync_memory_mb` (required) | integer<br>128 to 10240 | `1024` | **Sync memory.** Memory (MB) of the sync Lambda, within Lambda's range. Each invocation indexes a batch of [`files_per_batch`](#sync.files_per_batch) files. |
 | <a id="sync.finalize_memory_mb"></a>`finalize_memory_mb` (required) | integer<br>128 to 10240 | `10240` | **Finalize memory.** Memory (MB) of the [Finalize](../how-it-works/run.md#finalize) Lambda, which loads the whole [receipt](glossary.md#receipt) and builds the whole report, within Lambda's range. |
 | <a id="sync.run_timeout_hours"></a>`run_timeout_hours` (required) | integer<br>1 to 24 | `24` | **Run timeout.** Hours a run may take before the [state machine](../how-it-works/run.md) times it out: at most 24, within the 25 hours that the run's access token lasts, since nothing refreshes it. |
-| <a id="sync.runs_retention_days"></a>`runs_retention_days` (required) | integer<br>at least 1 | `365` | **Run files retention.** Days each run's files ([`runs/<runId>/`](glossary.md#results-bucket): its receipt, items, Map results and outcome) are kept in the results bucket and in the replica. |
+| <a id="sync.runs_retention_days"></a>`runs_retention_days` (required) | integer<br>at least 1 | `365` | **Run files retention.** Days each run's files ([`runs/<runId>/`](glossary.md#results-bucket): its receipt, items, Map results and outcome) are kept in the results bucket. The run's report, in Synapse, is kept for good. |
 
 ???+ note "Details"
 
@@ -141,9 +141,6 @@ The keys of [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rap
 
     [`prepare_memory_mb`](#sync.prepare_memory_mb)
     :   A sidecar larger than a fifteenth of this memory, about 680 MiB at 10240, rejects its batch unread.
-
-    [`runs_retention_days`](#sync.runs_retention_days)
-    :   The run's report, in Synapse, is kept for good.
 
 ### Telemetry
 
@@ -163,7 +160,7 @@ The keys of [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rap
 
 **Audit.** [`AUDIT`](#awsconfig.audit): the audit trail of the buckets that hold controlled data.
 
-- CloudTrail records every read and write of the objects of the provider buckets, the replica and the [results bucket](glossary.md#results-bucket), their S3 data events in every region, in the stack's audit bucket, which S3 Object Lock keeps from any change or delete for [`retention_days`](#audit.retention_days).
+- CloudTrail records every read and write of the objects of the provider buckets and the [results bucket](glossary.md#results-bucket), their S3 data events, in the stack's audit bucket, which S3 Object Lock keeps from any change or delete for [`retention_days`](#audit.retention_days).
 - The audit bucket is a stand-in: delivering these events to log-central is IT's decision (IT-5276, PSI-258 REQ-06).
 
 | Field | Type | Default | Description |
