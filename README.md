@@ -50,7 +50,7 @@ It reads two YAML files per environment, [`config/aws/<env>.yaml`](config/aws/) 
 
 The repo has a [dev container](https://containers.dev/) (`.devcontainer/`) with Python, the AWS CLI and Docker.
 The tests need a Linux host, since the validator they run is a Linux binary: on another OS, run them in the dev container.
-Outside it, `./tools/setup.sh` installs the Pulumi CLI, creates `.venv` and installs the pre-commit hooks.
+Outside it, `./tools/setup.sh` installs the Pulumi CLI, creates `.venv` and the Pulumi program's `infra/.venv`, and installs the pre-commit hooks.
 To do the same by hand:
 
 ```console
