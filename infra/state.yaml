@@ -48,6 +48,7 @@ Resources:
   StateBucketPolicy:
     Type: AWS::S3::BucketPolicy
     DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       Bucket: {Ref: StateBucket}
       PolicyDocument:
@@ -79,6 +80,7 @@ Resources:
   SecretsKeyAlias:
     Type: AWS::KMS::Alias
     DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       AliasName:
         Fn::Sub: alias/rapid-${Environment}-pulumi
