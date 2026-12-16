@@ -4,6 +4,8 @@ import json
 from types import SimpleNamespace
 
 import pytest
+from pulumi.automation import CommandError
+from pulumi.automation._cmd import CommandResult
 
 import projects
 from src import synapse_stack
@@ -68,6 +70,46 @@ def test_each_bucket_is_applied_with_its_service_accounts_token(applied):
         "backend_url": "s3://rapid-dev-pulumi-state-111111111111/synapse",
         "secrets_provider": "awskms://alias/rapid-dev-pulumi?region=us-east-1",
     }
+
+
+def test_a_project_that_fails_leaves_the_others_applied_then_fails_the_run(
+    applied, monkeypatch, capsys
+):
+    def apply(project_stack, token, endpoint):
+        if project_stack == "rapid-test-a":
+            raise CommandError(CommandResult("", "409: an entity named RAPID A exists", 1))
+        applied.applies.append((project_stack, token, endpoint))
+        return SimpleNamespace(
+            outputs={"project": SimpleNamespace(value="syn2")},
+            summary=SimpleNamespace(resource_changes={}),
+        )
+
+    monkeypatch.setattr(synapse_stack, "apply", apply)
+    with pytest.raises(SystemExit, match="projects failed to apply: rapid-test-a$"):
+        projects.main("dev")
+    assert applied.applies == [("rapid-test-b", TOKEN_B, ENDPOINT)]
+    err = capsys.readouterr().err
+    assert "rapid-test-a: its project failed to apply:" in err and "409" in err
+
+
+def test_an_error_outside_pulumi_stops_the_run_at_once(applied, monkeypatch):
+    monkeypatch.delenv("PULUMI_BACKEND_URL")
+    with pytest.raises(KeyError, match="PULUMI_BACKEND_URL"):
+        projects.main("dev")
+    assert applied.applies == []
+
+
+def test_a_stack_whose_state_holds_its_token_stops_the_run_before_the_next_project(
+    applied, monkeypatch
+):
+    def apply(project_stack, token, endpoint):
+        applied.applies.append((project_stack, token, endpoint))
+        raise synapse_stack.StateHoldsToken("the stack's state holds the token")
+
+    monkeypatch.setattr(synapse_stack, "apply", apply)
+    with pytest.raises(synapse_stack.StateHoldsToken):
+        projects.main("dev")
+    assert applied.applies == [("rapid-test-a", TOKEN, ENDPOINT)]
 
 
 def test_a_missing_token_stops_before_any_apply(applied, monkeypatch):

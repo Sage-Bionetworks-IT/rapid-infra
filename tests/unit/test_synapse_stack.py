@@ -89,6 +89,14 @@ def test_state_holding_the_token_fails_the_apply(stack):
     assert TOKEN not in str(raised.value)
 
 
+@pytest.mark.parametrize("operation", ["up", "refresh", "preview"])
+def test_state_holding_the_token_fails_the_apply_even_when_pulumi_fails(stack, operation):
+    stack.fail = operation
+    stack.deployment = {"resources": [{"outputs": {"headers": [f"Bearer {TOKEN}"]}}]}
+    with pytest.raises(synapse_stack.StateHoldsToken):
+        synapse_stack.apply(stack, TOKEN, ENDPOINT)
+
+
 def test_the_stack_is_the_environment_and_bucket_with_the_kms_secrets_provider(monkeypatch):
     built, opened = [], []
     # synapseformation's engine, which stack() imports as it runs

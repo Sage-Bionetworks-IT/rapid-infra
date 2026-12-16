@@ -12,6 +12,10 @@ infra/deploy.sh runs it after `pulumi up`, which made each bucket and its owner.
 SYNAPSE_SERVICE_ACCOUNT_TOKENS holds each service account's token, by its Synapse user ID; in CI
 it is the GitHub environment's secret of that name. A token must be its account's: each one is
 checked against Synapse first.
+
+Each project is applied even when another fails in Pulumi; the run then fails, naming each
+bucket whose project failed. Any other error stops the run at once, such as a stack whose state
+holds its token (synapse_stack.StateHoldsToken).
 """
 
 import json
@@ -19,6 +23,8 @@ import os
 import sys
 import urllib.request
 from pathlib import Path
+
+from pulumi.automation import CommandError
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -58,22 +64,32 @@ def main(env: str) -> None:
     for account in accounts:
         if token_user(endpoint, tokens[account]) != account:
             sys.exit(f"SYNAPSE_SERVICE_ACCOUNT_TOKENS' token of {account} is another user's")
+    failed = []
     for bucket, project in projects.items():
         account = project["serviceAccountId"]
         print(f"{bucket}: applying its project as service account {account}")
-        up = synapse_stack.apply(
-            synapse_stack.stack(
-                env,
-                bucket,
-                project["template"],
-                endpoint=endpoint,
-                backend_url=os.environ["PULUMI_BACKEND_URL"],
-                secrets_provider=os.environ["PULUMI_SECRETS_PROVIDER"],
-            ),
-            tokens[account],
-            endpoint,
-        )
+        try:
+            up = synapse_stack.apply(
+                synapse_stack.stack(
+                    env,
+                    bucket,
+                    project["template"],
+                    endpoint=endpoint,
+                    backend_url=os.environ["PULUMI_BACKEND_URL"],
+                    secrets_provider=os.environ["PULUMI_SECRETS_PROVIDER"],
+                ),
+                tokens[account],
+                endpoint,
+            )
+        except CommandError as e:
+            # One project's failure holds back no other project's change, such as an ACL that
+            # removes access
+            print(f"{bucket}: its project failed to apply: {e}", file=sys.stderr)
+            failed.append(bucket)
+            continue
         print(f"{bucket}: project {up.outputs['project'].value}, {up.summary.resource_changes}")
+    if failed:
+        sys.exit(f"These buckets' projects failed to apply: {', '.join(failed)}")
 
 
 if __name__ == "__main__":

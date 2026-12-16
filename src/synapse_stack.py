@@ -82,12 +82,15 @@ def apply(
     """
     Apply the stack as the token's user: `up`, which refreshes first so that whatever changed by
     hand is put back; then the check that Synapse matches the template, a refresh and a preview
-    that each expect no changes; then the check that the state holds no trace of the token.
+    that each expect no changes; then the check that the state holds no trace of the token,
+    which runs even when one of the others fails.
     """
-    with as_user(token, endpoint):
-        up = project_stack.up(refresh=True, on_output=on_output)
-        project_stack.refresh(expect_no_changes=True, on_output=on_output)
-        project_stack.preview(expect_no_changes=True, on_output=on_output)
-    if token in json.dumps(project_stack.export_stack().deployment):
-        raise StateHoldsToken("the stack's state holds the token it was applied with")
+    try:
+        with as_user(token, endpoint):
+            up = project_stack.up(refresh=True, on_output=on_output)
+            project_stack.refresh(expect_no_changes=True, on_output=on_output)
+            project_stack.preview(expect_no_changes=True, on_output=on_output)
+    finally:
+        if token in json.dumps(project_stack.export_stack().deployment):
+            raise StateHoldsToken("the stack's state holds the token it was applied with")
     return up
