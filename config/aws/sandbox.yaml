@@ -13,9 +13,10 @@ SYNC:
 BUCKETS:
   # Globally unique S3 bucket name
   - bucket_name: rapid-dev-example-data
-    # For a test, your own (certified) Synapse user works as the service account: the setup
+    # For a test, your own (certified) Synapse user works as the service account: the deploy
     # creates the test project as that user, with its token, so that user administers the
-    # project
+    # project. Use a token made for the test: the deploy puts it into the account's secret
+    # rapid-sandbox-synapse-pat-<user ID>, which stays after the test until it is deleted
     service_account_id: "3324230"  # the user whose token you use
     # Synapse teams and users written to owner.txt (the service account is added for you)
     synapse_owners:

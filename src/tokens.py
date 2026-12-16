@@ -14,6 +14,8 @@ import json
 import os
 import sys
 import urllib.request
+from functools import partial
+from pathlib import Path
 
 from src.utils import load_context_config
 
@@ -29,15 +31,10 @@ def token_user(endpoint: str, token: str) -> str:
 
 def check(config: dict, tokens: dict, user_of=None) -> list:
     """
-    The environment's service accounts, once each holds a token of its own; else ValueError,
-    naming each account without one. user_of(token) is the token's user, from Synapse unless
-    given.
+    The environment's service accounts, sorted. ValueError names each account whose token is
+    missing or is another user's. user_of(token) is the token's user, from Synapse unless given.
     """
-    if user_of is None:
-        endpoint = config["SYNAPSE"]["endpoint"]
-
-        def user_of(token):
-            return token_user(endpoint, token)
+    user_of = user_of or partial(token_user, config["SYNAPSE"]["endpoint"])
 
     accounts = sorted({b["service_account_id"] for b in config.get("BUCKETS") or []})
     missing = [a for a in accounts if not tokens.get(a)]
@@ -64,7 +61,9 @@ def load() -> dict:
 def main(env: str) -> None:
     tokens = load()
     try:
-        accounts = check(load_context_config(env), tokens)
+        accounts = check(
+            load_context_config(env, str(Path(__file__).parents[1] / "config" / "aws")), tokens
+        )
     except ValueError as e:
         sys.exit(str(e))
     print(f"SYNAPSE_SERVICE_ACCOUNT_TOKENS holds the token of {', '.join(accounts) or 'no one'}")

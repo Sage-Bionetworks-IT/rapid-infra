@@ -46,7 +46,10 @@ jobs:
       id-token: write
       contents: read
     outputs:
-      changes: ${{ steps.plan.outputs.aws_changes == 'true' || steps.plan.outputs.synapse_changes == 'true' }}
+      # A rotated token changes no plan, but its sync pipeline secret is stale until applied
+      changes: >-
+        ${{ steps.plan.outputs.aws_changes == 'true' || steps.plan.outputs.secret_changes == 'true'
+        || steps.plan.outputs.synapse_changes == 'true' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
@@ -64,31 +67,31 @@ jobs:
         with:
           go-version: "1.25.8"
           cache: false
-      - run: pip install -r requirements.txt
+      # Every package pinned with its hashes (requirements.lock, compiled from requirements.txt)
+      - run: pip install --require-hashes -r requirements.lock
       - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708  # v5.1.1
         with:
           aws-region: ${{ inputs.aws-region }}
           role-to-assume: ${{ inputs.role-to-assume }}
           role-session-name: ${{ inputs.role-session-name }}
           role-duration-seconds: ${{ inputs.role-duration-seconds }}
-      # A Synapse project that fails to plan fails the job only once every plan is made, and the
-      # other plans are applied
+      # A Synapse project that fails to plan fails the job only once every plan is made
       - id: plan
         run: infra/deploy.sh plan ${{ inputs.environment }}
         env:
           OPENTOFU_ENFORCE_GPG_VALIDATION: "true"
-          GOTOOLCHAIN: local
           SYNAPSE_SERVICE_ACCOUNT_TOKENS: ${{ secrets.SYNAPSE_SERVICE_ACCOUNT_TOKENS }}
       # Each plan file is encrypted with the environment's state key; the repo is public, so they
-      # are kept for a day only
+      # are kept for a week only, the longest an approval waits
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: plan-${{ inputs.environment }}
           path: build/${{ inputs.environment }}/
-          retention-days: 1
+          retention-days: 7
 
-  # A push that changes nothing asks for no approval
+  # A push that changes nothing asks for no approval. A failed plan job still applies the plans it
+  # made, and the run fails
   apply:
     needs: plan
     if: ${{ !cancelled() && needs.plan.outputs.changes == 'true' }}
@@ -113,7 +116,8 @@ jobs:
         with:
           go-version: "1.25.8"
           cache: false
-      - run: pip install -r requirements.txt
+      # Every package pinned with its hashes (requirements.lock, compiled from requirements.txt)
+      - run: pip install --require-hashes -r requirements.lock
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
         with:
           name: plan-${{ inputs.environment }}
@@ -127,5 +131,4 @@ jobs:
       - run: infra/deploy.sh apply ${{ inputs.environment }}
         env:
           OPENTOFU_ENFORCE_GPG_VALIDATION: "true"
-          GOTOOLCHAIN: local
           SYNAPSE_SERVICE_ACCOUNT_TOKENS: ${{ secrets.SYNAPSE_SERVICE_ACCOUNT_TOKENS }}

@@ -1,6 +1,7 @@
 """
-The OpenTofu root modules under infra/: every resource is kept in AWS when config drops it, and
-the plans that tofu test makes show it.
+The OpenTofu root modules under infra/, through the plans their tofu tests make: every resource
+is kept when config drops it, the bucket policies, the order AWS and Synapse need, the Synapse
+ACLs, and the pins of the Synapse provider and of the state's encryption.
 
 Needs tofu (the version in infra/aws/versions.tf) on PATH, and TF_CLI_CONFIG_FILE from
 infra/synapse-provider.sh: the tests run `tofu test` with mock providers, which needs no
@@ -53,18 +54,20 @@ def _tofu(*args: str, cwd=AWS) -> subprocess.CompletedProcess:
     return subprocess.run(["tofu", *args], cwd=cwd, capture_output=True, text=True, check=False)
 
 
-@pytest.fixture(scope="module")
-def plans() -> dict:
-    """
-    By run, the plans of tests/retention.tftest.hcl's plan runs, each as tofu show -json gives
-    it.
-    """
-    init = _tofu("init", "-backend=false", "-input=false", "-lockfile=readonly")
+def _test_plans(cwd, test_file: str) -> dict:
+    """By run, the plans of a root's test file's plan runs, each as tofu show -json gives it."""
+    init = _tofu("init", "-backend=false", "-input=false", "-lockfile=readonly", cwd=cwd)
     assert init.returncode == 0, init.stdout + init.stderr
-    run = _tofu("test", "-json", "-verbose", "-filter=tests/retention.tftest.hcl")
+    run = _tofu("test", "-json", "-verbose", f"-filter={test_file}", cwd=cwd)
     assert run.returncode == 0, run.stdout + run.stderr
     messages = [json.loads(line) for line in run.stdout.splitlines()]
     return {m["@testrun"]: m["test_plan"] for m in messages if m.get("type") == "test_plan"}
+
+
+@pytest.fixture(scope="module")
+def plans() -> dict:
+    """The plans of infra/aws/tests/retention.tftest.hcl's plan runs."""
+    return _test_plans(AWS, "tests/retention.tftest.hcl")
 
 
 def _actions(plan: dict) -> dict:
@@ -75,7 +78,17 @@ def test_a_dropped_bucket_is_forgotten_never_destroyed(plans):
     actions = _actions(plans["bucket_b_dropped"])
     dropped = {address for address in actions if '"rapid-test-b"' in address}
     # The bucket, its hardening, its CORS, its owner.txt and its EventBridge notification
-    assert len(dropped) == 9
+    assert {a.split(".")[-2] for a in dropped} == {
+        "aws_s3_bucket",
+        "aws_s3_bucket_public_access_block",
+        "aws_s3_bucket_ownership_controls",
+        "aws_s3_bucket_server_side_encryption_configuration",
+        "aws_s3_bucket_versioning",
+        "aws_s3_bucket_policy",
+        "aws_s3_bucket_cors_configuration",
+        "aws_s3_object",
+        "aws_s3_bucket_notification",
+    }
     assert {address: actions[address] for address in dropped} == {a: ["forget"] for a in dropped}
     assert not [a for a, act in actions.items() if "delete" in act]
 
@@ -90,11 +103,14 @@ def test_with_every_bucket_dropped_the_audit_trail_and_sync_pipeline_are_forgott
 def test_each_resource_waits_for_what_aws_needs_first(plans):
     root = plans["bucket_b_dropped"]["configuration"]["root_module"]
     depends = {r["address"]: r.get("depends_on") for r in root["resources"]}
-    for module in root["module_calls"].values():
-        for r in module["module"]["resources"]:
-            depends[f"module.{r['address']}"] = r.get("depends_on")
+    for name, call in root["module_calls"].items():
+        depends[f"module.{name}"] = call.get("depends_on")
+        for r in call["module"]["resources"]:
+            depends[f"module.{name}.{r['address']}"] = r.get("depends_on")
     # S3 refuses a public statement until Block Public Access is on
-    assert depends["module.aws_s3_bucket_policy.this"] == ["aws_s3_bucket_public_access_block.this"]
+    assert depends["module.provider_bucket.aws_s3_bucket_policy.this"] == [
+        "aws_s3_bucket_public_access_block.this"
+    ]
     # The policy keeps Synapse's accounts from writing owner.txt
     assert depends["aws_s3_object.owner_txt"] == ["module.provider_bucket"]
     # Object Lock needs versioning; the trail needs the policy, and its first log file the lock
@@ -105,7 +121,16 @@ def test_each_resource_waits_for_what_aws_needs_first(plans):
         "aws_s3_bucket_object_lock_configuration.audit",
     ]
     # A bucket's EventBridge notification needs the bucket
-    assert root["module_calls"]["sync_pipeline"]["depends_on"] == ["module.provider_bucket"]
+    assert depends["module.sync_pipeline"] == ["module.provider_bucket"]
+    # A function starts with its log permissions, and the run with its functions and policy
+    assert depends["module.sync_pipeline.aws_lambda_function.function"] == [
+        "aws_iam_role_policy_attachment.function_logs",
+        "aws_iam_role_policy.function",
+    ]
+    assert depends["module.sync_pipeline.aws_sfn_state_machine.sync"] == [
+        "aws_iam_role_policy.state_machine",
+        "aws_lambda_function.function",
+    ]
 
 
 def _planned(plan: dict, address: str) -> dict:
@@ -117,6 +142,111 @@ def _planned(plan: dict, address: str) -> dict:
             if resource["address"] == address:
                 return resource["values"]
     raise KeyError(address)
+
+
+A = "arn:aws:s3:::rapid-test-a"
+SYNAPSE_ACCOUNTS = ["325565585839"]
+STS_SESSIONS = {
+    "StringEquals": {"aws:PrincipalAccount": SYNAPSE_ACCOUNTS},
+    "StringLike": {"aws:userid": "*:sts-*"},
+}
+
+
+def test_the_provider_bucket_policy_is_exactly_these_statements(plans):
+    policy = _planned(
+        plans["bucket_b_dropped"],
+        'module.provider_bucket["rapid-test-a"].aws_s3_bucket_policy.this',
+    )
+    synapse = {"AWS": ["arn:aws:iam::325565585839:root"]}
+    assert json.loads(policy["policy"])["Statement"] == [
+        {
+            "Sid": "DenyInsecureTransport",
+            "Effect": "Deny",
+            "Principal": {"AWS": "*"},
+            "Action": "s3:*",
+            "Resource": [A, f"{A}/*"],
+            "Condition": {"Bool": {"aws:SecureTransport": "false"}},
+        },
+        {
+            "Sid": "ReadAccess",
+            "Effect": "Allow",
+            "Principal": synapse,
+            "Action": ["s3:ListBucket*", "s3:GetBucketLocation"],
+            "Resource": A,
+        },
+        {
+            "Sid": "WriteAccess",
+            "Effect": "Allow",
+            "Principal": synapse,
+            "Action": ["s3:*Object*", "s3:*MultipartUpload*"],
+            "Resource": f"{A}/*",
+        },
+        # An upload session reads no object (HeadObject included)
+        {
+            "Sid": "DenyStsRead",
+            "Effect": "Deny",
+            "Principal": {"AWS": "*"},
+            "Action": "s3:GetObject*",
+            "Resource": f"{A}/*",
+            "Condition": STS_SESSIONS,
+        },
+        # ... deletes none, and adds no delete marker
+        {
+            "Sid": "DenyStsDelete",
+            "Effect": "Deny",
+            "Principal": {"AWS": "*"},
+            "Action": "s3:DeleteObject*",
+            "Resource": f"{A}/*",
+            "Condition": STS_SESSIONS,
+        },
+        # ... and creates an object only where none is
+        {
+            "Sid": "DenyStsOverwrite",
+            "Effect": "Deny",
+            "Principal": {"AWS": "*"},
+            "Action": "s3:PutObject",
+            "Resource": f"{A}/*",
+            "Condition": {
+                **STS_SESSIONS,
+                "Null": {"s3:if-none-match": "true"},
+                "Bool": {"s3:ObjectCreationOperation": "true"},
+            },
+        },
+        {
+            "Sid": "DenySynapseOwnerFileWrite",
+            "Effect": "Deny",
+            "Principal": {"AWS": "*"},
+            "Action": ["s3:PutObject*", "s3:DeleteObject*"],
+            "Resource": [f"{A}/owner.txt", f"{A}/*/owner.txt"],
+            "Condition": {"StringEquals": {"aws:PrincipalAccount": SYNAPSE_ACCOUNTS}},
+        },
+    ]
+
+
+def test_the_audit_bucket_locks_objects(plans):
+    bucket = _planned(plans["bucket_b_dropped"], "module.audit_bucket[0].aws_s3_bucket.this")
+    assert bucket["object_lock_enabled"] is True
+
+
+def test_every_bucket_is_a_hardened_bucket():
+    # Every aws_s3_bucket is modules/hardened-bucket's, so every bucket gets its hardening
+    buckets = [
+        path.relative_to(ROOT).as_posix()
+        for path in (ROOT / "infra").rglob("*.tf")
+        if ".terraform" not in path.parts
+        for m in RESOURCE.finditer(path.read_text())
+        if m[1] == "aws_s3_bucket"
+    ]
+    assert buckets == ["infra/aws/modules/hardened-bucket/main.tf"]
+
+
+@pytest.mark.parametrize("root", ["aws", "synapse"])
+def test_every_state_and_plan_is_encrypted_with_the_bootstraps_key(root):
+    versions = (ROOT / "infra" / root / "versions.tf").read_text()
+    alias = (ROOT / "infra" / "state.yaml").read_text()
+    assert "alias/rapid-${Environment}-tofu-state" in alias
+    assert 'kms_key_id = "alias/rapid-${var.env}-tofu-state"' in versions
+    assert len(re.findall(r"^\s*enforced\s*=\s*true$", versions, re.M)) == 2
 
 
 def test_the_owner_file_deny_covers_exactly_the_keys_synapse_reads_owners_from(plans):
@@ -147,8 +277,8 @@ def test_the_synapse_provider_build_is_the_version_the_root_requires_and_locks()
     assert f'version = "= {version}"' in versions
     lock = (ROOT / "infra" / "synapse" / ".terraform.lock.hcl").read_text()
     assert f'version     = "{version}"' in lock
-    # linux_amd64 for CI and darwin_arm64 for Apple-silicon laptops
-    assert len(re.findall(r'"h1:', lock)) == 2
+    # linux_amd64 for CI, linux_arm64 for an arm64 dev container, darwin_arm64 for Apple silicon
+    assert len(re.findall(r'"h1:', lock)) == 3
 
 
 @pytest.fixture(scope="module")
@@ -157,12 +287,7 @@ def synapse_plan() -> dict:
     A plan of the Synapse root's tests (tests/project.tftest.hcl), with the provider from
     infra/synapse-provider.sh's mirror, which TF_CLI_CONFIG_FILE names.
     """
-    init = _tofu("init", "-backend=false", "-input=false", "-lockfile=readonly", cwd=SYNAPSE)
-    assert init.returncode == 0, init.stdout + init.stderr
-    run = _tofu("test", "-json", "-verbose", "-filter=tests/project.tftest.hcl", cwd=SYNAPSE)
-    assert run.returncode == 0, run.stdout + run.stderr
-    messages = [json.loads(line) for line in run.stdout.splitlines()]
-    plans = {m["@testrun"]: m["test_plan"] for m in messages if m.get("type") == "test_plan"}
+    plans = _test_plans(SYNAPSE, "tests/project.tftest.hcl")
     return plans["each_sharing_setting_is_its_configs_plus_the_service_account_as_administrator"]
 
 
@@ -184,6 +309,8 @@ def test_each_sharing_setting_waits_for_the_bucket_to_be_the_upload_destination(
 
 def test_the_service_account_is_each_acls_administrator(synapse_plan):
     resources = synapse_plan["planned_values"]["root_module"]["resources"]
-    for acl in [r for r in resources if r["type"] == "synapse_acl"]:
+    acls = [r for r in resources if r["type"] == "synapse_acl"]
+    assert {a["address"] for a in acls} == {"synapse_acl.project", "synapse_acl.sts_folder"}
+    for acl in acls:
         access = {a["principal_id"]: a["access_type"] for a in acl["values"]["resource_access"]}
         assert sorted(access["3000001"]) == sorted(PERMISSIONS["admin"]), acl["address"]

@@ -15,7 +15,7 @@
     },
     "service_account_id": {
       "title": "Service account",
-      "description": "The Synapse user ID of the service account that sets up the bucket's Synapse project after each deploy, written to `owner.txt`. The account creates the bucket's storage locations, so only it can register file handles in them. One account can serve many buckets, all of one environment.",
+      "description": "The Synapse user ID of the service account that each deploy sets up the bucket's Synapse project as, and that the sync pipeline signs in as. It is written to `owner.txt`. The account creates the bucket's storage locations, so only it can register file handles in them. One account can serve many buckets, all of one environment.",
       "type": "string",
       "pattern": "^[0-9]+$",
       "examples": [
@@ -25,7 +25,7 @@
     "synapse_owners": {
       "$ref": "#/definitions/Principals",
       "title": "owner.txt",
-      "description": "The principals in the bucket's `owner.txt`, who may create a Synapse storage location on the bucket. The service account is always added. Synapse matches a user, or any team the user is in."
+      "description": "The principals in the bucket's `owner.txt`, who may create a Synapse storage location on the bucket, and so register and download through Synapse any object in it. The service account is always added. Synapse matches a user, or any team the user is in."
     }
   },
   "required": [

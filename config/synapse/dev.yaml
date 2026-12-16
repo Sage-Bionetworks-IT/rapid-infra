@@ -1,5 +1,5 @@
-# Synapse resources of the dev environment, which CI applies after each deploy as each bucket's
-# service account (infra/synapse). config/synapse/example.yaml explains every key
+# Synapse resources of the dev environment, which each deploy applies after the AWS resources, as
+# each bucket's service account (infra/synapse). config/synapse/example.yaml explains every key
 projects:
   - name: RAPID dev provider examples
     bucket: $ref.BucketName.rapid-dev-provider-example

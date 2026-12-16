@@ -1,24 +1,25 @@
 # The audit trail of the buckets that hold controlled data: the CloudTrail trail rapid-<env>-audit
 # of every read and write of the provider buckets' objects (S3 data events), and its Object Lock
-# bucket rapid-<env>-audit-<account>. Each log file is locked in AUDIT's mode for its days, then
-# expires. Only the trail may write the bucket, and no one may bypass or change a log file's
+# bucket rapid-<env>-audit-<account>. Each log file is locked in AUDIT.object_lock_mode for
+# AUDIT.retention_days, and expires when its lock ends. Only the trail may write the bucket, and no one may bypass or change a log file's
 # retention. An environment with no provider bucket has no audit trail.
 
 locals {
-  audit = length(var.buckets) > 0
-  trail = "rapid-${var.env}-audit"
+  audited = length(var.buckets) > 0
+  trail   = "rapid-${var.env}-audit"
   # Built from its parts: the bucket policy names the trail, and CloudTrail needs that policy
   # before the trail is made
-  trail_arn  = "arn:aws:cloudtrail:${local.region}:${var.aws_account}:trail/${local.trail}"
-  from_trail = { "aws:SourceArn" = local.trail_arn }
-  audit_arn  = "arn:aws:s3:::${local.trail}-${var.aws_account}"
+  trail_arn    = "arn:aws:cloudtrail:${local.region}:${var.aws_account}:trail/${local.trail}"
+  from_trail   = { "aws:SourceArn" = local.trail_arn }
+  audit_bucket = "${local.trail}-${var.aws_account}"
+  audit_arn    = "arn:aws:s3:::${local.audit_bucket}"
 }
 
 module "audit_bucket" {
   source = "./modules/hardened-bucket"
-  count  = local.audit ? 1 : 0
+  count  = local.audited ? 1 : 0
 
-  name                = "${local.trail}-${var.aws_account}"
+  name                = local.audit_bucket
   object_lock_enabled = true
   # Its log files list the provider buckets' file paths
   tags = var.data_store_tags
@@ -51,8 +52,8 @@ module "audit_bucket" {
       Principal = "*"
       Action    = "s3:PutObject"
       Resource  = "${local.audit_arn}/*"
-      # ArnNotEquals also matches a request without aws:SourceArn, as every IAM principal's
-      # request is
+      # ArnNotEquals also matches a request without aws:SourceArn, and no request from an IAM
+      # principal carries aws:SourceArn
       Condition = { ArnNotEquals = local.from_trail }
     },
     {
@@ -66,7 +67,7 @@ module "audit_bucket" {
 }
 
 resource "aws_s3_bucket_object_lock_configuration" "audit" {
-  count = local.audit ? 1 : 0
+  count = local.audited ? 1 : 0
 
   bucket = module.audit_bucket[0].bucket
   rule {
@@ -83,10 +84,10 @@ resource "aws_s3_bucket_object_lock_configuration" "audit" {
   }
 }
 
-# A log file's version becomes noncurrent when it expires, its lock already over: it goes the next
-# day
+# A log file's version becomes noncurrent when it expires, its lock already over: S3 deletes it the
+# next day
 resource "aws_s3_bucket_lifecycle_configuration" "audit" {
-  count = local.audit ? 1 : 0
+  count = local.audited ? 1 : 0
 
   bucket = module.audit_bucket[0].bucket
   rule {
@@ -109,7 +110,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "audit" {
 
 # Data events only: the account's management events are the organization trail's
 resource "aws_cloudtrail" "audit" {
-  count = local.audit ? 1 : 0
+  count = local.audited ? 1 : 0
 
   name                       = local.trail
   s3_bucket_name             = module.audit_bucket[0].bucket

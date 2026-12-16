@@ -5,8 +5,8 @@ resolve_storage  once per execution, before the Map:
     Input:  {"bucket", "project_name", "pat_secret", ...}
     Output: {"project_id", "storage_location_id"}
     The bucket's project and its storage location on the bucket (indexer.resolve_storage),
-    looked up once rather than per file. Never created here: CI sets them up after every deploy
-    (infra/synapse); missing, it raises IndexingError (not retried).
+    looked up once rather than per file. Never created here: each deploy sets them up
+    (infra/synapse); if either is missing, it raises IndexingError (not retried).
 
 handler          one item of the Distributed Map:
     Input:  {"bucket", "key", "project_id", "storage_location_id", "pat_secret"}
@@ -66,6 +66,9 @@ def handler(event, _context):
 
     if not filename:
         return _log({"key": key, "status": "skipped", "reason": "folder marker"})
+    if "" in key.split("/")[:-1]:
+        # a//b/x.csv would index as a/b/x.csv, a new version of another file
+        return _log({"key": key, "status": "skipped", "reason": "empty path segment"})
     if filename == os.environ["SIDECAR_FILENAME"]:
         # The trigger (or a nested folder's); it is not data
         return _log({"key": key, "status": "skipped", "reason": "sidecar"})

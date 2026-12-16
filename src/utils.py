@@ -1,5 +1,4 @@
 import json
-import re
 from pathlib import Path
 from typing import Any, Dict
 
@@ -9,11 +8,6 @@ from src import config_schema
 
 # sandbox: a personal test account, deployed from a laptop (config/aws/sandbox.yaml); never by CI
 VALID_ENVS = {"dev", "prod", "sandbox"}
-
-# https://docs.aws.amazon.com/AmazonS3/latest/userguide/bucketnamingrules.html (the common subset),
-# without dots, the separator of $ref.BucketName.<bucket_name> (and AWS advises against them, as
-# they break virtual-hosted-style HTTPS). Bucket.schema.json has the same pattern
-_BUCKET_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$")
 
 
 def _deep_merge(base: dict, override: dict) -> dict:

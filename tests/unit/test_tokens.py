@@ -31,3 +31,14 @@ def test_another_users_token_is_named():
 
 def test_no_bucket_needs_no_token():
     assert tokens.check({"BUCKETS": []}, {}, USERS.get) == []
+
+
+def test_in_github_actions_each_token_is_masked(monkeypatch, capsys):
+    # GitHub masks the secret's whole JSON value only
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv(
+        "SYNAPSE_SERVICE_ACCOUNT_TOKENS", '{"3000001": "token-1", "3000002": "token-2"}'
+    )
+    assert tokens.load() == {"3000001": "token-1", "3000002": "token-2"}
+    out = capsys.readouterr().out
+    assert "::add-mask::token-1\n" in out and "::add-mask::token-2\n" in out

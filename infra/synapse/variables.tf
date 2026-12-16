@@ -1,6 +1,6 @@
 # One provider bucket's Synapse project, rendered from config/synapse/ and config/aws/ by
-# src/tfvars.py (infra/deploy.sh). The JSON Schemas in schema/src/ validate it there, so these
-# types repeat none of their rules.
+# src/tfvars.py (synapse_vars) into build/<env>/synapse/<bucket>.tfvars.json. Loading the config
+# validates it against schema/src/, so these types repeat none of its rules.
 
 variable "env" {
   description = "The environment: dev, prod or sandbox"

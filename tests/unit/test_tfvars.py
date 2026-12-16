@@ -1,6 +1,7 @@
 """src/tfvars.py: an environment's config, rendered as the AWS root module's variables."""
 
 import json
+import os
 import zipfile
 
 import pytest
@@ -8,7 +9,7 @@ import pytest
 from src import tfvars
 from src.synapse_template import load_template
 from src.utils import VALID_ENVS, load_context_config
-from tests.conftest import ROOT
+from tests.conftest import ROOT, declared_variables
 
 ZIPS = {"prepare": "build/lambda/prepare.zip", "sync": "build/lambda/sync.zip"}
 
@@ -19,15 +20,15 @@ def _vars(env):
 
 
 @pytest.mark.parametrize("env", sorted(VALID_ENVS))
-def test_every_variable_of_the_root_module_is_rendered(env):
-    declared = set()
-    for path in (ROOT / "infra" / "aws").glob("*.tf"):
-        declared |= {
-            line.split('"')[1]
-            for line in path.read_text().splitlines()
-            if line.startswith("variable ")
-        }
-    assert set(_vars(env)) == declared
+def test_every_variable_of_the_aws_root_and_nothing_else_is_rendered(env):
+    assert set(_vars(env)) == declared_variables("aws")
+
+
+@pytest.mark.parametrize("env", sorted(VALID_ENVS))
+def test_every_variable_of_the_synapse_root_but_the_token_is_rendered(env):
+    template = load_template(ROOT / "config" / "synapse" / f"{env}.yaml")
+    for bucket, variables in tfvars.synapse_vars(env, load_context_config(env), template).items():
+        assert set(variables) | {"synapse_token"} == declared_variables("synapse"), bucket
 
 
 def test_dev_renders_its_bucket_with_its_project_and_owners():
@@ -57,9 +58,15 @@ def test_owner_ids_are_the_teams_then_the_users():
     assert rendered["buckets"]["rapid-test-a"]["owner_ids"] == ["1000001", "1000002", "2000001"]
 
 
-def test_every_bucket_needs_a_project():
+def test_every_bucket_needs_a_project_and_every_project_a_bucket():
     with pytest.raises(ValueError, match="BUCKETS rapid-dev-provider-example have no project"):
         tfvars.aws_vars("dev", load_context_config("dev"), {"projects": []}, ZIPS)
+    stray = {"name": "RAPID Z", "bucket": "$ref.BucketName.rapid-test-z"}
+    template = load_template(ROOT / "config" / "synapse" / "dev.yaml")
+    with pytest.raises(ValueError, match="names rapid-test-z, not in BUCKETS"):
+        tfvars.aws_vars(
+            "dev", load_context_config("dev"), {"projects": template["projects"] + [stray]}, ZIPS
+        )
 
 
 def test_a_bundle_holds_its_modules_at_the_root(tmp_path):
@@ -68,7 +75,18 @@ def test_a_bundle_holds_its_modules_at_the_root(tmp_path):
     assert zipfile.ZipFile(zip_path).namelist() == ["prepare.py"]
 
 
-def test_the_rendered_variables_are_json(tmp_path, monkeypatch):
+def test_a_bundle_of_the_same_files_is_the_same_bytes(tmp_path):
+    # Its hash is the function's source_code_hash: a new one plans a change
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "handler.py").write_text("print('hi')\n")
+    tfvars.bundle(source, tmp_path / "first.zip")
+    os.utime(source / "handler.py", (0, 0))
+    tfvars.bundle(source, tmp_path / "second.zip")
+    assert (tmp_path / "first.zip").read_bytes() == (tmp_path / "second.zip").read_bytes()
+
+
+def test_main_writes_the_variables_with_the_bundles_paths_in_the_build_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(tfvars, "bundle", lambda *args: None)
     tfvars.main("prod", str(tmp_path))
     rendered = json.loads((tmp_path / "aws.tfvars.json").read_text())

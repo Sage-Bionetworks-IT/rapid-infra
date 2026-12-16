@@ -10,7 +10,6 @@ from src.synapse_template import (
     validate_template,
 )
 from src.utils import VALID_ENVS, load_context_config
-from tests.conftest import ROOT
 
 A, B = "$ref.BucketName.rapid-test-a", "$ref.BucketName.rapid-test-b"
 
@@ -249,19 +248,6 @@ def test_compile_projects_keeps_a_projects_own_sts_folder_name():
     assert compile_projects({"projects": [project]}, BUCKETS[1:])["rapid-test-b"]["sts_folder"] == (
         "uploads"
     )
-
-
-def test_every_project_variable_is_one_of_the_root_modules():
-    declared = set()
-    for path in (ROOT / "infra" / "synapse").glob("*.tf"):
-        declared |= {
-            line.split('"')[1]
-            for line in path.read_text().splitlines()
-            if line.startswith("variable ")
-        }
-    (compiled,) = compile_projects({"projects": [SHARED]}, BUCKETS[:1]).values()
-    # src/projects.py adds the rest
-    assert declared - set(compiled) == {"env", "repo_endpoint", "file_endpoint", "synapse_token"}
 
 
 @pytest.mark.parametrize("env", sorted(VALID_ENVS))

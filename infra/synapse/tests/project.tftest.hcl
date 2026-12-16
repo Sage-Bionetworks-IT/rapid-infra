@@ -98,6 +98,55 @@ run "an_empty_token_is_refused" {
   expect_failures = [var.synapse_token]
 }
 
+run "the_project_and_the_sts_folder_each_upload_to_their_own_location" {
+  command = plan
+
+  # Synapse gives the two locations two IDs
+  override_resource {
+    target = synapse_storage_location.bucket
+    values = {
+      created_by          = "3000001"
+      storage_location_id = 41
+    }
+  }
+
+  assert {
+    condition = (
+      synapse_upload_destination.project.locations == tolist([41]) &&
+      synapse_upload_destination.sts.locations == tolist([42])
+    )
+    error_message = "The project must upload to the non-STS location, and the sts folder to the STS one"
+  }
+}
+
+run "a_location_another_user_made_stops_the_plan" {
+  command = plan
+
+  override_resource {
+    target = synapse_storage_location.bucket
+    values = {
+      created_by          = "3000009"
+      storage_location_id = 41
+    }
+  }
+
+  expect_failures = [synapse_storage_location.bucket]
+}
+
+run "an_sts_location_another_user_made_stops_the_plan" {
+  command = plan
+
+  override_resource {
+    target = synapse_storage_location.sts
+    values = {
+      created_by          = "3000009"
+      storage_location_id = 42
+    }
+  }
+
+  expect_failures = [synapse_storage_location.sts]
+}
+
 run "each_sharing_setting_is_its_configs_plus_the_service_account_as_administrator" {
   command = plan
 
@@ -113,8 +162,11 @@ run "each_sharing_setting_is_its_configs_plus_the_service_account_as_administrat
   }
   assert {
     condition = jsonencode({
-      for a in synapse_acl.sts_folder.resource_access : a.principal_id => length(a.access_type)
-    }) == jsonencode({ "3000001" = 8, "1000003" = 5 })
+      for a in synapse_acl.sts_folder.resource_access : a.principal_id => sort(a.access_type)
+      }) == jsonencode({
+      "3000001" = sort(["READ", "DOWNLOAD", "CREATE", "UPDATE", "DELETE", "CHANGE_PERMISSIONS", "CHANGE_SETTINGS", "MODERATE"])
+      "1000003" = sort(["READ", "DOWNLOAD", "CREATE", "UPDATE", "DELETE"])
+    })
     error_message = "The sts folder's ACL must be sts_acl's, plus the service account as administrator"
   }
   assert {

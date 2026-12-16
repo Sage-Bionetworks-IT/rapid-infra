@@ -16,3 +16,13 @@ os.environ.update(
     AWS_SECRET_ACCESS_KEY="testing",
 )
 os.environ.pop("AWS_PROFILE", None)
+
+
+def declared_variables(root) -> set:
+    """The names of the variables a root module under infra/ declares."""
+    return {
+        line.split('"')[1]
+        for path in (ROOT / "infra" / root).glob("*.tf")
+        for line in path.read_text().splitlines()
+        if line.startswith("variable ")
+    }

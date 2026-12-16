@@ -11,7 +11,7 @@ terraform {
     }
   }
 
-  # infra/deploy.sh gives the bucket, rapid-<env>-tofu-state-<account> (infra/state.yaml), and
+  # src/projects.py gives the bucket, rapid-<env>-tofu-state-<account> (infra/state.yaml), and
   # the key, synapse/<Synapse host>/<env>-<bucket_name>.tfstate, with -backend-config: one state
   # per provider bucket, and per Synapse stack, so a state never mixes two Synapses
   backend "s3" {

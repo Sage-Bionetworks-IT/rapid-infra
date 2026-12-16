@@ -19,6 +19,8 @@ TOKEN = {
     "bucket": "provider-a",
 }
 SYN = object()
+# Synapse's STS credentials require it on every write
+STS_ACL = "bucket-owner-full-control"
 
 
 def client_error(code, operation):
@@ -40,7 +42,7 @@ class FakeS3:
         self.conflicts = 0  # the number of writes to answer 409
 
     def _create(self, operation, bucket, key, body, acl, if_none_match):
-        if acl != contribute.ACL or if_none_match is None:
+        if acl != STS_ACL or if_none_match is None:
             raise client_error("AccessDenied", operation)
         if self.conflicts:
             self.conflicts -= 1
@@ -129,9 +131,7 @@ def test_uploads_every_file_at_its_relative_path_under_the_batch_location_the_si
         "src-1/batch1/sidecar.json",
     ]
     assert s3.objects["src-1/batch1/sidecar.json"] == b"{}"
-    assert {(bucket, write["ACL"]) for bucket, _, write in s3.uploads} == {
-        ("provider-a", contribute.ACL)
-    }
+    assert {(bucket, write["ACL"]) for bucket, _, write in s3.uploads} == {("provider-a", STS_ACL)}
 
 
 def test_leaves_out_hidden_files(s3, batch):
@@ -209,7 +209,7 @@ def test_a_large_file_goes_up_in_parts_and_is_created_only_where_none_is(s3, bat
 
     assert s3.objects["src-1/batch1/large.bin"] == b"0123456789"
     (parts,) = [p for p in s3.parts.values() if len(p) > 1]
-    assert parts == {"ACL": contribute.ACL, 1: b"0123", 2: b"4567", 3: b"89"}
+    assert parts == {"ACL": STS_ACL, 1: b"0123", 2: b"4567", 3: b"89"}
     (write,) = [w for _, key, w in s3.uploads if key == "src-1/batch1/large.bin"]
     assert write["operation"] == "CompleteMultipartUpload"
 
@@ -248,10 +248,12 @@ def test_a_write_that_conflicts_with_another_is_tried_again(s3, batch):
     assert s3.objects["src-1/batch1/a.txt"] == b"a"
 
 
-def test_a_write_that_conflicts_on_every_attempt_fails(s3, batch):
+def test_a_write_that_conflicts_on_every_attempt_fails_before_the_sidecar_goes_up(s3, batch):
     s3.conflicts = contribute.ATTEMPTS
     with pytest.raises(ClientError, match="ConditionalRequestConflict"):
         contribute.contribute(SYN, "syn123", batch, "src-1/batch1")
+    # The batch is not indexed while a file is missing
+    assert "src-1/batch1/sidecar.json" not in s3.objects
 
 
 def test_a_file_too_large_for_its_parts_gets_larger_parts(s3, batch, monkeypatch):
@@ -261,7 +263,7 @@ def test_a_file_too_large_for_its_parts_gets_larger_parts(s3, batch, monkeypatch
     (batch / "large.bin").write_bytes(b"0123456789")
     contribute.contribute(SYN, "syn123", batch, "src-1/batch1")
     (parts,) = [p for p in s3.parts.values() if len(p) > 1]
-    assert parts == {"ACL": contribute.ACL, 1: b"01234", 2: b"56789"}
+    assert parts == {"ACL": STS_ACL, 1: b"01234", 2: b"56789"}
 
 
 @pytest.mark.parametrize("token", ["a-pat", None], ids=["exported", "not set: ~/.synapseConfig"])
@@ -270,7 +272,7 @@ def test_logs_in_with_an_exported_token_before_the_config_file(monkeypatch, toke
 
     class LoggingIn:
         def __init__(self, **endpoints):
-            # The stack named, prod by default
+            # The Synapse stack --endpoint names: prod by default
             assert endpoints["repoEndpoint"] == "https://repo-prod.prod.sagebase.org/repo/v1"
 
         def login(self, **kwargs):

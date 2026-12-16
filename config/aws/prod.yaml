@@ -4,7 +4,7 @@ AWS_ACCOUNT: "565839248283"
 ALARM_EMAIL: "aws-rapid-prod@sagebase.org"
 
 AUDIT:
-  # COMPLIANCE cannot be undone: switching prod to it is a decision for the project's leads and IT
+  # COMPLIANCE cannot be undone: no one can then shorten or remove a log file's lock
   object_lock_mode: GOVERNANCE
   # 7 years, as Synapse's System Security Plan keeps its own CloudTrail logs
   retention_days: 2555

@@ -4,9 +4,10 @@ before every plan:
 
     python -m src.tfvars <env> <build dir>
 
-- <build dir>/aws.tfvars.json: the root module's variables, rendered from config/aws/ and the
+- <build dir>/aws.tfvars.json: the AWS root module's variables, rendered from config/aws/ and the
   project names in config/synapse/<env>.yaml. Loading the config validates it (src/utils.py), so
-  the variables repeat none of its rules.
+  the variables repeat none of its rules. synapse_vars() renders each bucket's Synapse root's,
+  which src/projects.py writes.
 - <build dir>/lambda/prepare.zip and sync.zip: the sync pipeline's Lambda bundles, built for
   Python 3.13 on arm64, sync.zip with src/lambda_sync/requirements.txt.
 """
@@ -19,22 +20,15 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from src.synapse_template import load_template, parse_ref
+from src.synapse_template import compile_projects, ids, load_template
 from src.utils import load_context_config
 
 ROOT = Path(__file__).parents[1]
 
 
 def aws_vars(env: str, config: dict, template: dict, lambda_zips: dict) -> dict:
-    """The root module's variables; every bucket must have a project to index into."""
-    projects = {parse_ref(p["bucket"]).bucket: p["name"] for p in template["projects"]}
-    buckets = config.get("BUCKETS") or []
-    missing = [b["bucket_name"] for b in buckets if b["bucket_name"] not in projects]
-    if missing:
-        raise ValueError(
-            f"BUCKETS {', '.join(missing)} have no project in config/synapse/{env}.yaml: the "
-            "sync pipeline would have nowhere to index them"
-        )
+    """The AWS root module's variables; every bucket must have a project to index into."""
+    projects = compile_projects(template, config.get("BUCKETS") or [])
     return {
         "env": env,
         "aws_account": config["AWS_ACCOUNT"],
@@ -45,15 +39,11 @@ def aws_vars(env: str, config: dict, template: dict, lambda_zips: dict) -> dict:
         "buckets": {
             b["bucket_name"]: {
                 "service_account_id": b["service_account_id"],
-                "project_name": projects[b["bucket_name"]],
+                "project_name": projects[b["bucket_name"]]["project_name"],
                 # owner.txt's principals but the service account: teams, then users
-                "owner_ids": [
-                    str(principal)
-                    for kind in ("team_ids", "user_ids")
-                    for principal in (b.get("synapse_owners") or {}).get(kind, [])
-                ],
+                "owner_ids": [str(principal) for principal in ids(b.get("synapse_owners") or {})],
             }
-            for b in buckets
+            for b in config.get("BUCKETS") or []
         },
         "sync": config["SYNC"],
         "alarm_email": config["ALARM_EMAIL"],
@@ -63,13 +53,35 @@ def aws_vars(env: str, config: dict, template: dict, lambda_zips: dict) -> dict:
     }
 
 
+def synapse_vars(env: str, config: dict, template: dict) -> dict:
+    """
+    By bucket_name, the variables of its Synapse root module (infra/synapse) but the token,
+    which src/projects.py gives each tofu run.
+    """
+    endpoint = config["SYNAPSE"]["endpoint"]
+    return {
+        bucket: {
+            "env": env,
+            "repo_endpoint": f"{endpoint}/repo/v1",
+            "file_endpoint": f"{endpoint}/file/v1",
+            **project,
+        }
+        for bucket, project in compile_projects(template, config.get("BUCKETS") or []).items()
+    }
+
+
 def bundle(source: Path, zip_path: Path, requirements: Path = None) -> None:
-    """Zip source's modules, with requirements' wheels for Python 3.13 on arm64 Linux."""
+    """
+    Zip source's modules, with requirements' wheels for Python 3.13 on arm64 Linux, each checked
+    against its pinned hash. The zip of the same files is the same bytes every time, so a plan
+    changes a function only when its code or a pinned wheel does.
+    """
     with tempfile.TemporaryDirectory() as tmp:
         if requirements:
             platforms = ["manylinux2014_aarch64", "manylinux_2_28_aarch64"]
             subprocess.run(
                 [sys.executable, "-m", "pip", "install", "--quiet", "--no-cache-dir"]
+                + ["--require-hashes", "--no-deps"]
                 + [arg for platform in platforms for arg in ("--platform", platform)]
                 + ["--implementation", "cp", "--python-version", "3.13"]
                 + ["--only-binary=:all:", "--target", tmp, "-r", str(requirements)],
@@ -82,7 +94,10 @@ def bundle(source: Path, zip_path: Path, requirements: Path = None) -> None:
         with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
             for path in sorted(Path(tmp).rglob("*")):
                 if path.is_file() and "__pycache__" not in path.parts:
-                    z.write(path, path.relative_to(tmp))
+                    # A fixed time and mode in place of the file's, which every build makes anew
+                    entry = zipfile.ZipInfo(path.relative_to(tmp).as_posix(), (1980, 1, 1, 0, 0, 0))
+                    entry.external_attr = 0o644 << 16
+                    z.writestr(entry, path.read_bytes(), zipfile.ZIP_DEFLATED)
 
 
 def main(env: str, build_dir: str) -> None:

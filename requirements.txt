@@ -1,4 +1,7 @@
-# src/tfvars.py and src/tokens.py, which infra/deploy.sh runs: the config they load
+# The config loader (src/utils.py) of src/tfvars.py, src/tokens.py and src/projects.py, which
+# infra/deploy.sh runs. The deploy jobs install requirements.lock, these pinned with hashes:
+#   uv pip compile requirements.txt --generate-hashes --python-version 3.13 \
+#     --python-platform x86_64-manylinux_2_28 -o requirements.lock
 pyyaml>=6.0
 # The config files' JSON Schemas (src/config_schema.py)
 jsonschema==4.25.1

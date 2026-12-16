@@ -383,7 +383,7 @@ def test_resolve_storage_finds_project_by_name_and_its_location(syn):
 def test_resolve_storage_never_creates_the_project(syn):
     with pytest.raises(
         indexer.IndexingError,
-        match="CI creates it after every deploy",
+        match="Each deploy creates it",
     ):
         indexer.resolve_storage(syn, "RAPID A", "provider-a")
     assert syn.entities == {}
@@ -396,7 +396,7 @@ def test_resolve_storage_never_creates_the_location(syn, locations):
     syn.upload_locations = locations
     with pytest.raises(
         indexer.IndexingError,
-        match="CI sets it up after every deploy",
+        match="Each deploy sets it up",
     ):
         indexer.resolve_storage(syn, "RAPID A", "provider-a")
     assert syn.upload_locations == locations and syn.locations == {}

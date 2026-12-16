@@ -7,115 +7,175 @@ import pytest
 
 from src import projects
 
-TOKENS = {"3631461": "token-of-3631461"}
+CONFIG = {
+    "AWS_ACCOUNT": "111111111111",
+    "SYNAPSE": {"endpoint": "https://repo-prod.prod.sagebase.org"},
+    "BUCKETS": [
+        {"bucket_name": "rapid-test-a", "service_account_id": "3000001"},
+        {"bucket_name": "rapid-test-b", "service_account_id": "3000002"},
+    ],
+}
+TEMPLATE = {
+    "projects": [
+        {"name": "RAPID A", "bucket": "$ref.BucketName.rapid-test-a"},
+        {"name": "RAPID B", "bucket": "$ref.BucketName.rapid-test-b"},
+    ]
+}
+TOKENS = {"3000001": "token-1", "3000002": "token-2"}
+# Each bucket's service account's token
+TOKEN_OF = {"rapid-test-a": "token-1", "rapid-test-b": "token-2"}
 
 
 class FakeTofu:
-    """subprocess.run for tofu: records each call, and answers as the test sets."""
+    """
+    subprocess.run for tofu: records each call, and answers by the bucket whose token the call
+    carries.
+    """
 
-    def __init__(self, plan_rc=2, fails=(), state="{}"):
-        self.calls, self.plan_rc, self.fails, self.state = [], plan_rc, set(fails), state
+    def __init__(self):
+        self.calls = []
+        self.plan_rc = {}  # bucket → exit code of its plan -out
+        self.recheck_rc = {}  # bucket → exit code of its plan after the apply
+        self.fails = set()  # (bucket, command) pairs that exit 1
+        self.state = {}  # bucket → what state pull prints
 
     def __call__(self, args, env, check, **kwargs):
+        bucket = {v: k for k, v in TOKEN_OF.items()}[env["TF_VAR_synapse_token"]]
         command = args[2]
-        self.calls.append((command, args, env))
+        self.calls.append((bucket, command, args, env))
         rc = 0
-        if command == "plan" and "-out" in " ".join(args):
-            rc = self.plan_rc
-        if command in self.fails:
+        if command == "plan":
+            saved = any(a.startswith("-out=") for a in args)
+            rc = (self.plan_rc if saved else self.recheck_rc).get(bucket, 2 if saved else 0)
+        if (bucket, command) in self.fails:
             rc = 1
         if check and rc:
             raise subprocess.CalledProcessError(rc, args)
-        return subprocess.CompletedProcess(
-            args, rc, stdout=self.state if command == "state" else ""
-        )
+        stdout = ""
+        if command == "state":
+            stdout = self.state.get(bucket, "{}")
+        if command == "output":
+            ids = {"project_id": {"value": "syn1"}, "sts_folder_id": {"value": "syn2"}}
+            stdout = json.dumps(ids)
+        return subprocess.CompletedProcess(args, rc, stdout=stdout)
+
+    def commands(self, bucket):
+        return [c for b, c, _, _ in self.calls if b == bucket]
 
 
 @pytest.fixture
-def deploy(tmp_path, monkeypatch):
-    monkeypatch.setenv("SYNAPSE_SERVICE_ACCOUNT_TOKENS", json.dumps(TOKENS))
-    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
-    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
-
-    def make(**fake):
-        tofu = FakeTofu(**fake)
-        return projects.Deploy("dev", tmp_path, run=tofu), tofu
-
-    return make
+def gha(tmp_path, monkeypatch):
+    """GITHUB_OUTPUT and GITHUB_STEP_SUMMARY, as files the test reads."""
+    files = {"output": tmp_path / "output", "summary": tmp_path / "summary.md"}
+    monkeypatch.setenv("GITHUB_OUTPUT", str(files["output"]))
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(files["summary"]))
+    return files
 
 
-def test_each_bucket_is_planned_in_its_own_state_with_its_own_variables(deploy, tmp_path):
-    d, tofu = deploy()
-    assert d.plan() == ["rapid-dev-provider-example"]
-    commands = [c for c, _, _ in tofu.calls]
-    assert commands == ["init", "plan"]
-    init = tofu.calls[0][1]
-    assert "-backend-config=bucket=rapid-dev-tofu-state-576802370683" in init
-    assert (
-        "-backend-config=key=synapse/repo-prod.prod.sagebase.org/dev-rapid-dev-provider-example"
-        ".tfstate" in init
-    )
-    variables = json.loads(
-        (tmp_path / "synapse" / "rapid-dev-provider-example.tfvars.json").read_text()
-    )
-    assert variables["project_name"] == "RAPID dev provider examples"
+@pytest.fixture
+def deploy(tmp_path):
+    tofu = FakeTofu()
+    return projects.Deploy("dev", tmp_path, CONFIG, TEMPLATE, TOKENS, run=tofu), tofu
+
+
+def test_each_bucket_is_planned_in_its_own_state_with_its_own_variables(deploy, tmp_path, gha):
+    d, tofu = deploy
+    assert d.plan() == ["rapid-test-a", "rapid-test-b"]
+    for bucket in ("rapid-test-a", "rapid-test-b"):
+        assert tofu.commands(bucket) == ["init", "plan", "show"]
+        init = [args for b, c, args, _ in tofu.calls if (b, c) == (bucket, "init")][0]
+        assert "-backend-config=bucket=rapid-dev-tofu-state-111111111111" in init
+        key = f"-backend-config=key=synapse/repo-prod.prod.sagebase.org/dev-{bucket}.tfstate"
+        assert key in init
+    variables = json.loads((tmp_path / "synapse" / "rapid-test-b.tfvars.json").read_text())
+    assert variables["project_name"] == "RAPID B"
+    assert variables["service_account_id"] == "3000002"
     assert variables["repo_endpoint"] == "https://repo-prod.prod.sagebase.org/repo/v1"
-    assert "-parallelism=3" in tofu.calls[1][1]
     assert json.loads((tmp_path / "synapse" / "changes.json").read_text()) == [
-        "rapid-dev-provider-example"
+        "rapid-test-a",
+        "rapid-test-b",
     ]
+    assert gha["output"].read_text() == "synapse_changes=true\n"
+    assert "### Synapse plan (dev, rapid-test-b)" in gha["summary"].read_text()
 
 
-def test_tofu_gets_its_service_accounts_token_only(deploy, monkeypatch):
-    d, tofu = deploy()
+def test_each_buckets_tofu_gets_its_own_service_accounts_token_only(deploy, monkeypatch):
+    monkeypatch.setenv("SYNAPSE_SERVICE_ACCOUNT_TOKENS", json.dumps(TOKENS))
+    monkeypatch.setenv("SYNAPSE_AUTH_TOKEN", "a contributor's token")
+    d, tofu = deploy
     d.plan()
-    for _, _, env in tofu.calls:
-        assert env["TF_VAR_synapse_token"] == "token-of-3631461"
-        assert "SYNAPSE_SERVICE_ACCOUNT_TOKENS" not in env
+    for bucket, _, args, env in tofu.calls:
+        assert env["TF_VAR_synapse_token"] == TOKEN_OF[bucket]
+        assert "SYNAPSE_SERVICE_ACCOUNT_TOKENS" not in env and "SYNAPSE_AUTH_TOKEN" not in env
         assert env["TF_VAR_env"] == "dev"
-    # The token is never in a command's arguments
-    assert not [args for _, args, _ in tofu.calls if "token-of-3631461" in " ".join(args)]
+        # The token is never in a command's arguments
+        assert not [a for a in args if a in TOKENS.values()]
+    assert {b for b, *_ in tofu.calls} == {"rapid-test-a", "rapid-test-b"}
 
 
-def test_a_plan_with_no_change_lists_no_bucket(deploy, tmp_path):
-    d, _ = deploy(plan_rc=0)
+def test_a_plan_with_no_change_lists_no_bucket(deploy, tmp_path, gha):
+    d, tofu = deploy
+    tofu.plan_rc = {"rapid-test-a": 0, "rapid-test-b": 0}
     assert d.plan() == []
     assert json.loads((tmp_path / "synapse" / "changes.json").read_text()) == []
+    assert gha["output"].read_text() == "synapse_changes=false\n"
 
 
-def test_a_failed_plan_fails_the_run_after_every_plan(deploy, tmp_path):
-    d, _ = deploy(plan_rc=1)
-    with pytest.raises(SystemExit, match="failed to plan: rapid-dev-provider-example"):
+def test_a_failed_plan_still_plans_every_other_bucket_then_fails(deploy, tmp_path):
+    d, tofu = deploy
+    tofu.plan_rc = {"rapid-test-a": 1}
+    with pytest.raises(SystemExit, match="failed to plan: rapid-test-a$"):
         d.plan()
-    assert (tmp_path / "synapse" / "changes.json").exists()
+    assert tofu.commands("rapid-test-b") == ["init", "plan", "show"]
+    assert json.loads((tmp_path / "synapse" / "changes.json").read_text()) == ["rapid-test-b"]
 
 
-def test_apply_applies_the_saved_plan_then_checks_a_new_plan_is_empty(deploy):
-    d, tofu = deploy()
+def test_an_environment_without_buckets_plans_nothing(tmp_path):
+    tofu = FakeTofu()
+    d = projects.Deploy("prod", tmp_path, {**CONFIG, "BUCKETS": []}, {"projects": []}, {}, run=tofu)
+    assert d.plan() == [] and tofu.calls == []
+
+
+def test_apply_applies_each_saved_plan_then_checks_a_new_plan_is_empty(deploy, gha):
+    d, tofu = deploy
     d.plan()
     tofu.calls.clear()
     d.apply()
-    commands = [(c, "-detailed-exitcode" in args) for c, args, _ in tofu.calls]
-    assert commands == [("init", False), ("apply", False), ("plan", True), ("state", False)]
-    assert tofu.calls[1][1][-1].endswith("synapse/rapid-dev-provider-example.tfplan")
+    for bucket in ("rapid-test-a", "rapid-test-b"):
+        assert tofu.commands(bucket) == ["init", "apply", "plan", "output", "state"]
+        (apply,) = [args for b, c, args, _ in tofu.calls if (b, c) == (bucket, "apply")]
+        assert apply[-1].endswith(f"synapse/{bucket}.tfplan") and "-parallelism=3" in apply
+    assert "| `rapid-test-a` | syn1 | syn2 |" in gha["summary"].read_text()
 
 
-def test_a_state_that_holds_its_token_stops_the_run_at_once(deploy):
-    d, tofu = deploy()
+def test_a_change_left_after_the_apply_fails_the_bucket(deploy):
+    d, tofu = deploy
     d.plan()
-    tofu.state = '{"resources": [{"auth_token": "token-of-3631461"}]}'
-    with pytest.raises(projects.StateHoldsToken):
+    tofu.recheck_rc = {"rapid-test-a": 2}
+    with pytest.raises(SystemExit, match="failed to apply: rapid-test-a$"):
         d.apply()
+    assert "apply" in tofu.commands("rapid-test-b")
 
 
-def test_a_failed_apply_still_checks_the_state_and_fails_the_run(deploy):
-    d, tofu = deploy()
+def test_a_failed_apply_still_checks_its_state_and_applies_every_other_bucket(deploy):
+    d, tofu = deploy
     d.plan()
     tofu.calls.clear()
-    tofu.fails = {"apply"}
-    with pytest.raises(SystemExit, match="failed to apply: rapid-dev-provider-example"):
+    tofu.fails = {("rapid-test-a", "apply")}
+    with pytest.raises(SystemExit, match="failed to apply: rapid-test-a$"):
         d.apply()
-    assert [c for c, _, _ in tofu.calls][-1] == "state"
+    assert tofu.commands("rapid-test-a")[-1] == "state"
+    assert tofu.commands("rapid-test-b") == ["init", "apply", "plan", "output", "state"]
+
+
+def test_a_state_that_holds_its_token_stops_the_run_before_the_next_bucket(deploy):
+    d, tofu = deploy
+    d.plan()
+    tofu.calls.clear()
+    tofu.state = {"rapid-test-a": '{"resources": [{"auth_token": "token-1"}]}'}
+    with pytest.raises(projects.StateHoldsToken):
+        d.apply()
+    assert tofu.commands("rapid-test-b") == []
 
 
 def test_run_each_runs_every_bucket_and_names_the_failed():
@@ -124,18 +184,6 @@ def test_run_each_runs_every_bucket_and_names_the_failed():
             raise subprocess.CalledProcessError(1, ["tofu", "-chdir=x", "apply"])
 
     assert projects.run_each(["a", "b", "c"], step) == ["b"]
-
-
-def test_run_each_stops_at_any_other_error():
-    seen = []
-
-    def step(bucket):
-        seen.append(bucket)
-        raise projects.StateHoldsToken(bucket)
-
-    with pytest.raises(projects.StateHoldsToken):
-        projects.run_each(["a", "b"], step)
-    assert seen == ["a"]
 
 
 def test_a_state_key_names_the_synapse_stack():

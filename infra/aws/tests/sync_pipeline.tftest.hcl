@@ -108,7 +108,14 @@ run "each_function_reads_only_what_its_step_needs" {
     error_message = "Prepare must read the sidecars in a folder only"
   }
   assert {
-    condition     = length(jsondecode(aws_iam_role_policy.function["resolve_storage"].policy).Statement) == 1
+    condition = jsondecode(aws_iam_role_policy.function["resolve_storage"].policy).Statement == [{
+      Effect = "Allow"
+      Action = ["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue"]
+      Resource = [
+        "arn:aws:secretsmanager:us-east-1:111111111111:secret:rapid-test-synapse-pat-3000001-*",
+        "arn:aws:secretsmanager:us-east-1:111111111111:secret:rapid-test-synapse-pat-3000002-*",
+      ]
+    }]
     error_message = "ResolveStorage must read the token secrets only"
   }
   assert {
@@ -203,6 +210,10 @@ run "a_sidecar_in_a_folder_of_a_provider_bucket_starts_a_run" {
     condition     = aws_cloudwatch_event_target.sidecar_created.input_path == "$.detail"
     error_message = "A run's input must be the event's detail"
   }
+  assert {
+    condition     = aws_cloudwatch_event_target.sidecar_created.dead_letter_config[0].arn == aws_sqs_queue.sidecar_dlq.arn
+    error_message = "A sidecar event the rule cannot deliver must go to the DLQ"
+  }
 }
 
 run "every_alarm_is_emailed" {
@@ -236,6 +247,31 @@ run "every_alarm_is_emailed" {
   assert {
     condition     = aws_sns_topic_subscription.alarm_email[0].endpoint == "alerts@example.org"
     error_message = "The alarms must be emailed to ALARM_EMAIL"
+  }
+  assert {
+    condition = alltrue([
+      for a in concat(values(aws_cloudwatch_metric_alarm.function_errors), [aws_cloudwatch_metric_alarm.sidecar_dlq, aws_cloudwatch_metric_alarm.sidecar_dlq_age]) :
+      a.alarm_actions == toset([aws_sns_topic.alarms.arn])
+    ])
+    error_message = "Every alarm must publish to the alarm topic"
+  }
+  assert {
+    condition     = alltrue([for a in aws_cloudwatch_metric_alarm.function_errors : a.ok_actions == toset([aws_sns_topic.alarms.arn])])
+    error_message = "A function's alarm must also email when it recovers"
+  }
+  assert {
+    condition = (
+      jsondecode(aws_cloudwatch_event_rule.run_failed.event_pattern).detail.status == ["FAILED", "TIMED_OUT", "ABORTED"] &&
+      aws_cloudwatch_event_target.run_failed.arn == aws_sns_topic.alarms.arn
+    )
+    error_message = "Each failed, timed-out or aborted run must be emailed"
+  }
+  assert {
+    condition = [
+      for st in jsondecode(aws_sns_topic_policy.alarms.policy).Statement : st.Condition
+      if st.Sid == "FailedRuns"
+    ] == [{ ArnEquals = { "aws:SourceArn" = "arn:aws:events:us-east-1:111111111111:rule/rapid-test-sync-failed" } }]
+    error_message = "Only the pipeline's failed-run rule may publish to the alarm topic"
   }
 }
 

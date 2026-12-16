@@ -7,7 +7,7 @@
 #                         of its service account's token from config, never from the sidecar
 #         ResolveStorage  the project's ID and its storage location on the bucket, looked up as
 #                         the service account and never made here (infra/synapse makes them).
-#                         Missing, the run fails at once
+#                         If either is missing, the run fails at once
 #         SyncFiles       a Distributed Map over the folder's objects: one Sync Lambda per object
 #                         makes it a Synapse file at the same path, as the service account
 #         Synced          each file's result is in the results bucket, under runs/
@@ -27,6 +27,9 @@ locals {
   function_arns     = { for k, name in local.functions : k => "arn:aws:lambda:${var.region}:${var.account}:function:${name}" }
   state_machine_arn = "arn:aws:states:${var.region}:${var.account}:stateMachine:${local.run_name}"
   rule_arn          = "arn:aws:events:${var.region}:${var.account}:rule/${local.rule_name}"
+  run_failed_arn    = "arn:aws:events:${var.region}:${var.account}:rule/${local.run_name}-failed"
+  dlq_arn           = "arn:aws:sqs:${var.region}:${var.account}:${local.rule_name}-dlq"
+  alarms_arn        = "arn:aws:sns:${var.region}:${var.account}:${var.prefix}-alarms"
   bucket_arns       = [for name in keys(var.buckets) : "arn:aws:s3:::${name}"]
   # Each service account's token is in its own secret, which the deploy keeps equal to the
   # environment's copy: the pipeline signs in to Synapse as the bucket's service account, the
@@ -39,7 +42,8 @@ locals {
     MaxAttempts     = 6
     BackoffRate     = 2
   }
-  # Synapse's own errors (throttling, 5xx, a folder made at once by two workers) usually pass
+  # Synapse's own errors (throttling, 5xx, a folder made at once by two workers) are usually
+  # transient
   task_retry = {
     ErrorEquals     = ["States.TaskFailed"]
     IntervalSeconds = 5
@@ -163,7 +167,9 @@ locals {
       timeout = 30
       memory  = 256
       environment = {
-        SIDECAR_FILENAME   = var.sync.sidecar_filename
+        SIDECAR_FILENAME = var.sync.sidecar_filename
+        # ponytail: Lambda's 4 KB limit on a function's environment caps these two maps at about
+        # 30 buckets; move them to S3 or SSM Parameter Store before then
         BUCKET_PROJECTS    = jsonencode({ for name, b in var.buckets : name => b.project_name })
         BUCKET_PAT_SECRETS = jsonencode({ for name, b in var.buckets : name => local.pat_secrets[b.service_account_id] })
       }
@@ -246,7 +252,7 @@ module "results_bucket" {
   statements = []
 }
 
-# A result's version becomes noncurrent when it expires: it goes the next day
+# A result's version becomes noncurrent when it expires: S3 deletes it the next day
 resource "aws_s3_bucket_lifecycle_configuration" "results" {
   bucket = module.results_bucket.bucket
   rule {
@@ -454,7 +460,7 @@ resource "aws_sqs_queue_policy" "sidecar_dlq" {
         Effect    = "Deny"
         Principal = { AWS = "*" }
         Action    = "sqs:*"
-        Resource  = aws_sqs_queue.sidecar_dlq.arn
+        Resource  = local.dlq_arn
         Condition = { Bool = { "aws:SecureTransport" = "false" } }
       },
       {
@@ -462,7 +468,7 @@ resource "aws_sqs_queue_policy" "sidecar_dlq" {
         Effect    = "Allow"
         Principal = { Service = "events.amazonaws.com" }
         Action    = "sqs:SendMessage"
-        Resource  = aws_sqs_queue.sidecar_dlq.arn
+        Resource  = local.dlq_arn
         Condition = { ArnEquals = { "aws:SourceArn" = local.rule_arn } }
       },
     ]
@@ -553,11 +559,11 @@ resource "aws_sns_topic_policy" "alarms" {
     Version = "2012-10-17"
     Statement = [
       {
-        Sid       = "AllowPublishThroughSSLOnly"
+        Sid       = "DenyInsecureTransport"
         Effect    = "Deny"
         Principal = "*"
         Action    = "sns:Publish"
-        Resource  = aws_sns_topic.alarms.arn
+        Resource  = local.alarms_arn
         Condition = { Bool = { "aws:SecureTransport" = "false" } }
       },
       {
@@ -565,7 +571,9 @@ resource "aws_sns_topic_policy" "alarms" {
         Effect    = "Allow"
         Principal = { Service = "events.amazonaws.com" }
         Action    = "sns:Publish"
-        Resource  = aws_sns_topic.alarms.arn
+        Resource  = local.alarms_arn
+        # Only this pipeline's rule, so no other account's EventBridge can send alarm email
+        Condition = { ArnEquals = { "aws:SourceArn" = local.run_failed_arn } }
       },
     ]
   })

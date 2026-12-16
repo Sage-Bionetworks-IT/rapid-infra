@@ -4,15 +4,16 @@
 #   eval "$(infra/synapse-provider.sh build/providers)"   # exports TF_CLI_CONFIG_FILE
 # The provider has no registry release: infra/synapse/.terraform.lock.hcl pins the hash of this
 # build for each platform, so `tofu init -lockfile=readonly` refuses any other binary. A build
-# of the same commit with the same Go toolchain is byte for byte the same.
+# of the same commit with the same Go toolchain is byte for byte the same, so the toolchain is
+# pinned too: a Go of 1.21 or later fetches it (checked against Go's checksum database).
 #
-# Needs git and Go (the go directive of the provider's go.mod). GOOS and GOARCH build it for
-# another platform, as the lock file's hashes need.
+# Needs git and Go. GOOS and GOARCH build it for another platform, as the lock file's hashes need.
 set -euo pipefail
 repository=https://github.com/thomasyu888/terraform-provider-synapse
 commit=2075bbf4e8f93133346113b3d428f527696647ce
 # The version infra/synapse/versions.tf requires: a pre-release, so no registry version matches
 version=0.2.0-alpha.1
+export GOTOOLCHAIN=go1.25.8
 mirror=$(mkdir -p "${1:?usage: infra/synapse-provider.sh <mirror directory>}" && cd "$1" && pwd)
 platform="$(go env GOOS)_$(go env GOARCH)"
 package="$mirror/registry.opentofu.org/thomasyu888/synapse/$version/$platform"

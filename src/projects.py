@@ -7,7 +7,8 @@ service account, with one OpenTofu state per bucket. infra/deploy.sh runs it aft
 
 plan writes each bucket's variables and plan to <build dir>/synapse/, shows each plan with a
 change, and lists those buckets in <build dir>/synapse/changes.json. apply applies exactly those
-plans, then checks that a new plan of each is empty and that its state holds no token.
+plans, then checks that a new plan of each is empty and that its state holds no token, and
+writes each project's IDs to the job summary.
 
 Each bucket's tofu runs with its service account's token only, as TF_VAR_synapse_token: an
 ephemeral variable, which no state or plan file holds, and never with the other accounts'
@@ -23,30 +24,19 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from src import tokens as service_account_tokens
-from src.synapse_template import compile_projects, load_template
+from src.synapse_template import load_template
+from src.tfvars import synapse_vars
 from src.utils import load_context_config
 
 ROOT = Path(__file__).parents[1]
 # Synapse lets one user make 3 requests at once
-PARALLELISM = "-parallelism=3"
+PARALLELISM = 3
+# Synapse credentials that no tofu run gets but its own token
+CREDENTIALS = ("SYNAPSE_SERVICE_ACCOUNT_TOKENS", "SYNAPSE_AUTH_TOKEN")
 
 
 class StateHoldsToken(Exception):
     """A bucket's state holds the token it was applied with."""
-
-
-def bucket_vars(env: str, config: dict, template: dict) -> dict:
-    """By bucket_name, every variable of its Synapse root module but the token."""
-    endpoint = config["SYNAPSE"]["endpoint"]
-    return {
-        bucket: {
-            "env": env,
-            "repo_endpoint": f"{endpoint}/repo/v1",
-            "file_endpoint": f"{endpoint}/file/v1",
-            **project,
-        }
-        for bucket, project in compile_projects(template, config.get("BUCKETS") or []).items()
-    }
 
 
 def state_key(env: str, endpoint: str, bucket: str) -> str:
@@ -73,26 +63,35 @@ def run_each(buckets: list, step) -> list:
     return failed
 
 
-class Deploy:
-    """One environment's Synapse projects, each bucket's planned or applied in build/synapse/."""
+def holds_token(state: str, token: str) -> bool:
+    """Whether a state (tofu state pull's JSON) holds the token anywhere."""
+    return bool(token) and token in state
 
-    def __init__(self, env: str, build: Path, run=subprocess.run):
-        self.env, self.run = env, run
-        self.config = load_context_config(env, str(ROOT / "config" / "aws"))
-        self.vars = bucket_vars(
-            env, self.config, load_template(ROOT / f"config/synapse/{env}.yaml")
-        )
-        self.tokens = service_account_tokens.load()
+
+class Deploy:
+    """One environment's Synapse projects, each bucket's planned or applied in <build>/synapse/."""
+
+    def __init__(
+        self, env: str, build: Path, config: dict, template: dict, tokens: dict, run=subprocess.run
+    ):
+        self.env, self.config, self.tokens, self.run = env, config, tokens, run
+        self.vars = synapse_vars(env, config, template)
         self.dir = build / "synapse"
+
+    def _token(self, bucket: str) -> str:
+        return self.tokens[self.vars[bucket]["service_account_id"]]
 
     def tofu(self, bucket: str, *args: str, check=True, **kwargs) -> subprocess.CompletedProcess:
         """tofu in infra/synapse, with the bucket's service account's token only."""
-        env = {k: v for k, v in os.environ.items() if k != "SYNAPSE_SERVICE_ACCOUNT_TOKENS"}
+        env = {k: v for k, v in os.environ.items() if k not in CREDENTIALS}
         env["TF_VAR_env"] = self.env
-        env["TF_VAR_synapse_token"] = self.tokens[self.vars[bucket]["service_account_id"]]
+        env["TF_VAR_synapse_token"] = self._token(bucket)
         return self.run(
             ["tofu", f"-chdir={ROOT / 'infra' / 'synapse'}", *args], env=env, check=check, **kwargs
         )
+
+    def build_file(self, bucket: str, suffix: str) -> Path:
+        return self.dir / f"{bucket}.{suffix}"
 
     def init(self, bucket: str) -> None:
         key = state_key(self.env, self.config["SYNAPSE"]["endpoint"], bucket)
@@ -107,8 +106,21 @@ class Deploy:
             stdout=subprocess.DEVNULL,
         )
 
-    def plan_file(self, bucket: str, suffix: str) -> Path:
-        return self.dir / f"{bucket}.{suffix}"
+    def _plan(self, bucket: str, *args: str) -> int:
+        """tofu plan -detailed-exitcode of the bucket's variables: 0 no change, 2 changes."""
+        done = self.tofu(
+            bucket,
+            "plan",
+            "-input=false",
+            "-detailed-exitcode",
+            f"-parallelism={PARALLELISM}",
+            f"-var-file={self.build_file(bucket, 'tfvars.json')}",
+            *args,
+            check=False,
+        )
+        if done.returncode not in (0, 2):
+            raise subprocess.CalledProcessError(done.returncode, done.args)
+        return done.returncode
 
     def plan(self) -> list:
         """Plan every bucket; the buckets whose plan changes something."""
@@ -116,25 +128,21 @@ class Deploy:
         changes = []
 
         def step(bucket):
-            self.plan_file(bucket, "tfvars.json").write_text(
+            self.build_file(bucket, "tfvars.json").write_text(
                 json.dumps(self.vars[bucket], indent=2)
             )
             self.init(bucket)
-            done = self.tofu(
-                bucket,
-                "plan",
-                "-input=false",
-                "-detailed-exitcode",
-                PARALLELISM,
-                f"-var-file={self.plan_file(bucket, 'tfvars.json')}",
-                f"-out={self.plan_file(bucket, 'tfplan')}",
-                check=False,
-            )
-            if done.returncode == 1:
-                raise subprocess.CalledProcessError(1, done.args)
-            if done.returncode == 2:
+            if self._plan(bucket, f"-out={self.build_file(bucket, 'tfplan')}") == 2:
                 changes.append(bucket)
-                self._summary(bucket)
+                shown = self.tofu(
+                    bucket,
+                    "show",
+                    "-no-color",
+                    str(self.build_file(bucket, "tfplan")),
+                    capture_output=True,
+                    text=True,
+                )
+                _summary(f"### Synapse plan ({self.env}, {bucket})\n```\n{shown.stdout}```\n")
 
         failed = run_each(sorted(self.vars), step)
         (self.dir / "changes.json").write_text(json.dumps(changes))
@@ -145,6 +153,7 @@ class Deploy:
 
     def apply(self) -> None:
         """Apply each plan that changes something, and check what it leaves."""
+        rows = []
 
         def step(bucket):
             self.init(bucket)
@@ -153,49 +162,37 @@ class Deploy:
                     bucket,
                     "apply",
                     "-input=false",
-                    PARALLELISM,
-                    str(self.plan_file(bucket, "tfplan")),
+                    f"-parallelism={PARALLELISM}",
+                    str(self.build_file(bucket, "tfplan")),
                 )
-                # Synapse now matches the config: a new plan must be empty
-                self.tofu(
-                    bucket,
-                    "plan",
-                    "-input=false",
-                    "-detailed-exitcode",
-                    PARALLELISM,
-                    f"-var-file={self.plan_file(bucket, 'tfvars.json')}",
-                )
+                rc = self._plan(bucket)
+                if rc:
+                    print(f"{bucket}: the plan after the apply is not empty", file=sys.stderr)
+                    raise subprocess.CalledProcessError(rc, ["tofu", "plan"])
+                out = self.tofu(bucket, "output", "-json", capture_output=True, text=True).stdout
+                ids = {name: o["value"] for name, o in json.loads(out).items()}
+                rows.append(f"| `{bucket}` | {ids['project_id']} | {ids['sts_folder_id']} |")
             finally:
                 state = self.tofu(bucket, "state", "pull", capture_output=True, text=True).stdout
-                token = self.tokens[self.vars[bucket]["service_account_id"]]
-                if holds_token(state, token):
+                if holds_token(state, self._token(bucket)):
                     raise StateHoldsToken(
                         f"{bucket}: its state holds the token it was applied with"
                     )
 
         changes = json.loads((self.dir / "changes.json").read_text())
         failed = run_each(changes, step)
+        if rows:
+            table = ["| Bucket | Project | sts folder |", "|---|---|---|", *rows]
+            _summary(f"### Synapse projects ({self.env})\n" + "\n".join(table) + "\n")
         if failed:
             sys.exit(f"These buckets' projects failed to apply: {', '.join(failed)}")
 
-    def _summary(self, bucket: str) -> None:
-        summary = os.environ.get("GITHUB_STEP_SUMMARY")
-        if summary:
-            shown = self.tofu(
-                bucket,
-                "show",
-                "-no-color",
-                str(self.plan_file(bucket, "tfplan")),
-                capture_output=True,
-                text=True,
-            )
-            with open(summary, "a") as f:
-                f.write(f"### Synapse plan ({self.env}, {bucket})\n```\n{shown.stdout}```\n")
 
-
-def holds_token(state: str, token: str) -> bool:
-    """Whether a state (tofu state pull's JSON) holds the token anywhere."""
-    return bool(token) and token in state
+def _summary(text: str) -> None:
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a") as f:
+            f.write(text)
 
 
 def _output(name: str, value: str) -> None:
@@ -206,7 +203,13 @@ def _output(name: str, value: str) -> None:
 
 
 def main(command: str, env: str, build_dir: str) -> None:
-    deploy = Deploy(env, Path(build_dir).resolve())
+    deploy = Deploy(
+        env,
+        Path(build_dir).resolve(),
+        load_context_config(env, str(ROOT / "config" / "aws")),
+        load_template(ROOT / "config" / "synapse" / f"{env}.yaml"),
+        service_account_tokens.load(),
+    )
     if command == "plan":
         deploy.plan()
     elif command == "apply":

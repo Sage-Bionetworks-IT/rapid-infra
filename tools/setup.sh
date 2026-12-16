@@ -28,6 +28,7 @@ install_zip "https://github.com/opentofu/opentofu/releases/download/v${tofu_vers
 case "$arch" in
   amd64) tflint_sha256=22be11cadc25cd02401e94c0ccc91aa63467debb8485c2a755d98f4c0a9d1e2e ;;
   arm64) tflint_sha256=1105a0a5ddee7cdac7957a3475571a946b839192ea1bc0c722c6c4686001067e ;;
+  *) echo "Pin the SHA-256 of tflint for $arch here" >&2; exit 1 ;;
 esac
 install_zip "https://github.com/terraform-linters/tflint/releases/download/v0.66.0/tflint_linux_${arch}.zip" \
   "$tflint_sha256" tflint

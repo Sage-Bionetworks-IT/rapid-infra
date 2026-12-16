@@ -8,11 +8,6 @@ output "policy" {
   value       = local.policy
 }
 
-output "versioning" {
-  description = "The bucket's versioning, which Object Lock settings must wait for"
-  value       = aws_s3_bucket_versioning.this.id
-}
-
 output "tags" {
   description = "The bucket's own tags"
   value       = aws_s3_bucket.this.tags

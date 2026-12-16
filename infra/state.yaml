@@ -8,8 +8,8 @@
 # retained alias also makes a second stack of the same environment fail, rather than point the
 # alias at a new key.
 #
-# A maintainer deploys this once per account, and again whenever this file changes, with
-# credentials for that account; CI never deploys it:
+# It is deployed by hand, once per account with that account's credentials, and again whenever
+# this file changes; CI never deploys it:
 #   aws cloudformation deploy --region us-east-1 --stack-name rapid-<env>-tofu-state \
 #     --template-file infra/state.yaml --parameter-overrides Environment=<env>
 AWSTemplateFormatVersion: "2010-09-09"

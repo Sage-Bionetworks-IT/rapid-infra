@@ -29,7 +29,7 @@
     },
     "DATA_STORE_TAGS": {
       "title": "Data store tags",
-      "description": "Tags added to every bucket the stack makes, and to the audit trail: the provider buckets hold contributed data, and the audit trail's log files list its file paths. The compliance tool Vanta reads them to classify the data.",
+      "description": "Tags added to every bucket the deploy makes, and to the audit trail: the provider buckets hold contributed data, and the audit trail's log files list its file paths. The compliance tool Vanta reads them to classify the data.",
       "type": "object",
       "additionalProperties": {
         "title": "Tag value",
@@ -50,7 +50,7 @@
       "properties": {
         "endpoint": {
           "title": "Endpoint",
-          "description": "The Synapse stack's base URL: its REST API is at `/repo/v1`. CI checks each service account's token there before it plans, sets up each project there, and the sync pipeline indexes there.",
+          "description": "The Synapse stack's base URL: its REST API is at `/repo/v1`. Each deploy checks the service accounts' tokens and sets up each project there, and the sync pipeline indexes there.",
           "type": "string",
           "pattern": "^https://[^/?#]+$",
           "default": "https://repo-prod.prod.sagebase.org",
