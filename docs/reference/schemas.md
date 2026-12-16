@@ -11,7 +11,7 @@ A provider needs one entry in each config file, added in one pull request into t
 ```yaml
 # An example of a provider's BUCKETS entry in config/aws/{env}.yaml, with every key of a bucket,
 # example names and fake IDs (100000N is a Synapse team, 200000N a user). Each comment says what
-# its key does; schema/src/Bucket.schema.json describes each key in full
+# its key does; the Bucket table of the configuration reference describes each key in full
 BUCKETS:
   - bucket_name: rapid-dev-provider-example  # the S3 bucket's name, globally unique
     service_account_id: "2000003"  # the Synapse service account that sets up the bucket's project
@@ -23,7 +23,7 @@ BUCKETS:
 ```yaml
 # An example of config/synapse/{env}.yaml with every key: one provider's project, with example
 # names and fake IDs (100000N is a Synapse team, 200000N a user). Each comment says what its key
-# does; schema/src/Project.schema.json describes each key in full
+# does; the Project table of the configuration reference describes each key in full
 projects:
   - name: RAPID dev provider example # the Synapse project's name, unique across Synapse
     bucket: $ref.BucketName.rapid-dev-provider-example  # the BUCKETS entry with this bucket_name
@@ -53,9 +53,9 @@ The keys of [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rap
 |---|---|---|---|
 | <a id="awsconfig.aws_account"></a>`AWS_ACCOUNT` (required) | string<br>matches `^[0-9]{12}$` |  | **AWS account.** The AWS account ID the environment deploys to: a deploy with credentials for any other account fails. Example: `"123456789012"`. |
 | <a id="awsconfig.tags"></a>`TAGS` | map of string<br>each value at most 256 characters | `{"CostCenter": "RAPID - ARPA-H - BP01 / 126500"}` | **Tags.** Tags added to every resource. |
-| <a id="awsconfig.data_store_tags"></a>`DATA_STORE_TAGS` | map of string<br>each value matches `^[A-Za-z0-9 +=._:/@-]*$`<br>each value at most 256 characters | `{"VantaContainsUserData": "true", "VantaUserDataStored": "Data provider contributions that can contain controlled access data"}` | **Data store tags.** Tags added to every bucket the stack makes, and to the [audit trail](../how-it-works/access.md#the-audit-trail): the provider buckets hold contributed data, and the audit trail's log files list its file paths. |
+| <a id="awsconfig.data_store_tags"></a>`DATA_STORE_TAGS` | map of string<br>each value matches `^[A-Za-z0-9 +=._:/@-]*$`<br>each value at most 256 characters | `{"VantaContainsUserData": "true", "VantaUserDataStored": "Data provider contributions that can contain controlled access data"}` | **Data store tags.** Tags added to every bucket the deploy makes, and to the [audit trail](../how-it-works/access.md#the-audit-trail): the provider buckets hold contributed data, and the audit trail's log files list its file paths. |
 | <a id="awsconfig.synapse"></a>`SYNAPSE` (required) | object |  | **Synapse.** The Synapse stack the environment works with: its endpoint and its AWS accounts. |
-| <a id="awsconfig.synapse.endpoint"></a>`SYNAPSE.endpoint` (required) | string<br>matches `^https://[^/?#]+$` | `"https://repo-prod.prod.sagebase.org"` | **Endpoint.** The Synapse stack's base URL: its REST API is at `/repo/v1`. Example: `"https://repo-prod.dev.sagebase.org"`. |
+| <a id="awsconfig.synapse.endpoint"></a>`SYNAPSE.endpoint` (required) | string<br>matches `^https://[^/?#]+$` | `"https://repo-prod.prod.sagebase.org"` | **Endpoint.** The Synapse stack's base URL: its REST API is at `/repo/v1`. Each deploy checks the service accounts' tokens and sets up each project there, and the [sync pipeline](../how-it-works/sync.md) indexes there. Example: `"https://repo-prod.dev.sagebase.org"`. |
 | <a id="awsconfig.synapse.aws_account_ids"></a>`SYNAPSE.aws_account_ids` (required) | array of string<br>at least 1 items<br>no duplicates<br>each matches `^[0-9]{12}$` | `["325565585839"]` | **Synapse's AWS accounts.** The AWS account IDs of the Synapse stacks that read and write the provider buckets for Synapse uploads and downloads: <https://help.synapse.org/docs/Custom-Storage-Locations.2048327803.html> |
 | <a id="awsconfig.sync"></a>`SYNC` (required) | object |  | **Sync.** The sync pipeline, which indexes a batch into its bucket's Synapse project when the batch's [sidecar](glossary.md#sidecar) arrives. |
 | <a id="awsconfig.sync.sidecar_filename"></a>`SYNC.sidecar_filename` (required) | string<br>matches `^[^/]+$` | `"sidecar.json"` | **Sidecar file name.** The completion sentinel: uploading `<folder>/<sidecar_filename>` indexes everything under `<folder>/`. A sidecar at the bucket's root is ignored. |
@@ -73,11 +73,8 @@ The keys of [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rap
     [`DATA_STORE_TAGS`](#awsconfig.data_store_tags)
     :   The compliance tool [Vanta](glossary.md#vanta) reads them to classify the data.
 
-    [`SYNAPSE.endpoint`](#awsconfig.synapse.endpoint)
-    :   CI checks each [service account](glossary.md#service-account)'s token there before it plans, sets up each project there, and the [sync pipeline](../how-it-works/sync.md) indexes there.
-
     [`SYNC`](#awsconfig.sync)
-    :   Each file becomes a Synapse file at the same path as its S3 key, pointing at the S3 object: no data is copied. The pipeline signs in to Synapse as the bucket's service account.
+    :   Each file becomes a Synapse file at the same path as its S3 key, pointing at the S3 object: no data is copied. The pipeline signs in to Synapse as the bucket's [service account](glossary.md#service-account).
 
     [`ALARM_EMAIL`](#awsconfig.alarm_email)
     :   Confirm the SNS subscription email once. Empty: no email.
@@ -86,13 +83,13 @@ The keys of [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rap
 
 **Audit.** [`AUDIT`](#awsconfig.audit): the [audit trail](../how-it-works/access.md#the-audit-trail) of the buckets that hold controlled data.
 
-- CloudTrail records every read and write of the objects of the provider buckets, their S3 data events, in the stack's [audit bucket](glossary.md#audit-bucket), which S3 Object Lock keeps from any change or delete for [`retention_days`](#audit.retention_days).
+- CloudTrail records every read and write of the objects of the provider buckets, their S3 data events, in the environment's [audit bucket](glossary.md#audit-bucket), which S3 Object Lock keeps from any change or delete for [`retention_days`](#audit.retention_days).
 - The audit bucket is a stand-in for delivering these events to log-central, which IT-5276 tracks (PSI-258 REQ-06).
 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | <a id="audit.object_lock_mode"></a>`object_lock_mode` (required) | one of [`GOVERNANCE`](#audit.object_lock_mode.governance), [`COMPLIANCE`](#audit.object_lock_mode.compliance) | `"GOVERNANCE"` | **Object Lock mode.** The audit bucket's default Object Lock mode, for each log file CloudTrail writes. |
-| <a id="audit.retention_days"></a>`retention_days` (required) | integer<br>90 to 36500 | `365` | **Retention.** Days each log file is locked, then kept until it expires: at least 90, the least that Synapse's System Security Plan keeps audit records (AU-11), and at most 36500, the longest default retention S3 allows. |
+| <a id="audit.retention_days"></a>`retention_days` (required) | integer<br>90 to 36500 | `365` | **Retention.** Days each log file is locked; it expires when the lock ends. |
 
 Values of [`object_lock_mode`](#audit.object_lock_mode):
 
@@ -101,6 +98,11 @@ Values of [`object_lock_mode`](#audit.object_lock_mode):
 | <a id="audit.object_lock_mode.governance"></a>`GOVERNANCE` | **Governance.** No one can change or delete a log file before its retention ends without `s3:BypassGovernanceRetention`, which the audit bucket's policy denies to everyone: only a principal who may first change that policy can. |
 | <a id="audit.object_lock_mode.compliance"></a>`COMPLIANCE` | **Compliance.** No one, the account's root user included, can change or delete a log file, or shorten its retention, before its retention ends. A log file written in this mode cannot be taken back. |
 
+???+ note "Details"
+
+    [`retention_days`](#audit.retention_days)
+    :   At least 90, the least that Synapse's System Security Plan keeps audit records (AU-11), and at most 36500, the longest default retention S3 allows.
+
 ### Bucket
 
 **Bucket.** A [`BUCKETS`](#awsconfig.buckets) entry: a provider's S3 bucket, made by the AWS resources' OpenTofu root ([`infra/aws`](https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/infra/aws)). The bucket's Synapse project is in [`config/synapse/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/config/synapse).
@@ -108,13 +110,13 @@ Values of [`object_lock_mode`](#audit.object_lock_mode):
 | Field | Type | Description |
 |---|---|---|
 | <a id="bucket.bucket_name"></a>`bucket_name` (required) | string<br>matches `^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$` | **Bucket name.** The S3 bucket's name, unique across S3, following S3's naming rules without dots. [`config/synapse/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/config/synapse) refers to the bucket by this name. Example: `"rapid-dev-provider-example"`. |
-| <a id="bucket.service_account_id"></a>`service_account_id` (required) | string<br>matches `^[0-9]+$` | **Service account.** The Synapse user ID of the [service account](glossary.md#service-account) that sets up the bucket's Synapse project after each deploy, written to [`owner.txt`](glossary.md#owner-txt). Example: `"3631461"`. |
-| <a id="bucket.synapse_owners"></a>`synapse_owners` | [Principals](#principals) | **owner.txt.** The principals in the bucket's [`owner.txt`](glossary.md#owner-txt), who may create a Synapse [storage location](glossary.md#storage-location) on the bucket. |
+| <a id="bucket.service_account_id"></a>`service_account_id` (required) | string<br>matches `^[0-9]+$` | **Service account.** The Synapse user ID of the [service account](glossary.md#service-account) that each deploy sets up the bucket's Synapse project as, and that the [sync pipeline](../how-it-works/sync.md) signs in as. Example: `"3631461"`. |
+| <a id="bucket.synapse_owners"></a>`synapse_owners` | [Principals](#principals) | **owner.txt.** The principals in the bucket's [`owner.txt`](glossary.md#owner-txt), who may create a Synapse [storage location](glossary.md#storage-location) on the bucket, and so register and download through Synapse any object in it. |
 
 ???+ note "Details"
 
     [`service_account_id`](#bucket.service_account_id)
-    :   The account creates the bucket's storage locations, so only it can register file handles in them. One account can serve many buckets, all of one environment.
+    :   It is written to [`owner.txt`](glossary.md#owner-txt). The account creates the bucket's storage locations, so only it can register file handles in them. One account can serve many buckets, all of one environment.
 
     [`synapse_owners`](#bucket.synapse_owners)
     :   The service account is always added. Synapse matches a user, or any team the user is in.
@@ -143,7 +145,7 @@ user_ids: [2000001]
 
 **Synapse template.** [`config/synapse/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/config/synapse): the Synapse resources of an environment, as [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/config/aws) declares its AWS resources.
 
-- CI sets up each project after each deploy, as its bucket's [service account](glossary.md#service-account).
+- Each deploy sets up each project after the AWS resources, as its bucket's [service account](glossary.md#service-account).
 - An empty file has no projects.
 
 | Field | Type | Default | Description |
@@ -154,8 +156,8 @@ user_ids: [2000001]
 
 **Project.** A provider's Synapse project, whose only upload destination is its bucket.
 
-- CI sets the project up as the bucket's [service account](glossary.md#service-account) after each deploy.
-- A project made by hand stores uploads in Synapse's default storage until CI sets it up.
+- Each deploy sets the project up, as the bucket's [service account](glossary.md#service-account), after the AWS resources.
+- A project made by hand stores uploads in Synapse's default storage.
 
 | Field | Type | Default | Description |
 |---|---|---|---|

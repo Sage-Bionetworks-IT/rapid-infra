@@ -38,7 +38,7 @@ by [`pages.yaml`](.github/workflows/pages.yaml).
 ## Set up
 
 The repository has a [dev container](https://containers.dev/) ([`.devcontainer/`](.devcontainer/))
-with Python and the AWS CLI. Its [`tools/setup.sh`](tools/setup.sh) installs OpenTofu
+with Python, Go and the AWS CLI. Its [`tools/setup.sh`](tools/setup.sh) installs OpenTofu
 ([`.opentofu-version`](.opentofu-version)) and tflint, each checked against a pinned SHA-256,
 creates `.venv` and installs the pre-commit hooks. Open the folder in it from VS Code ("Dev
 Containers: Open Folder in Container...") or in a GitHub Codespace. Outside it, run

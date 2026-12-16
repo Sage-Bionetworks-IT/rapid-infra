@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=../../schema/rapid-config.schema.json#/definitions/AwsEnvConfig
 # A personal test environment in the DNT dev account (profile dnt-dev-admin), not RAPID's dev.
-# Deployed from a laptop, never by CI (README.md, "Sandbox")
+# Deployed from a laptop, never by CI (docs/develop/deploy.md)
 
 # Deploys with credentials for any other account fail
 AWS_ACCOUNT: "631692904429"

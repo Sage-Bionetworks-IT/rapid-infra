@@ -56,9 +56,9 @@ A Synapse state that holds its token stops the deploy at once.
 
     **Result:** [`deploy-prod.yaml`][deploy-prod] runs the checks, then plans and, once approved, applies to the prod account.
 
-- **A push that changes nothing asks for no approval.** The `apply` job runs only when a plan changes something.
+- **A push that changes nothing asks for no approval.** The `apply` job runs only when a plan changes something, or when a sync pipeline secret differs from its service account's token, as after a rotation.
 - **One deploy at a time.** One environment deploys one push at a time: a second push waits for the deploy in progress.
-- **The plans are encrypted.** OpenTofu encrypts each plan file with the environment's state key, and the workflow keeps the plan files as an artifact for one day.
+- **The plans are encrypted.** OpenTofu encrypts each plan file with the environment's state key, and the workflow keeps the plan files as an artifact for a week, as long as an approval can wait.
 - **Pinned and without credentials.** Every action is pinned by commit, and each job checks out the pushed commit without Git credentials.
 
 ## Prepare a new account { #prepare-a-new-account }
@@ -199,8 +199,8 @@ To upgrade it, set the new version in `versions.tf`, run `tofu -chdir=infra/aws 
 eval "$(infra/synapse-provider.sh build/providers)"   # exports TF_CLI_CONFIG_FILE
 ```
 
-- **Go.** The build needs git and Go at the version of the provider's `go.mod`; CI builds it with Go 1.25.8.
-- **Locked.** [`infra/synapse/.terraform.lock.hcl`][synapse-lock] pins the build's hash for `linux_amd64` and `darwin_arm64`, so `tofu init -lockfile=readonly` refuses any other binary. A build of the same commit with the same Go toolchain is the same, byte for byte.
+- **Go.** The build needs git and Go 1.21 or later, which fetches the pinned toolchain, Go 1.25.8 (`GOTOOLCHAIN`), checked against Go's checksum database.
+- **Locked.** [`infra/synapse/.terraform.lock.hcl`][synapse-lock] pins the build's hash for `linux_amd64`, `linux_arm64` and `darwin_arm64`, so `tofu init -lockfile=readonly` refuses any other binary. A build of the same commit with the same Go toolchain is the same, byte for byte.
 - **Other platforms.** `GOOS` and `GOARCH` build the provider for another platform, as a new hash in the lock file needs.
 
 [aws-deploy]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/.github/workflows/aws-deploy.yaml

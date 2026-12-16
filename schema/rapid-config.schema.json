@@ -52,7 +52,7 @@
     },
     "Audit": {
       "title": "Audit",
-      "description": "`AUDIT`: the audit trail of the buckets that hold controlled data. CloudTrail records every read and write of the objects of the provider buckets, their S3 data events, in the stack's audit bucket, which S3 Object Lock keeps from any change or delete for `retention_days`. The audit bucket is a stand-in for delivering these events to log-central, which IT-5276 tracks (PSI-258 REQ-06).",
+      "description": "`AUDIT`: the audit trail of the buckets that hold controlled data. CloudTrail records every read and write of the objects of the provider buckets, their S3 data events, in the environment's audit bucket, which S3 Object Lock keeps from any change or delete for `retention_days`. The audit bucket is a stand-in for delivering these events to log-central, which IT-5276 tracks (PSI-258 REQ-06).",
       "type": "object",
       "properties": {
         "object_lock_mode": {
@@ -74,7 +74,7 @@
         },
         "retention_days": {
           "title": "Retention",
-          "description": "Days each log file is locked, then kept until it expires: at least 90, the least that Synapse's System Security Plan keeps audit records (AU-11), and at most 36500, the longest default retention S3 allows.",
+          "description": "Days each log file is locked; it expires when the lock ends. At least 90, the least that Synapse's System Security Plan keeps audit records (AU-11), and at most 36500, the longest default retention S3 allows.",
           "type": "integer",
           "minimum": 90,
           "maximum": 36500,
@@ -117,7 +117,7 @@
         },
         "DATA_STORE_TAGS": {
           "title": "Data store tags",
-          "description": "Tags added to every bucket the stack makes, and to the audit trail: the provider buckets hold contributed data, and the audit trail's log files list its file paths. The compliance tool Vanta reads them to classify the data.",
+          "description": "Tags added to every bucket the deploy makes, and to the audit trail: the provider buckets hold contributed data, and the audit trail's log files list its file paths. The compliance tool Vanta reads them to classify the data.",
           "type": "object",
           "additionalProperties": {
             "title": "Tag value",
@@ -138,7 +138,7 @@
           "properties": {
             "endpoint": {
               "title": "Endpoint",
-              "description": "The Synapse stack's base URL: its REST API is at `/repo/v1`. CI checks each service account's token there before it plans, sets up each project there, and the sync pipeline indexes there.",
+              "description": "The Synapse stack's base URL: its REST API is at `/repo/v1`. Each deploy checks the service accounts' tokens and sets up each project there, and the sync pipeline indexes there.",
               "type": "string",
               "pattern": "^https://[^/?#]+$",
               "default": "https://repo-prod.prod.sagebase.org",
@@ -282,7 +282,7 @@
         },
         "service_account_id": {
           "title": "Service account",
-          "description": "The Synapse user ID of the service account that sets up the bucket's Synapse project after each deploy, written to `owner.txt`. The account creates the bucket's storage locations, so only it can register file handles in them. One account can serve many buckets, all of one environment.",
+          "description": "The Synapse user ID of the service account that each deploy sets up the bucket's Synapse project as, and that the sync pipeline signs in as. It is written to `owner.txt`. The account creates the bucket's storage locations, so only it can register file handles in them. One account can serve many buckets, all of one environment.",
           "type": "string",
           "pattern": "^[0-9]+$",
           "examples": [
@@ -292,7 +292,7 @@
         "synapse_owners": {
           "$ref": "#/definitions/Principals",
           "title": "owner.txt",
-          "description": "The principals in the bucket's `owner.txt`, who may create a Synapse storage location on the bucket. The service account is always added. Synapse matches a user, or any team the user is in."
+          "description": "The principals in the bucket's `owner.txt`, who may create a Synapse storage location on the bucket, and so register and download through Synapse any object in it. The service account is always added. Synapse matches a user, or any team the user is in."
         }
       },
       "required": [
@@ -369,7 +369,7 @@
     },
     "Project": {
       "title": "Project",
-      "description": "A provider's Synapse project, whose only upload destination is its bucket. CI sets the project up as the bucket's service account after each deploy. A project made by hand stores uploads in Synapse's default storage until CI sets it up.",
+      "description": "A provider's Synapse project, whose only upload destination is its bucket. Each deploy sets the project up, as the bucket's service account, after the AWS resources. A project made by hand stores uploads in Synapse's default storage.",
       "type": "object",
       "properties": {
         "name": {
@@ -416,7 +416,7 @@
     },
     "SynapseTemplate": {
       "title": "Synapse template",
-      "description": "`config/synapse/{env}.yaml`: the Synapse resources of an environment, as `config/aws/{env}.yaml` declares its AWS resources. CI sets up each project after each deploy, as its bucket's service account. An empty file has no projects.",
+      "description": "`config/synapse/{env}.yaml`: the Synapse resources of an environment, as `config/aws/{env}.yaml` declares its AWS resources. Each deploy sets up each project after the AWS resources, as its bucket's service account. An empty file has no projects.",
       "type": "object",
       "properties": {
         "projects": {
@@ -464,7 +464,7 @@
         },
         "DATA_STORE_TAGS": {
           "title": "Data store tags",
-          "description": "Tags added to every bucket the stack makes, and to the audit trail: the provider buckets hold contributed data, and the audit trail's log files list its file paths. The compliance tool Vanta reads them to classify the data.",
+          "description": "Tags added to every bucket the deploy makes, and to the audit trail: the provider buckets hold contributed data, and the audit trail's log files list its file paths. The compliance tool Vanta reads them to classify the data.",
           "type": "object",
           "additionalProperties": {
             "title": "Tag value",
@@ -485,7 +485,7 @@
           "properties": {
             "endpoint": {
               "title": "Endpoint",
-              "description": "The Synapse stack's base URL: its REST API is at `/repo/v1`. CI checks each service account's token there before it plans, sets up each project there, and the sync pipeline indexes there.",
+              "description": "The Synapse stack's base URL: its REST API is at `/repo/v1`. Each deploy checks the service accounts' tokens and sets up each project there, and the sync pipeline indexes there.",
               "type": "string",
               "pattern": "^https://[^/?#]+$",
               "default": "https://repo-prod.prod.sagebase.org",
@@ -599,7 +599,7 @@
             },
             "retention_days": {
               "title": "Retention",
-              "description": "Days each log file is locked, then kept until it expires: at least 90, the least that Synapse's System Security Plan keeps audit records (AU-11), and at most 36500, the longest default retention S3 allows.",
+              "description": "Days each log file is locked; it expires when the lock ends. At least 90, the least that Synapse's System Security Plan keeps audit records (AU-11), and at most 36500, the longest default retention S3 allows.",
               "type": "integer",
               "minimum": 90,
               "maximum": 36500,
