@@ -1,0 +1,21 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Synapse template",
+  "description": "`config/synapse/{env}.yaml`: the Synapse resources of an environment, as `config/aws/{env}.yaml` declares its AWS resources. CI sets up each project after each deploy, as its bucket's service account. An empty file has no projects.",
+  "type": "object",
+  "properties": {
+    "projects": {
+      "title": "Projects",
+      "description": "One project per `BUCKETS` entry of the AWS config: the deploy fails for a bucket with none.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Project"
+      },
+      "default": []
+    }
+  },
+  "required": [
+    "projects"
+  ],
+  "additionalProperties": false
+}
