@@ -10,7 +10,7 @@
 # Needs git and Go. GOOS and GOARCH build it for another platform, as the lock file's hashes need.
 set -euo pipefail
 repository=https://github.com/thomasyu888/terraform-provider-synapse
-commit=e22d23caf0c8486a16a7211cfa3f11c6a10abcd4
+commit=1f29bb077d5198b66579b58e41d9847df00bc187
 # The version infra/bucket/versions.tf requires: a pre-release, so no registry version matches
 version=0.2.0-alpha.2
 export GOTOOLCHAIN=go1.25.8
