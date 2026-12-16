@@ -285,6 +285,12 @@ def test_sts_uploads_wait_for_the_sts_folder_acl():
     assert _resources()["sts_uploads"]["depends_on"] == ["sts_folder_acl"]
 
 
+@pytest.mark.parametrize("acl", ["project_acl", "sts_folder_acl"])
+def test_nothing_is_shared_until_the_bucket_is_the_projects_upload_destination(acl):
+    # Until then, an upload through Synapse would go to Synapse's default storage
+    assert _resources()[acl]["depends_on"] == ["project_uploads"]
+
+
 def test_sts_folder_acl_is_exactly_sts_acl():
     acl = _resources()["sts_folder_acl"]["properties"]
     assert acl["resource"] == {"Ref": "sts_folder"}
@@ -303,6 +309,8 @@ def test_synapseformation_parses_the_template(project):
     order = [spec.logical_name for spec in specs]
     assert sorted(order) == sorted(_resources(project))
     assert order.index("sts_folder_acl") < order.index("sts_uploads")
+    assert order.index("project_uploads") < order.index("project_acl")
+    assert order.index("project_uploads") < order.index("sts_folder_acl")
 
 
 # What production Synapse has

@@ -205,6 +205,9 @@ def synapseformation_template(project: Dict[str, Any], bucket: str) -> Dict[str,
       bucket as its only upload destination: only sts_acl's principals get upload credentials;
     - the project's sharing settings, exactly project_acl's.
 
+    Both sharing settings are set only once the bucket is the project's upload destination, so
+    no upload through Synapse lands outside the bucket.
+
     Every ACL is exclusive: a principal shared by hand is removed by the next apply. The service
     account, which creates the project, keeps its own administrator access.
     """
@@ -228,6 +231,7 @@ def synapseformation_template(project: Dict[str, Any], bucket: str) -> Dict[str,
         },
         "sts_folder_acl": {
             "type": "acl",
+            "depends_on": ["project_uploads"],
             "properties": {
                 "resource": ref("sts_folder"),
                 "exclusive": True,
@@ -245,6 +249,7 @@ def synapseformation_template(project: Dict[str, Any], bucket: str) -> Dict[str,
         },
         "project_acl": {
             "type": "acl",
+            "depends_on": ["project_uploads"],
             "properties": {
                 "resource": ref("project"),
                 "exclusive": True,
