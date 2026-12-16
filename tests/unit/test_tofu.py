@@ -134,3 +134,15 @@ def test_the_owner_file_deny_covers_exactly_the_keys_synapse_reads_owners_from(p
 
     assert denied("owner.txt") and denied("study/owner.txt") and denied("a/b/owner.txt")
     assert not denied("study_owner.txt") and not denied("study/owner.txt.bak")
+
+
+def test_the_synapse_provider_build_is_the_version_the_root_requires_and_locks():
+    build = (ROOT / "infra" / "synapse-provider.sh").read_text()
+    (version,) = re.findall(r"^version=(\S+)$", build, re.M)
+    assert re.search(r"^commit=[0-9a-f]{40}$", build, re.M)
+    versions = (ROOT / "infra" / "synapse" / "versions.tf").read_text()
+    assert f'version = "= {version}"' in versions
+    lock = (ROOT / "infra" / "synapse" / ".terraform.lock.hcl").read_text()
+    assert f'version     = "{version}"' in lock
+    # linux_amd64 for CI and darwin_arm64 for Apple-silicon laptops
+    assert len(re.findall(r'"h1:', lock)) == 2
