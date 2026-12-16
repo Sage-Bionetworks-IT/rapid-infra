@@ -30,7 +30,7 @@ Three details catch uploads out:
 | write without `If-None-Match: *` | Access Denied (403) |
 | write a key that holds an object already | `412 Precondition Failed` |
 | write without the `bucket-owner-full-control` ACL | Access Denied (403), from Synapse's STS session policy |
-| write or delete any key that ends in [`owner.txt`](../reference/glossary.md#owner-txt) | Access Denied (403) |
+| write or delete [`owner.txt`](../reference/glossary.md#owner-txt), at the root or under any prefix | Access Denied (403) |
 
 ## Upload the files
 

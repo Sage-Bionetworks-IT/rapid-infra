@@ -16,9 +16,9 @@ provider_bucket() is a provider's bucket, usable as a Synapse external storage l
     - DenyStsOverwrite: an object is created only with If-None-Match: *, so no upload replaces
       an object
 - DenySynapseOwnerFileWrite: no one in Synapse's accounts, STS sessions included, writes or
-  deletes a key ending in owner.txt, at the root or under any prefix. Otherwise an STS session
-  could write <prefix>/owner.txt naming its user, make its own storage location on that prefix
-  and register (and so download) any key in the bucket.
+  deletes owner.txt or <prefix>/owner.txt, the keys Synapse reads a storage location's owners
+  from. Otherwise an STS session could write <prefix>/owner.txt naming its user, make its own
+  storage location on that prefix and register (and so download) any key in the bucket.
 - owner.txt at the root lists the principals who may create a storage location on the bucket,
   always including the bucket's service account, who must be the location's creator.
 - CORS for browser uploads (any origin).
@@ -186,7 +186,10 @@ def provider_bucket(
                 "Effect": "Deny",
                 "Principal": anyone,
                 "Action": ["s3:PutObject*", "s3:DeleteObject*"],
-                "Resource": arn.apply(lambda a: f"{a}/*owner.txt"),
+                "Resource": [
+                    arn.apply(lambda a: f"{a}/owner.txt"),
+                    arn.apply(lambda a: f"{a}/*/owner.txt"),
+                ],
                 "Condition": {"StringEquals": {"aws:PrincipalAccount": synapse_accounts}},
             },
         ]

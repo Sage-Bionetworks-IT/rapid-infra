@@ -358,10 +358,32 @@ def test_provider_bucket_policy(resources):
             "Effect": "Deny",
             "Principal": anyone,
             "Action": ["s3:PutObject*", "s3:DeleteObject*"],
-            "Resource": f"{arn}/*owner.txt",
+            "Resource": [f"{arn}/owner.txt", f"{arn}/*/owner.txt"],
             "Condition": {"StringEquals": {"aws:PrincipalAccount": SYNAPSE_ACCOUNTS}},
         },
     ]
+
+
+@pytest.mark.parametrize(
+    "key, denied",
+    [
+        ("owner.txt", True),
+        ("src-1/owner.txt", True),
+        ("src-1/batch1/owner.txt", True),
+        ("src-1/batch1/study_owner.txt", False),
+        ("owner.txt.bak", False),
+    ],
+)
+def test_the_owner_file_deny_covers_exactly_the_keys_synapse_reads_owners_from(
+    resources, key, denied
+):
+    # Synapse reads a storage location's owners from <baseKey>/owner.txt, or owner.txt at the root
+    [policy] = _for_bucket(resources, "aws:s3/bucketPolicy:BucketPolicy", PROVIDER)
+    [deny] = [
+        s for s in _statements(policy.inputs["policy"]) if s["Sid"] == "DenySynapseOwnerFileWrite"
+    ]
+    object_arn = f"arn:aws:s3:::{PROVIDER}/{key}"
+    assert any(fnmatchcase(object_arn, r) for r in _listed(deny["Resource"])) == denied
 
 
 def test_every_resource_is_kept_in_aws_when_config_drops_it(monkeypatch):
