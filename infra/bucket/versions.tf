@@ -11,7 +11,7 @@ terraform {
       # Built from its repository at a pinned commit (infra/synapse-provider.sh), whose hashes the
       # lock file pins
       source  = "thomasyu888/synapse"
-      version = "= 0.2.0-alpha.1"
+      version = "= 0.2.0-alpha.2"
     }
   }
 

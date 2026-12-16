@@ -60,9 +60,9 @@ resource "synapse_storage_location" "bucket" {
   }
 }
 
-resource "synapse_upload_destination" "project" {
+resource "synapse_upload_setting" "project" {
   entity_id = synapse_project.this.id
-  locations = [synapse_storage_location.bucket.storage_location_id]
+  locations = [synapse_storage_location.bucket.id]
 
   lifecycle {
     destroy = false
@@ -95,9 +95,9 @@ resource "synapse_storage_location" "sts" {
 
 # Synapse puts an STS location only on an empty folder, as its only location. It waits for the
 # folder's own sharing settings, so only sts_acl's principals ever get upload credentials
-resource "synapse_upload_destination" "sts" {
+resource "synapse_upload_setting" "sts" {
   entity_id  = synapse_folder.sts.id
-  locations  = [synapse_storage_location.sts.storage_location_id]
+  locations  = [synapse_storage_location.sts.id]
   depends_on = [synapse_acl.sts_folder]
 
   lifecycle {
@@ -129,7 +129,7 @@ resource "synapse_acl" "sts_folder" {
       access_type  = resource_access.value.access_type
     }
   }
-  depends_on = [synapse_upload_destination.project]
+  depends_on = [synapse_upload_setting.project]
 
   lifecycle {
     destroy = false
@@ -148,7 +148,7 @@ resource "synapse_acl" "project" {
       access_type  = resource_access.value.access_type
     }
   }
-  depends_on = [synapse_upload_destination.project, synapse_acl.sts_folder]
+  depends_on = [synapse_upload_setting.project, synapse_acl.sts_folder]
 
   lifecycle {
     destroy = false

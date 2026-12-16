@@ -13,11 +13,11 @@ Every resource below is in [`infra/bucket/main.tf`][main.tf], made by [terraform
 |---|---|---|
 | `synapse_project.this` | The provider's Synapse project | [`name`](../reference/schemas.md#project.name) |
 | `synapse_storage_location.bucket` | A [storage location](../reference/glossary.md#storage-location) on the bucket, without STS | [`bucket`](../reference/schemas.md#project.bucket) |
-| `synapse_upload_destination.project` | The project's upload destination: that storage location, the project's only one | the root module |
+| `synapse_upload_setting.project` | The project's upload destination: that storage location, the project's only one | the root module |
 | `synapse_folder.sts` | The [`sts`](../reference/glossary.md#sts-folder) folder, empty, at the project's root | [`sts_folder`](../reference/schemas.md#project.sts_folder) |
 | `synapse_acl.sts_folder` | The `sts` folder's own sharing settings: exactly [`sts_acl`](../reference/schemas.md#project.sts_acl), plus the service account as administrator | [`sts_acl`](../reference/schemas.md#project.sts_acl) |
 | `synapse_storage_location.sts` | A storage location on the whole bucket, with STS | [`bucket`](../reference/schemas.md#project.bucket) |
-| `synapse_upload_destination.sts` | The `sts` folder's upload destination: the STS storage location, the folder's only one, which issues [upload credentials](../reference/glossary.md#upload-credentials) | the root module |
+| `synapse_upload_setting.sts` | The `sts` folder's upload destination: the STS storage location, the folder's only one, which issues [upload credentials](../reference/glossary.md#upload-credentials) | the root module |
 | `synapse_acl.project` | The project's sharing settings: exactly [`project_acl`](../reference/schemas.md#project.project_acl), plus the service account as administrator | [`project_acl`](../reference/schemas.md#project.project_acl) |
 
 The resources are made in an order that keeps every upload in the bucket, and every upload credential with `sts_acl`'s principals:

@@ -368,14 +368,14 @@ def test_each_sharing_setting_waits_for_the_bucket_to_be_the_upload_destination(
         for r in synapse_plan["configuration"]["root_module"]["resources"]
     }
     # No upload through Synapse lands outside the bucket once anyone else has access
-    assert depends["synapse_acl.sts_folder"] == ["synapse_upload_destination.project"]
+    assert depends["synapse_acl.sts_folder"] == ["synapse_upload_setting.project"]
     # project_acl's principals never inherit access to the sts folder
     assert depends["synapse_acl.project"] == [
-        "synapse_upload_destination.project",
+        "synapse_upload_setting.project",
         "synapse_acl.sts_folder",
     ]
     # Only sts_acl's principals ever get upload credentials
-    assert depends["synapse_upload_destination.sts"] == ["synapse_acl.sts_folder"]
+    assert depends["synapse_upload_setting.sts"] == ["synapse_acl.sts_folder"]
 
 
 def test_the_service_account_is_each_acls_administrator(synapse_plan):

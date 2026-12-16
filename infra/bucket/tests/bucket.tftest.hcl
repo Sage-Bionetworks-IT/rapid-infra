@@ -6,8 +6,8 @@ mock_provider "aws" {}
 mock_provider "synapse" {
   mock_resource "synapse_storage_location" {
     defaults = {
-      created_by          = "3000001"
-      storage_location_id = 42
+      created_by = "3000001"
+      id         = "42"
     }
   }
   mock_resource "synapse_project" {

@@ -6,8 +6,8 @@ mock_provider "synapse" {
   # What Synapse returns for a location the service account makes
   mock_resource "synapse_storage_location" {
     defaults = {
-      created_by          = "3000001"
-      storage_location_id = 42
+      created_by = "3000001"
+      id         = "42"
     }
   }
   # Synapse IDs, which the provider checks where a resource takes one
@@ -69,15 +69,15 @@ run "the_project_and_its_sts_folder_upload_only_to_the_bucket" {
   }
   assert {
     condition = (
-      synapse_upload_destination.project.entity_id == synapse_project.this.id &&
-      synapse_upload_destination.project.locations == tolist([42])
+      synapse_upload_setting.project.entity_id == synapse_project.this.id &&
+      synapse_upload_setting.project.locations == tolist(["42"])
     )
     error_message = "The bucket must be the project's only upload destination"
   }
   assert {
     condition = (
       synapse_folder.sts.name == "sts" && synapse_folder.sts.parent_id == synapse_project.this.id &&
-      synapse_upload_destination.sts.entity_id == synapse_folder.sts.id
+      synapse_upload_setting.sts.entity_id == synapse_folder.sts.id
     )
     error_message = "The sts folder must be at the project's root, with its own upload destination"
   }
@@ -113,15 +113,15 @@ run "the_project_and_the_sts_folder_each_upload_to_their_own_location" {
   override_resource {
     target = synapse_storage_location.bucket
     values = {
-      created_by          = "3000001"
-      storage_location_id = 41
+      created_by = "3000001"
+      id         = "41"
     }
   }
 
   assert {
     condition = (
-      synapse_upload_destination.project.locations == tolist([41]) &&
-      synapse_upload_destination.sts.locations == tolist([42])
+      synapse_upload_setting.project.locations == tolist(["41"]) &&
+      synapse_upload_setting.sts.locations == tolist(["42"])
     )
     error_message = "The project must upload to the non-STS location, and the sts folder to the STS one"
   }
@@ -133,8 +133,8 @@ run "a_location_another_user_made_stops_the_plan" {
   override_resource {
     target = synapse_storage_location.bucket
     values = {
-      created_by          = "3000009"
-      storage_location_id = 41
+      created_by = "3000009"
+      id         = "41"
     }
   }
 
@@ -147,8 +147,8 @@ run "an_sts_location_another_user_made_stops_the_plan" {
   override_resource {
     target = synapse_storage_location.sts
     values = {
-      created_by          = "3000009"
-      storage_location_id = 42
+      created_by = "3000009"
+      id         = "42"
     }
   }
 
