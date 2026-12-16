@@ -35,3 +35,11 @@ variable "buckets" {
     owner_ids = list(string)
   }))
 }
+
+variable "audit" {
+  description = "The provider buckets' audit trail (AUDIT)"
+  type = object({
+    object_lock_mode = string
+    retention_days   = number
+  })
+}

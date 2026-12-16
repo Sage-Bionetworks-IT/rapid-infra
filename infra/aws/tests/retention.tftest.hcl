@@ -8,6 +8,7 @@ variables {
   aws_account             = "111111111111"
   tags                    = {}
   data_store_tags         = {}
+  audit                   = { object_lock_mode = "GOVERNANCE", retention_days = 90 }
   synapse_aws_account_ids = ["325565585839"]
   buckets = {
     rapid-test-a = { service_account_id = "3000001", owner_ids = [] }
@@ -24,5 +25,13 @@ run "bucket_b_dropped" {
     buckets = {
       rapid-test-a = { service_account_id = "3000001", owner_ids = [] }
     }
+  }
+}
+
+run "every_bucket_dropped" {
+  command = plan
+
+  variables {
+    buckets = {}
   }
 }

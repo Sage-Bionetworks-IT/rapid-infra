@@ -1,5 +1,9 @@
-provider "aws" {
+locals {
   region = "us-east-1"
+}
+
+provider "aws" {
+  region = local.region
   # Credentials for any other account fail the plan
   allowed_account_ids = [var.aws_account]
 

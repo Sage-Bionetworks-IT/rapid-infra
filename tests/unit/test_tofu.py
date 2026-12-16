@@ -51,24 +51,55 @@ def _tofu(*args: str, cwd=AWS) -> subprocess.CompletedProcess:
 
 
 @pytest.fixture(scope="module")
-def retention_plan() -> dict:
-    """The plan of tests/retention.tftest.hcl's run bucket_b_dropped, as tofu show -json gives it."""
+def plans() -> dict:
+    """
+    By run, the plans of tests/retention.tftest.hcl's plan runs, each as tofu show -json gives
+    it.
+    """
     init = _tofu("init", "-backend=false", "-input=false", "-lockfile=readonly")
     assert init.returncode == 0, init.stdout + init.stderr
     run = _tofu("test", "-json", "-verbose", "-filter=tests/retention.tftest.hcl")
     assert run.returncode == 0, run.stdout + run.stderr
-    plans = [json.loads(line) for line in run.stdout.splitlines() if '"test_plan"' in line]
-    (plan,) = [m["test_plan"] for m in plans if m.get("type") == "test_plan"]
-    return plan
+    messages = [json.loads(line) for line in run.stdout.splitlines()]
+    return {m["@testrun"]: m["test_plan"] for m in messages if m.get("type") == "test_plan"}
 
 
-def test_a_dropped_bucket_is_forgotten_never_destroyed(retention_plan):
-    actions = {rc["address"]: rc["change"]["actions"] for rc in retention_plan["resource_changes"]}
+def _actions(plan: dict) -> dict:
+    return {rc["address"]: rc["change"]["actions"] for rc in plan["resource_changes"]}
+
+
+def test_a_dropped_bucket_is_forgotten_never_destroyed(plans):
+    actions = _actions(plans["bucket_b_dropped"])
     dropped = {address for address in actions if '"rapid-test-b"' in address}
     # The bucket, its hardening, its CORS and its owner.txt
     assert len(dropped) == 8
     assert {address: actions[address] for address in dropped} == {a: ["forget"] for a in dropped}
     assert not [a for a, act in actions.items() if "delete" in act]
+
+
+def test_with_every_bucket_dropped_the_audit_trail_is_forgotten_too(plans):
+    actions = _actions(plans["every_bucket_dropped"])
+    assert [a for a in actions if a.startswith(("aws_cloudtrail.audit", "module.audit_bucket"))]
+    assert set(map(tuple, actions.values())) == {("forget",)}
+
+
+def test_each_resource_waits_for_what_aws_needs_first(plans):
+    root = plans["bucket_b_dropped"]["configuration"]["root_module"]
+    depends = {r["address"]: r.get("depends_on") for r in root["resources"]}
+    for module in root["module_calls"].values():
+        for r in module["module"]["resources"]:
+            depends[f"module.{r['address']}"] = r.get("depends_on")
+    # S3 refuses a public statement until Block Public Access is on
+    assert depends["module.aws_s3_bucket_policy.this"] == ["aws_s3_bucket_public_access_block.this"]
+    # The policy keeps Synapse's accounts from writing owner.txt
+    assert depends["aws_s3_object.owner_txt"] == ["module.provider_bucket"]
+    # Object Lock needs versioning; the trail needs the policy, and its first log file the lock
+    assert depends["aws_s3_bucket_object_lock_configuration.audit"] == ["module.audit_bucket"]
+    assert depends["aws_s3_bucket_lifecycle_configuration.audit"] == ["module.audit_bucket"]
+    assert depends["aws_cloudtrail.audit"] == [
+        "module.audit_bucket",
+        "aws_s3_bucket_object_lock_configuration.audit",
+    ]
 
 
 def _planned(plan: dict, address: str) -> dict:
@@ -82,9 +113,10 @@ def _planned(plan: dict, address: str) -> dict:
     raise KeyError(address)
 
 
-def test_the_owner_file_deny_covers_exactly_the_keys_synapse_reads_owners_from(retention_plan):
+def test_the_owner_file_deny_covers_exactly_the_keys_synapse_reads_owners_from(plans):
     policy = _planned(
-        retention_plan, 'module.provider_bucket["rapid-test-a"].aws_s3_bucket_policy.this'
+        plans["bucket_b_dropped"],
+        'module.provider_bucket["rapid-test-a"].aws_s3_bucket_policy.this',
     )
     (deny,) = [
         s

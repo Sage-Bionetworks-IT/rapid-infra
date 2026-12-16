@@ -8,6 +8,7 @@ variables {
   aws_account             = "111111111111"
   tags                    = { CostCenter = "RAPID test" }
   data_store_tags         = { VantaContainsUserData = "true" }
+  audit                   = { object_lock_mode = "GOVERNANCE", retention_days = 90 }
   synapse_aws_account_ids = ["325565585839", "222222222222"]
   buckets = {
     rapid-test-a = { service_account_id = "3000001", owner_ids = ["1000001", "2000001"] }
