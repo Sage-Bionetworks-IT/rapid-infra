@@ -46,7 +46,8 @@ INTRO = (
 HOW_TO = (
     "A provider needs one entry in each config file, added in one pull request into the "
     "environment's branch, `dev` or `prod`. Each comment says what its key does, and the "
-    "AwsConfig and SynapseTemplate tables describe every key."
+    "AwsConfig and SynapseTemplate tables describe every key. [Adding a provider]"
+    "(../develop/add-a-provider.md) gives the steps, with the checks to run first."
 )
 PURPOSE = (
     "The keys of `config/aws/{env}.yaml` (AwsConfig) and `config/synapse/{env}.yaml` "
@@ -70,6 +71,10 @@ LINKS = {
     "config/aws/base.yaml": GITHUB + "config/aws/base.yaml",
     "config/aws/{env}.yaml": CONFIG_URL + "/aws",
     "config/synapse/{env}.yaml": CONFIG_URL + "/synapse",
+    "dev": "../develop/deploy.md#environments",
+    "prod": "../develop/deploy.md#environments",
+    "owner.txt": "glossary.md#owner-txt",
+    "sts": "glossary.md#sts-folder",
     "infra/aws": "https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/infra/aws",
     "Errors": "https://docs.aws.amazon.com/lambda/latest/dg/monitoring-metrics-types.html",
 }
@@ -79,6 +84,16 @@ LINKS = {
 WORDS = {
     "AwsConfig": "#awsconfig",
     "SynapseTemplate": "#synapsetemplate",
+    "audit bucket": "glossary.md#audit-bucket",
+    "audit trail": "../how-it-works/access.md#the-audit-trail",
+    "results bucket": "glossary.md#results-bucket",
+    "service account": "glossary.md#service-account",
+    "sharing settings": "glossary.md#sharing-settings",
+    "sidecar": "glossary.md#sidecar",
+    "storage location": "glossary.md#storage-location",
+    "sync pipeline": "../how-it-works/sync.md",
+    "upload credentials": "glossary.md#upload-credentials",
+    "Vanta": "glossary.md#vanta",
 }
 # A description of more words than this keeps only its first sentence in its table cell
 LONG = 30

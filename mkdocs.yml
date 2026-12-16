@@ -10,9 +10,23 @@ site_dir: site
 use_directory_urls: false
 nav:
   - Home: index.md
+  - Contribute data:
+      - Before you start: contribute/index.md
+      - Uploading a batch: contribute/upload-with-other-tools.md
+  - How it works:
+      - how-it-works/index.md
+      - Storage and access: how-it-works/access.md
+      - What Synapse gets: how-it-works/synapse.md
+      - The sync pipeline: how-it-works/sync.md
+  - Develop:
+      - develop/index.md
+      - Adding a provider: develop/add-a-provider.md
+      - Changing the configuration: develop/change-config.md
+      - Deploying: develop/deploy.md
   - Reference:
       - reference/index.md
       - Configuration: reference/schemas.md
+      - Glossary: reference/glossary.md
 theme:
   name: material
   palette:

@@ -188,6 +188,7 @@ def test_the_reference_links_each_code_span_to_what_it_names():
     # The owner's own key first; never the row the span is in
     assert linker.target("bucket_name", "Bucket") == "#bucket.bucket_name"
     assert linker.target("retention_days", "Audit", "retention_days") is None
+    assert linker.text("`dev`") == "[`dev`](../develop/deploy.md#environments)"
 
 
 def test_a_long_description_is_cut_at_a_sentence_outside_code():

@@ -6,7 +6,7 @@ Every key of the two config files. The same schemas are in [rapid-config.schema.
 
 ## Adding a provider
 
-A provider needs one entry in each config file, added in one pull request into the environment's branch, `dev` or `prod`. Each comment says what its key does, and the [AwsConfig](#awsconfig) and [SynapseTemplate](#synapsetemplate) tables describe every key.
+A provider needs one entry in each config file, added in one pull request into the environment's branch, [`dev`](../develop/deploy.md#environments) or [`prod`](../develop/deploy.md#environments). Each comment says what its key does, and the [AwsConfig](#awsconfig) and [SynapseTemplate](#synapsetemplate) tables describe every key. [Adding a provider](../develop/add-a-provider.md) gives the steps, with the checks to run first.
 
 ```yaml
 # An example of a provider's BUCKETS entry in config/aws/{env}.yaml, with every key of a bucket,
@@ -53,15 +53,15 @@ The keys of [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rap
 |---|---|---|---|
 | <a id="awsconfig.aws_account"></a>`AWS_ACCOUNT` (required) | string<br>matches `^[0-9]{12}$` |  | **AWS account.** The AWS account ID the environment deploys to: a deploy with credentials for any other account fails. Example: `"123456789012"`. |
 | <a id="awsconfig.tags"></a>`TAGS` | map of string<br>each value at most 256 characters | `{"CostCenter": "RAPID - ARPA-H - BP01 / 126500"}` | **Tags.** Tags added to every resource. |
-| <a id="awsconfig.data_store_tags"></a>`DATA_STORE_TAGS` | map of string<br>each value matches `^[A-Za-z0-9 +=._:/@-]*$`<br>each value at most 256 characters | `{"VantaContainsUserData": "true", "VantaUserDataStored": "Data provider contributions that can contain controlled access data"}` | **Data store tags.** Tags added to every bucket the stack makes, and to the audit trail: the provider buckets hold contributed data, and the audit trail's log files list its file paths. |
+| <a id="awsconfig.data_store_tags"></a>`DATA_STORE_TAGS` | map of string<br>each value matches `^[A-Za-z0-9 +=._:/@-]*$`<br>each value at most 256 characters | `{"VantaContainsUserData": "true", "VantaUserDataStored": "Data provider contributions that can contain controlled access data"}` | **Data store tags.** Tags added to every bucket the stack makes, and to the [audit trail](../how-it-works/access.md#the-audit-trail): the provider buckets hold contributed data, and the audit trail's log files list its file paths. |
 | <a id="awsconfig.synapse"></a>`SYNAPSE` (required) | object |  | **Synapse.** The Synapse stack the environment works with: its endpoint and its AWS accounts. |
 | <a id="awsconfig.synapse.endpoint"></a>`SYNAPSE.endpoint` (required) | string<br>matches `^https://[^/?#]+$` | `"https://repo-prod.prod.sagebase.org"` | **Endpoint.** The Synapse stack's base URL: its REST API is at `/repo/v1`. Example: `"https://repo-prod.dev.sagebase.org"`. |
 | <a id="awsconfig.synapse.aws_account_ids"></a>`SYNAPSE.aws_account_ids` (required) | array of string<br>at least 1 items<br>no duplicates<br>each matches `^[0-9]{12}$` | `["325565585839"]` | **Synapse's AWS accounts.** The AWS account IDs of the Synapse stacks that read and write the provider buckets for Synapse uploads and downloads: <https://help.synapse.org/docs/Custom-Storage-Locations.2048327803.html> |
-| <a id="awsconfig.sync"></a>`SYNC` (required) | object |  | **Sync.** The sync pipeline, which indexes a batch into its bucket's Synapse project when the batch's sidecar arrives. |
+| <a id="awsconfig.sync"></a>`SYNC` (required) | object |  | **Sync.** The sync pipeline, which indexes a batch into its bucket's Synapse project when the batch's [sidecar](glossary.md#sidecar) arrives. |
 | <a id="awsconfig.sync.sidecar_filename"></a>`SYNC.sidecar_filename` (required) | string<br>matches `^[^/]+$` | `"sidecar.json"` | **Sidecar file name.** The completion sentinel: uploading `<folder>/<sidecar_filename>` indexes everything under `<folder>/`. A sidecar at the bucket's root is ignored. |
 | <a id="awsconfig.sync.max_concurrency"></a>`SYNC.max_concurrency` (required) | integer<br>1 to 1000 | `10` | **Files at once.** The sync Lambdas running at once for one sidecar. Synapse's request rate is the limit. |
 | <a id="awsconfig.sync.tolerated_failure_percentage"></a>`SYNC.tolerated_failure_percentage` (required) | number<br>0 to 100 | `0` | **Tolerated failures.** The percentage of a batch's files that may fail to index before its run fails. 0 fails the run on any failure. |
-| <a id="awsconfig.sync.results_retention_days"></a>`SYNC.results_retention_days` (required) | integer<br>at least 1 | `90` | **Results retention.** Days each run's per-file results are kept in the results bucket. |
+| <a id="awsconfig.sync.results_retention_days"></a>`SYNC.results_retention_days` (required) | integer<br>at least 1 | `90` | **Results retention.** Days each run's per-file results are kept in the [results bucket](glossary.md#results-bucket). |
 | <a id="awsconfig.alarm_email"></a>`ALARM_EMAIL` (required) | string<br>matches `^([^@\s]+@[^@\s]+)?$` | `""` | **Alarm email.** Where the alarms are emailed: a failed sync run, a sidecar event the pipeline could not start a run for, and a Lambda error. Example: `"aws-rapid-dev@sagebase.org"`. |
 | <a id="awsconfig.lambda_error_alarms"></a>`LAMBDA_ERROR_ALARMS` (required) | object |  | **Lambda error alarms.** Every Lambda function has an [`Errors`](https://docs.aws.amazon.com/lambda/latest/dg/monitoring-metrics-types.html) alarm, which Vanta requires. |
 | <a id="awsconfig.lambda_error_alarms.errors_per_5_minutes"></a>`LAMBDA_ERROR_ALARMS.errors_per_5_minutes` (required) | integer<br>at least 1 | `1` | **Errors per 5 minutes.** The alarm goes off when a function has at least this many errors in 5 minutes. |
@@ -71,10 +71,10 @@ The keys of [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rap
 ???+ note "Details"
 
     [`DATA_STORE_TAGS`](#awsconfig.data_store_tags)
-    :   The compliance tool Vanta reads them to classify the data.
+    :   The compliance tool [Vanta](glossary.md#vanta) reads them to classify the data.
 
     [`SYNAPSE.endpoint`](#awsconfig.synapse.endpoint)
-    :   CI checks each service account's token there before it plans, sets up each project there, and the sync pipeline indexes there.
+    :   CI checks each [service account](glossary.md#service-account)'s token there before it plans, sets up each project there, and the [sync pipeline](../how-it-works/sync.md) indexes there.
 
     [`SYNC`](#awsconfig.sync)
     :   Each file becomes a Synapse file at the same path as its S3 key, pointing at the S3 object: no data is copied. The pipeline signs in to Synapse as the bucket's service account.
@@ -84,9 +84,9 @@ The keys of [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rap
 
 ### Audit
 
-**Audit.** [`AUDIT`](#awsconfig.audit): the audit trail of the buckets that hold controlled data.
+**Audit.** [`AUDIT`](#awsconfig.audit): the [audit trail](../how-it-works/access.md#the-audit-trail) of the buckets that hold controlled data.
 
-- CloudTrail records every read and write of the objects of the provider buckets, their S3 data events, in the stack's audit bucket, which S3 Object Lock keeps from any change or delete for [`retention_days`](#audit.retention_days).
+- CloudTrail records every read and write of the objects of the provider buckets, their S3 data events, in the stack's [audit bucket](glossary.md#audit-bucket), which S3 Object Lock keeps from any change or delete for [`retention_days`](#audit.retention_days).
 - The audit bucket is a stand-in for delivering these events to log-central, which IT-5276 tracks (PSI-258 REQ-06).
 
 | Field | Type | Default | Description |
@@ -108,8 +108,8 @@ Values of [`object_lock_mode`](#audit.object_lock_mode):
 | Field | Type | Description |
 |---|---|---|
 | <a id="bucket.bucket_name"></a>`bucket_name` (required) | string<br>matches `^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$` | **Bucket name.** The S3 bucket's name, unique across S3, following S3's naming rules without dots. [`config/synapse/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/config/synapse) refers to the bucket by this name. Example: `"rapid-dev-provider-example"`. |
-| <a id="bucket.service_account_id"></a>`service_account_id` (required) | string<br>matches `^[0-9]+$` | **Service account.** The Synapse user ID of the service account that sets up the bucket's Synapse project after each deploy, written to `owner.txt`. Example: `"3631461"`. |
-| <a id="bucket.synapse_owners"></a>`synapse_owners` | [Principals](#principals) | **owner.txt.** The principals in the bucket's `owner.txt`, who may create a Synapse storage location on the bucket. |
+| <a id="bucket.service_account_id"></a>`service_account_id` (required) | string<br>matches `^[0-9]+$` | **Service account.** The Synapse user ID of the [service account](glossary.md#service-account) that sets up the bucket's Synapse project after each deploy, written to [`owner.txt`](glossary.md#owner-txt). Example: `"3631461"`. |
+| <a id="bucket.synapse_owners"></a>`synapse_owners` | [Principals](#principals) | **owner.txt.** The principals in the bucket's [`owner.txt`](glossary.md#owner-txt), who may create a Synapse [storage location](glossary.md#storage-location) on the bucket. |
 
 ???+ note "Details"
 
@@ -143,7 +143,7 @@ user_ids: [2000001]
 
 **Synapse template.** [`config/synapse/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/config/synapse): the Synapse resources of an environment, as [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/config/aws) declares its AWS resources.
 
-- CI sets up each project after each deploy, as its bucket's service account.
+- CI sets up each project after each deploy, as its bucket's [service account](glossary.md#service-account).
 - An empty file has no projects.
 
 | Field | Type | Default | Description |
@@ -154,16 +154,16 @@ user_ids: [2000001]
 
 **Project.** A provider's Synapse project, whose only upload destination is its bucket.
 
-- CI sets the project up as the bucket's service account after each deploy.
+- CI sets the project up as the bucket's [service account](glossary.md#service-account) after each deploy.
 - A project made by hand stores uploads in Synapse's default storage until CI sets it up.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | <a id="project.name"></a>`name` (required) | string<br>matches `^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$` |  | **Name.** The Synapse project's name, unique in the template. Example: `"RAPID dev provider example"`. |
 | <a id="project.bucket"></a>`bucket` (required) | string |  | **Bucket.** The project's bucket, `$ref.BucketName.<bucket_name>`: the environment's [`BUCKETS`](#awsconfig.buckets) entry with that [`bucket_name`](#bucket.bucket_name). A bucket has one project. Example: `"$ref.BucketName.rapid-dev-provider-example"`. |
-| <a id="project.sts_folder"></a>`sts_folder` | string<br>matches `^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$` | `"sts"` | **STS folder.** The name of the folder that issues upload credentials. |
-| <a id="project.project_acl"></a>`project_acl` | [Acl](#acl) |  | **Project sharing settings.** The project's sharing settings, which each apply makes Synapse match exactly (an exclusive ACL). |
-| <a id="project.sts_acl"></a>`sts_acl` | [Acl](#acl) |  | **STS folder sharing settings.** The `sts` folder's own sharing settings, which each apply makes Synapse match exactly before it sets the folder's STS location. |
+| <a id="project.sts_folder"></a>`sts_folder` | string<br>matches `^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$` | `"sts"` | **STS folder.** The name of the folder that issues [upload credentials](glossary.md#upload-credentials). |
+| <a id="project.project_acl"></a>`project_acl` | [Acl](#acl) |  | **Project sharing settings.** The project's [sharing settings](glossary.md#sharing-settings), which each apply makes Synapse match exactly (an exclusive ACL). |
+| <a id="project.sts_acl"></a>`sts_acl` | [Acl](#acl) |  | **STS folder sharing settings.** The [`sts`](glossary.md#sts-folder) folder's own sharing settings, which each apply makes Synapse match exactly before it sets the folder's STS location. |
 
 ???+ note "Details"
 
@@ -174,7 +174,7 @@ user_ids: [2000001]
     :   Matches `^\$ref\.BucketName\.[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`.
 
     [`sts_folder`](#project.sts_folder)
-    :   The folder is empty, at the project's root, with an STS storage location on the whole bucket. The principals that [`sts_acl`](#project.sts_acl) gives [`edit_delete`](#acl.edit_delete) get read-write STS (temporary AWS) credentials from the folder.
+    :   The folder is empty, at the project's root, with an STS [storage location](glossary.md#storage-location) on the whole bucket. The principals that [`sts_acl`](#project.sts_acl) gives [`edit_delete`](#acl.edit_delete) get read-write STS (temporary AWS) credentials from the folder.
 
     [`project_acl`](#project.project_acl)
     :   [`view`](#acl.view) lets a principal see the project and its folders. None: only the service account has access.
@@ -184,11 +184,11 @@ user_ids: [2000001]
 
 ### Acl
 
-**Sharing settings.** Synapse sharing settings, by permission level: the levels of Synapse's sharing dialog, each with the principals that get it.
+**Sharing settings.** Synapse [sharing settings](glossary.md#sharing-settings), by permission level: the levels of Synapse's sharing dialog, each with the principals that get it.
 
-- Each apply makes the project's or `sts` folder's own sharing settings match these exactly (an exclusive ACL).
+- Each apply makes the project's or [`sts`](glossary.md#sts-folder) folder's own sharing settings match these exactly (an exclusive ACL).
 - Each principal gets exactly its level's access types.
-- Every other principal, such as anyone shared by hand or public access, is removed, except the service account, which keeps the administrator access it created the project with.
+- Every other principal, such as anyone shared by hand or public access, is removed, except the [service account](glossary.md#service-account), which keeps the administrator access it created the project with.
 - A principal is under one level only, and the service account under none.
 
 | Field | Type | Description |
