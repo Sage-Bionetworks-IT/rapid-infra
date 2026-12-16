@@ -90,6 +90,12 @@ def s3(monkeypatch):
 
 
 @pytest.fixture
+def no_credentials(monkeypatch):
+    """Fails the test if contribute() asks Synapse for upload credentials."""
+    monkeypatch.setattr(contribute, "Folder", lambda id: pytest.fail("got upload credentials"))
+
+
+@pytest.fixture
 def batch(tmp_path):
     (tmp_path / "nested").mkdir()
     (tmp_path / "a.txt").write_text("a")
@@ -112,6 +118,29 @@ def test_leaves_out_hidden_files(s3, batch):
     (batch / "nested" / ".hidden" / "c.txt").write_text("c")
     contribute.contribute(SYN, "syn123", batch, "src-1/batch1")
     assert [key for _, key, _ in s3.uploads] == ["src-1/batch1/a.txt", "src-1/batch1/nested/b.txt"]
+
+
+@pytest.mark.parametrize("folder", ["missing", "empty", "hidden-only"])
+def test_a_folder_with_no_file_to_upload_fails_before_any_credentials(
+    no_credentials, tmp_path, folder
+):
+    local_dir = tmp_path / folder
+    if folder != "missing":
+        local_dir.mkdir()
+    if folder == "hidden-only":
+        (local_dir / ".DS_Store").write_text("x")
+    match = "is not a folder" if folder == "missing" else "has no file to upload"
+    with pytest.raises(ValueError, match=match):
+        contribute.contribute(SYN, "syn123", local_dir, "src-1/batch1")
+
+
+def test_a_file_named_owner_txt_fails_the_batch_before_any_credentials(no_credentials, batch):
+    (batch / "nested" / "owner.txt").write_text("someone")
+    (batch / "study_owner.txt").write_text("a name that only ends in owner.txt")
+    with pytest.raises(ValueError, match="refuses any upload named owner.txt") as raised:
+        contribute.contribute(SYN, "syn123", batch, "src-1/batch1")
+    assert "nested/owner.txt" in str(raised.value)
+    assert "study_owner.txt" not in str(raised.value)
 
 
 def test_the_mock_data_goes_to_the_dev_project_its_service_account_made():

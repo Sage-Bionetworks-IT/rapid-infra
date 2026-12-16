@@ -12,7 +12,9 @@ which Synapse requires for read-write STS credentials. Logs in with SYNAPSE_AUTH
 ~/.synapseConfig.
 
 Uploads never replace a file: each is created only where no object is (If-None-Match: *), as the
-bucket requires. Run again, the command skips the files already in the bucket.
+bucket requires. Run again, the command skips the files already in the bucket. A folder with no
+file to upload, or with a file named owner.txt (which the bucket refuses from any upload), fails
+before anything is uploaded.
 """
 
 import argparse
@@ -35,8 +37,25 @@ def contribute(syn, sts_folder_id: str, local_dir, prefix: str) -> str:
     local_dir, prefix = Path(local_dir), prefix.strip("/")
     if not prefix:
         raise ValueError("The batch location must not be the bucket root")
+    if not local_dir.is_dir():
+        raise ValueError(f"{local_dir} is not a folder")
 
-    # 1. Get read-write STS credentials from the STS folder (valid 12 hours)
+    # 1. Find every file, keeping its relative path, but no hidden file such as .DS_Store
+    files = sorted(
+        p
+        for p in local_dir.rglob("*")
+        if p.is_file() and not any(part.startswith(".") for part in p.relative_to(local_dir).parts)
+    )
+    if not files:
+        raise ValueError(f"{local_dir} has no file to upload")
+    # DenySynapseOwnerFileWrite (infra/storage.py) refuses an upload of owner.txt under any prefix
+    owner_files = [str(p) for p in files if p.name == "owner.txt"]
+    if owner_files:
+        raise ValueError(
+            f"The bucket refuses any upload named owner.txt: rename {', '.join(owner_files)}"
+        )
+
+    # 2. Get read-write STS credentials from the STS folder (valid 12 hours)
     token = Folder(id=sts_folder_id).get_sts_storage_token(
         permission="read_write", output_format="json", synapse_client=syn
     )
@@ -48,12 +67,7 @@ def contribute(syn, sts_folder_id: str, local_dir, prefix: str) -> str:
     )
     bucket = token["bucket"]
 
-    # 2. Upload every file, keeping its relative path, but no hidden file such as .DS_Store
-    files = sorted(
-        p
-        for p in local_dir.rglob("*")
-        if p.is_file() and not any(part.startswith(".") for part in p.relative_to(local_dir).parts)
-    )
+    # 3. Upload every file, keeping its relative path
     for path in files:
         key = f"{prefix}/{path.relative_to(local_dir).as_posix()}"
         if _create(s3, path, bucket, key):

@@ -39,6 +39,7 @@ Write only inside the batch's folder, [`s3://<bucket>/<sourceId>/<batchId>/`](ht
 === "contribute.py"
 
     [`tools/contribute.py`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/contribute.py) gets the credentials and uploads every file of a local folder with both settings. It leaves out hidden files, skips a file already in the bucket, and sends a large file in parts.
+    It stops before getting the credentials when the folder has no file to upload, or has a file named [`owner.txt`](../reference/glossary.md#owner-txt), which the bucket refuses from any upload.
 
     1. Download [`contribute.py`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/contribute.py) and [`requirements.txt`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/requirements.txt), then install what the script needs:
 
