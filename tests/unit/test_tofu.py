@@ -71,15 +71,16 @@ def _actions(plan: dict) -> dict:
 def test_a_dropped_bucket_is_forgotten_never_destroyed(plans):
     actions = _actions(plans["bucket_b_dropped"])
     dropped = {address for address in actions if '"rapid-test-b"' in address}
-    # The bucket, its hardening, its CORS and its owner.txt
-    assert len(dropped) == 8
+    # The bucket, its hardening, its CORS, its owner.txt and its EventBridge notification
+    assert len(dropped) == 9
     assert {address: actions[address] for address in dropped} == {a: ["forget"] for a in dropped}
     assert not [a for a, act in actions.items() if "delete" in act]
 
 
-def test_with_every_bucket_dropped_the_audit_trail_is_forgotten_too(plans):
+def test_with_every_bucket_dropped_the_audit_trail_and_sync_pipeline_are_forgotten_too(plans):
     actions = _actions(plans["every_bucket_dropped"])
     assert [a for a in actions if a.startswith(("aws_cloudtrail.audit", "module.audit_bucket"))]
+    assert [a for a in actions if a.startswith("module.sync_pipeline[0].aws_sfn_state_machine")]
     assert set(map(tuple, actions.values())) == {("forget",)}
 
 
@@ -100,6 +101,8 @@ def test_each_resource_waits_for_what_aws_needs_first(plans):
         "module.audit_bucket",
         "aws_s3_bucket_object_lock_configuration.audit",
     ]
+    # A bucket's EventBridge notification needs the bucket
+    assert root["module_calls"]["sync_pipeline"]["depends_on"] == ["module.provider_bucket"]
 
 
 def _planned(plan: dict, address: str) -> dict:

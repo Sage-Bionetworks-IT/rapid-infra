@@ -29,8 +29,11 @@ variable "synapse_aws_account_ids" {
 variable "buckets" {
   description = "The provider buckets (BUCKETS), by bucket_name"
   type = map(object({
-    # The Synapse user that creates the bucket's storage locations, so owner.txt lists it
+    # The Synapse user that creates the bucket's storage locations, so owner.txt lists it, and
+    # that the sync pipeline signs in as
     service_account_id = string
+    # The bucket's Synapse project (config/synapse/), which the sync pipeline indexes into
+    project_name = string
     # owner.txt's other principals: synapse_owners' team IDs, then its user IDs
     owner_ids = list(string)
   }))
@@ -41,5 +44,33 @@ variable "audit" {
   type = object({
     object_lock_mode = string
     retention_days   = number
+  })
+}
+
+variable "sync" {
+  description = "How the sync pipeline indexes a batch (SYNC)"
+  type = object({
+    sidecar_filename             = string
+    max_concurrency              = number
+    tolerated_failure_percentage = number
+    results_retention_days       = number
+  })
+}
+
+variable "alarm_email" {
+  description = "Where the sync pipeline's alarms are emailed (ALARM_EMAIL); empty for no email"
+  type        = string
+}
+
+variable "lambda_errors_per_5_minutes" {
+  description = "The errors in 5 minutes at which a Lambda function's Errors alarm goes off (LAMBDA_ERROR_ALARMS)"
+  type        = number
+}
+
+variable "lambda_zips" {
+  description = "The sync pipeline's Lambda bundles, which infra/deploy.sh builds"
+  type = object({
+    prepare = string
+    sync    = string
   })
 }
