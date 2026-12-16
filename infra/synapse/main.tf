@@ -4,7 +4,9 @@
 #   destination, so nothing uploaded through Synapse lands outside the bucket;
 # - the sts folder, empty, with an STS location on the whole bucket as its only upload
 #   destination: its principals with edit and delete access get read-write STS credentials
-#   (upload credentials) for the bucket.
+#   (upload credentials) for the bucket;
+# - the sharing settings of the project and of the sts folder, exactly project_acl's and
+#   sts_acl's, set once the bucket is the project's upload destination.
 #
 # The bucket's owner.txt (infra/aws) lists the service account, which Synapse checks when it
 # makes a storage location. Only a storage location's creator may register files in it, which is
@@ -77,10 +79,62 @@ resource "synapse_storage_location" "sts" {
   }
 }
 
-# Synapse puts an STS location only on an empty folder, as its only location
+# Synapse puts an STS location only on an empty folder, as its only location. It waits for the
+# folder's own sharing settings, so only sts_acl's principals ever get upload credentials
 resource "synapse_upload_destination" "sts" {
+  entity_id  = synapse_folder.sts.id
+  locations  = [synapse_storage_location.sts.storage_location_id]
+  depends_on = [synapse_acl.sts_folder]
+
+  lifecycle {
+    destroy = false
+  }
+}
+
+# Each sharing setting is exactly its config's, plus the service account as administrator: a
+# synapse_acl is the entity's whole ACL, so anyone shared by hand, or public access, is removed
+# by the next apply, and the service account keeps the access every apply needs. Config never
+# lists the service account (src/synapse_template.py)
+locals {
+  # PERMISSIONS["admin"] in src/synapse_template.py
+  administrator = ["READ", "DOWNLOAD", "CREATE", "UPDATE", "DELETE", "CHANGE_PERMISSIONS", "CHANGE_SETTINGS", "MODERATE"]
+  service_account_access = {
+    principal_id = var.service_account_id
+    access_type  = local.administrator
+  }
+}
+
+# The sts folder's own sharing settings, set only once the bucket is the project's upload
+# destination
+resource "synapse_acl" "sts_folder" {
   entity_id = synapse_folder.sts.id
-  locations = [synapse_storage_location.sts.storage_location_id]
+  dynamic "resource_access" {
+    for_each = concat([local.service_account_access], var.sts_acl)
+    content {
+      principal_id = resource_access.value.principal_id
+      access_type  = resource_access.value.access_type
+    }
+  }
+  depends_on = [synapse_upload_destination.project]
+
+  lifecycle {
+    destroy = false
+  }
+}
+
+# The project's sharing settings, set only once the bucket is its upload destination, so no
+# upload through Synapse lands outside the bucket, and once the sts folder has its own, so
+# project_acl's principals never inherit access to the sts folder
+resource "synapse_acl" "project" {
+  entity_id = synapse_project.this.id
+  dynamic "resource_access" {
+    for_each = concat([local.service_account_access], var.project_acl)
+    content {
+      principal_id = resource_access.value.principal_id
+      access_type  = resource_access.value.access_type
+    }
+  }
+  depends_on = [synapse_upload_destination.project, synapse_acl.sts_folder]
 
   lifecycle {
     destroy = false

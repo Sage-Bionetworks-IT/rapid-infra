@@ -52,3 +52,19 @@ variable "sts_folder" {
   description = "The name of the project's folder that issues upload credentials"
   type        = string
 }
+
+variable "project_acl" {
+  description = "The project's sharing settings: each principal's access types, from project_acl's levels"
+  type = list(object({
+    principal_id = string
+    access_type  = list(string)
+  }))
+}
+
+variable "sts_acl" {
+  description = "The sts folder's sharing settings: each principal's access types, from sts_acl's levels"
+  type = list(object({
+    principal_id = string
+    access_type  = list(string)
+  }))
+}

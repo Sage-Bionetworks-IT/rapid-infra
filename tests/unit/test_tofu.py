@@ -2,8 +2,9 @@
 The OpenTofu root modules under infra/: every resource is kept in AWS when config drops it, and
 the plans that tofu test makes show it.
 
-Needs tofu (the version in infra/aws/versions.tf) on PATH: the tests run `tofu test` with mock
-providers, which needs no credentials.
+Needs tofu (the version in infra/aws/versions.tf) on PATH, and TF_CLI_CONFIG_FILE from
+infra/synapse-provider.sh: the tests run `tofu test` with mock providers, which needs no
+credentials.
 """
 
 import fnmatch
@@ -13,9 +14,11 @@ import subprocess
 
 import pytest
 
+from src.synapse_template import PERMISSIONS
 from tests.conftest import ROOT
 
 AWS = ROOT / "infra" / "aws"
+SYNAPSE = ROOT / "infra" / "synapse"
 RESOURCE = re.compile(r'^resource\s+"([^"]+)"\s+"([^"]+)"\s*\{', re.MULTILINE)
 
 
@@ -146,3 +149,41 @@ def test_the_synapse_provider_build_is_the_version_the_root_requires_and_locks()
     assert f'version     = "{version}"' in lock
     # linux_amd64 for CI and darwin_arm64 for Apple-silicon laptops
     assert len(re.findall(r'"h1:', lock)) == 2
+
+
+@pytest.fixture(scope="module")
+def synapse_plan() -> dict:
+    """
+    A plan of the Synapse root's tests (tests/project.tftest.hcl), with the provider from
+    infra/synapse-provider.sh's mirror, which TF_CLI_CONFIG_FILE names.
+    """
+    init = _tofu("init", "-backend=false", "-input=false", "-lockfile=readonly", cwd=SYNAPSE)
+    assert init.returncode == 0, init.stdout + init.stderr
+    run = _tofu("test", "-json", "-verbose", "-filter=tests/project.tftest.hcl", cwd=SYNAPSE)
+    assert run.returncode == 0, run.stdout + run.stderr
+    messages = [json.loads(line) for line in run.stdout.splitlines()]
+    plans = {m["@testrun"]: m["test_plan"] for m in messages if m.get("type") == "test_plan"}
+    return plans["each_sharing_setting_is_its_configs_plus_the_service_account_as_administrator"]
+
+
+def test_each_sharing_setting_waits_for_the_bucket_to_be_the_upload_destination(synapse_plan):
+    depends = {
+        r["address"]: r.get("depends_on")
+        for r in synapse_plan["configuration"]["root_module"]["resources"]
+    }
+    # No upload through Synapse lands outside the bucket once anyone else has access
+    assert depends["synapse_acl.sts_folder"] == ["synapse_upload_destination.project"]
+    # project_acl's principals never inherit access to the sts folder
+    assert depends["synapse_acl.project"] == [
+        "synapse_upload_destination.project",
+        "synapse_acl.sts_folder",
+    ]
+    # Only sts_acl's principals ever get upload credentials
+    assert depends["synapse_upload_destination.sts"] == ["synapse_acl.sts_folder"]
+
+
+def test_the_service_account_is_each_acls_administrator(synapse_plan):
+    resources = synapse_plan["planned_values"]["root_module"]["resources"]
+    for acl in [r for r in resources if r["type"] == "synapse_acl"]:
+        access = {a["principal_id"]: a["access_type"] for a in acl["values"]["resource_access"]}
+        assert sorted(access["3000001"]) == sorted(PERMISSIONS["admin"]), acl["address"]
