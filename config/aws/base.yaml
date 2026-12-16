@@ -15,6 +15,9 @@ DATA_STORE_TAGS:
   VantaUserDataStored: Data provider contributions that can contain controlled access data
 
 SYNAPSE:
+  # The Synapse stack's base URL: /repo/v1 is its API. CI sets up each project there, and the sync
+  # pipeline indexes there
+  endpoint: https://repo-prod.prod.sagebase.org
   # The Synapse stacks' AWS accounts, which read/write the buckets for Synapse uploads and
   # downloads. https://help.synapse.org/docs/Custom-Storage-Locations.2048327803.html
   aws_account_ids: ["325565585839"]

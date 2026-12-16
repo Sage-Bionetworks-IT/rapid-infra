@@ -95,7 +95,10 @@ def test_the_sidecar_is_a_file_name_and_the_alarm_email_an_address_or_empty():
     config = _validator("AwsConfig")
     base = {
         "AWS_ACCOUNT": "123456789012",
-        "SYNAPSE": {"aws_account_ids": ["325565585839"]},
+        "SYNAPSE": {
+            "endpoint": "https://repo-prod.prod.sagebase.org",
+            "aws_account_ids": ["325565585839"],
+        },
         "SYNC": defaults,
         "ALARM_EMAIL": "",
         "LAMBDA_ERROR_ALARMS": {"errors_per_5_minutes": 1},
@@ -112,3 +115,16 @@ def test_the_sidecar_is_a_file_name_and_the_alarm_email_an_address_or_empty():
 def test_the_schema_files_are_json_with_a_draft_07_schema_each():
     for path in sorted(Path("schema/src").glob("*.schema.json")):
         assert json.loads(path.read_text())["$schema"] == config_schema.DRAFT_07, path
+
+
+def test_the_synapse_endpoint_is_an_https_base_url():
+    endpoint = DEFINITIONS["AwsConfig"]["properties"]["SYNAPSE"]["properties"]["endpoint"]
+    validator = Draft7Validator(endpoint)
+    endpoints = {
+        "https://repo-prod.prod.sagebase.org": True,
+        "http://repo-prod.prod.sagebase.org": False,
+        "https://repo-prod.prod.sagebase.org/repo/v1": False,
+        "https://repo-prod.prod.sagebase.org/": False,
+    }
+    for value, valid in endpoints.items():
+        assert validator.is_valid(value) == valid, value

@@ -1,10 +1,11 @@
-# Reusable: deploy one environment to its AWS account with OpenTofu (infra/deploy.sh), then set up
-# each bucket's Synapse project. It deploys nothing until the repository variable
-# TOFU_DEPLOY_ENABLED is true.
+# Reusable: deploy one environment with OpenTofu (infra/deploy.sh): its AWS resources, then each
+# bucket's Synapse project, as the bucket's service account. It deploys nothing until the
+# repository variable TOFU_DEPLOY_ENABLED is true.
 #
-# - plan: plans the environment's AWS resources and writes the plan to the job summary. It runs
-#   in the GitHub environment <env>-plan, whose branch policy is the environment's branch
-# - apply: applies exactly that plan, then sets up the Synapse projects. It runs in the GitHub
+# - plan: plans the AWS resources and each bucket's Synapse project, and writes each plan to the
+#   job summary. It runs in the GitHub environment <env>-plan, whose branch policy is the
+#   environment's branch
+# - apply: only when a plan changes something. It applies exactly those plans, in the GitHub
 #   environment <env>, whose required reviewers approve it first ("Review deployments")
 #
 # Both jobs assume the environment's deploy role through GitHub's OIDC token: its subject is
@@ -44,6 +45,8 @@ jobs:
     permissions:
       id-token: write
       contents: read
+    outputs:
+      changes: ${{ steps.plan.outputs.aws_changes == 'true' || steps.plan.outputs.synapse_changes == 'true' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
@@ -56,6 +59,11 @@ jobs:
         with:
           tofu_version_file: .opentofu-version
           tofu_wrapper: false
+      # Builds the Synapse provider (infra/synapse-provider.sh)
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # v6.5.0
+        with:
+          go-version: "1.25.8"
+          cache: false
       - run: pip install -r requirements.txt
       - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708  # v5.1.1
         with:
@@ -63,22 +71,27 @@ jobs:
           role-to-assume: ${{ inputs.role-to-assume }}
           role-session-name: ${{ inputs.role-session-name }}
           role-duration-seconds: ${{ inputs.role-duration-seconds }}
-      - run: infra/deploy.sh plan ${{ inputs.environment }}
+      # A Synapse project that fails to plan fails the job only once every plan is made, and the
+      # other plans are applied
+      - id: plan
+        run: infra/deploy.sh plan ${{ inputs.environment }}
         env:
           OPENTOFU_ENFORCE_GPG_VALIDATION: "true"
+          GOTOOLCHAIN: local
           SYNAPSE_SERVICE_ACCOUNT_TOKENS: ${{ secrets.SYNAPSE_SERVICE_ACCOUNT_TOKENS }}
-      # The plan file is encrypted with the environment's state key; the repo is public, so it is
-      # kept for a day only
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+      # Each plan file is encrypted with the environment's state key; the repo is public, so they
+      # are kept for a day only
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: plan-${{ inputs.environment }}
           path: build/${{ inputs.environment }}/
           retention-days: 1
 
-  # Runs after every plan: the Synapse setup has no plan, so it applies at every deploy, and a
-  # maintainer approves each one
+  # A push that changes nothing asks for no approval
   apply:
     needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.changes == 'true' }}
     runs-on: ubuntu-latest
     environment: ${{ inputs.environment }}
     permissions:
@@ -96,7 +109,11 @@ jobs:
         with:
           tofu_version_file: .opentofu-version
           tofu_wrapper: false
-      - run: pip install -r requirements.txt -r tools/requirements.txt
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # v6.5.0
+        with:
+          go-version: "1.25.8"
+          cache: false
+      - run: pip install -r requirements.txt
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
         with:
           name: plan-${{ inputs.environment }}
@@ -110,13 +127,5 @@ jobs:
       - run: infra/deploy.sh apply ${{ inputs.environment }}
         env:
           OPENTOFU_ENFORCE_GPG_VALIDATION: "true"
+          GOTOOLCHAIN: local
           SYNAPSE_SERVICE_ACCOUNT_TOKENS: ${{ secrets.SYNAPSE_SERVICE_ACCOUNT_TOKENS }}
-      # The Synapse template's projects, on the buckets the apply just made or kept (so every
-      # bucket and its owner.txt exist). Idempotent, so a failed run is fixed by "Re-run failed
-      # jobs". SYNAPSE_AUTH_TOKEN is the PAT of the buckets' service account
-      - run: >-
-          python tools/setup_synapse_projects.py
-          --template config/synapse/${{ inputs.environment }}.yaml
-          --tofu-outputs build/${{ inputs.environment }}/outputs.json
-        env:
-          SYNAPSE_AUTH_TOKEN: ${{ secrets.SYNAPSE_AUTH_TOKEN }}

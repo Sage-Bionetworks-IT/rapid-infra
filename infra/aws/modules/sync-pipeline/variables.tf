@@ -21,6 +21,11 @@ variable "buckets" {
   }))
 }
 
+variable "synapse_endpoint" {
+  description = "The Synapse stack's base URL, which the Synapse steps sign in to"
+  type        = string
+}
+
 variable "sync" {
   description = "How the pipeline indexes a batch (SYNC)"
   type = object({

@@ -28,7 +28,12 @@ case "$*" in
   *" show "*) echo "the plan" ;;
 esac
 """,
-    "python": 'case "$*" in *src.tokens*) exit "${TOKENS_RC:-0}" ;; esac',
+    "python": """
+case "$*" in
+  *src.tokens*) exit "${TOKENS_RC:-0}" ;;
+  *src.projects*) exit "${PROJECTS_RC:-0}" ;;
+esac
+""",
 }
 
 
@@ -37,6 +42,10 @@ def repo(tmp_path):
     """A copy of infra/deploy.sh with dev's config, and the stand-ins first on PATH."""
     (tmp_path / "infra").mkdir()
     shutil.copy(ROOT / "infra" / "deploy.sh", tmp_path / "infra")
+    # The Synapse provider's build, which the deploy runs first
+    build = tmp_path / "infra" / "synapse-provider.sh"
+    build.write_text('#!/usr/bin/env bash\necho "synapse-provider.sh $*" >> "$LOG"\necho "true"\n')
+    build.chmod(0o755)
     (tmp_path / "config" / "aws").mkdir(parents=True)
     (tmp_path / "config" / "aws" / "dev.yaml").write_text("")
     bin_dir = tmp_path / "bin"
@@ -80,23 +89,26 @@ def test_plan_renders_the_config_checks_the_tokens_then_plans(repo):
     build = repo / "build" / "dev"
     assert _commands(calls) == [
         "aws sts get-caller-identity",
+        "synapse-provider.sh " + str(repo / "build" / "providers"),
         "tofu init",
         "python -m src.tfvars",
         "python -m src.tokens",
         "tofu plan",
         "tofu show",
+        "python -m src.projects",
     ]
-    assert f"-backend-config=bucket=rapid-dev-tofu-state-{ACCOUNT}" in calls[1]
-    assert "-backend-config=key=aws/dev.tfstate" in calls[1] and "-lockfile=readonly" in calls[1]
-    assert f"-out={build}/aws.tfplan" in calls[4] and "-detailed-exitcode" in calls[4]
-    assert (repo / "github_output").read_text() == "changes=true\n"
+    assert f"-backend-config=bucket=rapid-dev-tofu-state-{ACCOUNT}" in calls[2]
+    assert "-backend-config=key=aws/dev.tfstate" in calls[2] and "-lockfile=readonly" in calls[2]
+    assert f"-out={build}/aws.tfplan" in calls[5] and "-detailed-exitcode" in calls[5]
+    assert calls[7].endswith(f"src.projects plan dev {build}")
+    assert (repo / "github_output").read_text() == "aws_changes=true\n"
     assert "the plan" in (repo / "summary.md").read_text()
 
 
 def test_a_plan_with_no_change_says_so(repo):
     done, _ = _run(repo, "plan", "dev", PLAN_RC="0")
     assert done.returncode == 0, done.stderr
-    assert (repo / "github_output").read_text() == "changes=false\n"
+    assert (repo / "github_output").read_text() == "aws_changes=false\n"
 
 
 def test_a_missing_token_stops_the_plan_before_it_plans(repo):
@@ -105,9 +117,16 @@ def test_a_missing_token_stops_the_plan_before_it_plans(repo):
     assert "tofu plan" not in _commands(calls)
 
 
-def test_a_failed_plan_fails(repo):
-    done, _ = _run(repo, "plan", "dev", PLAN_RC="1")
+def test_a_failed_plan_fails_before_any_synapse_plan(repo):
+    done, calls = _run(repo, "plan", "dev", PLAN_RC="1")
     assert done.returncode == 1
+    assert "python -m src.projects" not in _commands(calls)
+
+
+def test_a_failed_synapse_plan_fails_after_the_aws_plans_changes_are_out(repo):
+    done, _ = _run(repo, "plan", "dev", PLAN_RC="2", PROJECTS_RC="1")
+    assert done.returncode == 1
+    assert (repo / "github_output").read_text() == "aws_changes=true\n"
 
 
 def test_an_environment_without_config_stops_before_any_call(repo):
@@ -124,24 +143,26 @@ def test_apply_applies_the_saved_plan_puts_the_tokens_then_plans_again(repo):
     assert done.returncode == 0, done.stderr
     assert _commands(calls) == [
         "aws sts get-caller-identity",
+        "synapse-provider.sh " + str(repo / "build" / "providers"),
         "tofu init",
         "tofu apply",
         "tofu output",
         "aws secretsmanager get-secret-value",
         "aws secretsmanager put-secret-value",
         "tofu plan",
-        "tofu output",
+        "python -m src.projects",
     ]
-    assert calls[2].endswith(f"apply -input=false {build}/aws.tfplan")
+    assert calls[3].endswith(f"apply -input=false {build}/aws.tfplan")
+    assert calls[8].endswith(f"src.projects apply dev {build}")
     # The token goes in on stdin, never in a process's arguments
     assert (repo / "calls.log.put").read_text() == "token-1"
     assert not [c for c in calls if "token-1" in c]
-    assert (build / "outputs.json").exists()
 
 
-def test_a_change_left_after_the_apply_fails_it(repo):
-    done, _ = _run(repo, "apply", "dev", PLAN_RC="2")
+def test_a_change_left_after_the_apply_fails_it_before_any_synapse_apply(repo):
+    done, calls = _run(repo, "apply", "dev", PLAN_RC="2")
     assert done.returncode == 1 and "not empty" in done.stderr
+    assert "python -m src.projects" not in _commands(calls)
 
 
 def test_a_service_account_without_a_token_fails_the_apply(repo):

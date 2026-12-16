@@ -23,8 +23,8 @@ provider (contribute.py, STS credentials from <project>/sts)
         Prepare         validate the sidecar, take the bucket's Synapse project and its service
                         account's token secret (from config)
         ResolveStorage  look up the project and its (non-STS) storage location on the bucket,
-                        as the service account (set up after each deploy by
-                        tools/setup_synapse_projects.py, never here)
+                        as the service account (set up after each deploy by infra/synapse,
+                        never here)
         SyncFiles       Distributed Map over every object under <folder>/
                           → sync Lambda per object, as the service account: Synapse folders for
                             the key's path, then an external S3 file handle + File entity, at
@@ -38,8 +38,12 @@ The skeleton follows Sage IT's
 
 ## What it deploys
 
-`infra/aws` is one OpenTofu root module, applied once per environment. Its state is in the
-environment's state bucket, encrypted with the environment's state key (`infra/state.yaml`).
+Two OpenTofu root modules, each state in the environment's state bucket and encrypted with the
+environment's state key (`infra/state.yaml`):
+
+- `infra/aws`, the environment's AWS resources, applied once per environment;
+- `infra/synapse`, one bucket's Synapse project, applied once per bucket, each with its own
+  state, as the bucket's service account (below).
 
 | Resources | Purpose |
 |---|---|
@@ -57,47 +61,32 @@ project in `config/synapse/{env}.yaml`.
 ### The provider's Synapse project
 
 Never create a provider's Synapse project by hand: until its upload destination is set, a new
-project stores uploads in Synapse's default S3 bucket, where RAPID data must not go. OpenTofu
-deploys the AWS resources; the Synapse resources are declared separately, in
-`config/synapse/{env}.yaml`, and set up from the deploy's outputs:
+project stores uploads in Synapse's default S3 bucket, where RAPID data must not go. Each
+bucket's project (`config/synapse/{env}.yaml`) is `infra/synapse`, applied after the AWS
+resources, so the bucket and its `owner.txt` exist first. `src/projects.py` plans and applies
+each bucket's state (`synapse/<Synapse host>/<env>-<bucket_name>.tfstate`) as the bucket's service
+account (`service_account_id`), with that account's token only:
 
-```
-config/aws/dev.yaml           BUCKETS: [{bucket_name: rapid-dev-provider-example, ...}]
-  → infra/deploy.sh apply dev   (writes build/dev/outputs.json, tofu output -json)
-      {"provider_buckets": {"value": {"rapid-dev-provider-example":
-        {"arn": "arn:aws:s3:::rapid-dev-provider-example", "service_account_id": "..."}}}}
-config/synapse/dev.yaml       projects: [{name: RAPID dev provider example,
-                                            bucket: $ref.BucketName.rapid-dev-provider-example}]
-  → tools/setup_synapse_projects.py --template config/synapse/dev.yaml \
-      --tofu-outputs build/dev/outputs.json
-```
-
-After every deploy, CI's `apply` job (`aws-deploy.yaml`) runs the script with the deploy's
-outputs. For each project, idempotently, as the bucket's service account (its
-`service_account_id`, the `SynapseServiceAccountId` output):
-
-1. Finds the project by name, or creates it. Renaming it in the template makes a new project,
-   so rename it in Synapse first.
-2. Creates the external S3 storage location on the deployed bucket (`BucketName`) and makes it
-   the project's **only** upload destination (replacing any other, including Synapse's default
-   storage). Synapse checks the bucket's `owner.txt` for the service account, which is why this
-   runs after the deploy.
-3. Creates the empty STS "shim" folder (`sts_folder`, default `sts`), with an STS location on the
-   whole bucket: contributors with edit and delete access on it get read-write STS credentials to
+1. The project. A new name renames it in place; project names are global in Synapse, so the
+   apply fails when another project has the name.
+2. An external S3 storage location on the bucket, the project's **only** upload destination.
+   Synapse checks the bucket's `owner.txt` for the service account, and returns the account's
+   identical location if it has one.
+3. The empty STS "shim" folder (`sts_folder`, default `sts`), with an STS location on the whole
+   bucket: contributors with edit and delete access on it get read-write STS credentials to
    upload.
-4. Makes the project's sharing settings match its `acl`, the way CloudFormation makes a stack
-   match its template: each team or user in it gets exactly that permission level (`view`,
-   `download`, `edit`, `edit_delete` or `admin`, as in Synapse's sharing dialog), and anyone else
-   (shared by hand, public access) is removed. The service account's own access is never
-   changed. Share projects in the template, not in Synapse: changes made by hand are undone.
-5. `apply_project_template()`: a placeholder for the rest of the project setup (teams, folder
-   permissions, folder structures, schema bindings, file views, curation tasks),
-   along the lines of [htan2_project_setup](https://github.com/ncihtan/htan2_project_setup).
+4. The sharing settings of the project and of the `sts` folder, exactly `project_acl`'s and
+   `sts_acl`'s (`view`, `download`, `edit`, `edit_delete` or `admin`, as in Synapse's sharing
+   dialog), plus the service account as administrator. Anyone else (shared by hand, public
+   access) is removed by the next apply: share projects in config, not in Synapse. Both are set
+   only once the bucket is the project's upload destination, and the `sts` folder's before its
+   STS location, so only `sts_acl`'s principals ever get upload credentials.
 
-The job summary lists each project's ID, bucket, upload location and STS folder; the log also
-has each project's `contribute.py` command for its provider. A project that fails (say,
-its bucket is missing from the outputs) does not stop the others; fix it and use "Re-run
-failed jobs".
+Every Synapse resource is kept when config drops its bucket: a retired provider's project keeps
+its files. The provider is [terraform-provider-synapse](https://github.com/thomasyu888/terraform-provider-synapse),
+built at a pinned commit by `infra/synapse-provider.sh`. A project that fails to plan or apply
+does not stop the others; the deploy fails at the end, naming each. A state that holds its token
+stops the deploy at once.
 
 ### Alarms
 
@@ -138,12 +127,11 @@ Config is split by the system it configures:
   lists are replaced. `src/tfvars.py` validates the result against the JSON Schema
   `schema/src/AwsConfig.schema.json`, which describes every key, and renders it as the root
   module's variables. `config/aws/example.yaml` annotates a bucket's keys.
-- `config/synapse/{env}.yaml` (`tools/setup_synapse_projects.py`): one project per bucket,
-  referring to its bucket. `$ref.<Output>.<bucket_name>` is an output (`BucketName`,
-  `BucketArn`, `SynapseServiceAccountId`) of the provider bucket with that `BUCKETS`
-  `bucket_name`, resolved from the deploy's outputs. A project's `bucket` must be
-  `$ref.BucketName.<bucket_name>`. A unit test checks every reference names a bucket in the AWS
-  config.
+- `config/synapse/{env}.yaml` (`infra/synapse`): one project per bucket. A project's `bucket`
+  is `$ref.BucketName.<bucket_name>`, the `BUCKETS` entry with that `bucket_name`. The JSON
+  Schema `schema/src/SynapseTemplate.schema.json` describes every key, and
+  `config/synapse/example.yaml` annotates them. A unit test checks every reference names a
+  bucket in the AWS config.
 
 ```yaml
 # config/aws/dev.yaml
@@ -156,12 +144,15 @@ BUCKETS:
 
 # config/synapse/dev.yaml
 projects:
-  - name: RAPID dev provider example # Synapse project names are global
+  - name: RAPID dev provider examples # Synapse project names are global
     bucket: $ref.BucketName.rapid-dev-provider-example  # the BUCKETS entry with this bucket_name
     sts_folder: sts                  # optional: the STS shim folder's name in the project
-    acl:                             # optional: the project's sharing settings, exactly
-      - principal_id: 3629180        # a Synapse team or user ID
-        permission: edit             # view, download, edit, edit_delete or admin
+    project_acl:                     # optional: the project's sharing settings, exactly
+      edit:                          # view, download, edit, edit_delete or admin
+        team_ids: [3629180]          # Synapse team IDs (user_ids for users)
+    sts_acl:                         # optional: the sts folder's sharing settings, exactly
+      edit_delete:                   # the level Synapse requires for upload credentials
+        team_ids: [3453016]
 ```
 
 `owner.txt` (`synapse_owners`) lists who may register a storage location on the bucket, the
@@ -256,8 +247,11 @@ uv venv --python 3.13 .venv && source .venv/bin/activate   # or python3.13 -m ve
 pip install -r requirements.txt -r requirements-dev.txt
 pre-commit install                       # needs tofu and tflint on PATH, and tflint --init
 
-tofu -chdir=infra/aws init -backend=false -lockfile=readonly
-tofu -chdir=infra/aws test               # the root module's tests, with a mock AWS provider
+eval "$(infra/synapse-provider.sh build/providers)"   # needs Go: builds the Synapse provider
+for root in infra/aws infra/synapse; do
+  tofu -chdir=$root init -backend=false -lockfile=readonly
+  tofu -chdir=$root test                 # each root's tests, with mock providers
+done
 python -m pytest tests/ -v               # unit tests, no Docker or AWS needed
 pre-commit run --all-files
 ```
@@ -283,11 +277,12 @@ feature branch ──PR──▶ dev ──PR──▶ prod
   Merging deploys the dev account.
 - Promote with a `dev` → `prod` PR; merging deploys the prod account.
 - A deploy plans first: the `plan` job (GitHub environment `<env>-plan`) runs
-  `infra/deploy.sh plan <env>` and writes the plan to the job summary. The `apply` job (GitHub
-  environment `<env>`) waits for one of the environment's required reviewers to approve it
-  ("Review deployments"), then applies exactly that plan, puts each service account's token into
-  its secret and sets up the Synapse projects. A plan that the state has moved past is refused;
-  re-run the deploy.
+  `infra/deploy.sh plan <env>`, which plans the AWS resources and each bucket's Synapse project,
+  and writes each plan to the job summary. When a plan changes something, the `apply` job
+  (GitHub environment `<env>`) waits for one of the environment's required reviewers to approve
+  it ("Review deployments"), then applies exactly those plans and puts each service account's
+  token into its secret. A push that changes nothing asks for no approval. A plan that the state
+  has moved past is refused; re-run the deploy.
 - Nothing deploys until the repository variable `TOFU_DEPLOY_ENABLED` is `true`.
 - Each account's OIDC deploy role comes from organizations-infra and trusts the account's GitHub
   environments.
@@ -296,10 +291,8 @@ The same two steps deploy from a laptop:
 
 ```console
 export AWS_PROFILE=<profile> SYNAPSE_SERVICE_ACCOUNT_TOKENS='{"<user ID>": "<token>"}'
-infra/deploy.sh plan <env>          # review the plan it shows
+infra/deploy.sh plan <env>          # review the plans it shows
 infra/deploy.sh apply <env>
-SYNAPSE_AUTH_TOKEN=<PAT> python tools/setup_synapse_projects.py \
-  --template config/synapse/<env>.yaml --tofu-outputs build/<env>/outputs.json
 ```
 
 ### Sandbox
@@ -336,28 +329,26 @@ For a dev → stage → prod flow, e.g. to try real provider data before prod:
    and the sync pipeline signs in as it.
 4. **Their tokens** (view, download and modify scopes), as the `SYNAPSE_SERVICE_ACCOUNT_TOKENS`
    secret of both GitHub environments: a JSON object of each token by its account's user ID. The
-   `plan` job checks each token is its account's before it plans; the `apply` job puts each into
-   the account's sync pipeline secret (`rapid-<env>-synapse-pat-<user ID>`) when it differs. To
-   rotate one, update the GitHub secret and redeploy.
-5. **The setup script's token**, the PAT of the buckets' service account, as the
-   `SYNAPSE_AUTH_TOKEN` secret of the `<env>` GitHub environment.
-6. **Alarm email.** Set `ALARM_EMAIL` and confirm the SNS subscription email.
+   `plan` job checks each token is its account's before it plans, and plans each bucket's project
+   with its account's token; the `apply` job applies them, and puts each token into the account's
+   sync pipeline secret (`rapid-<env>-synapse-pat-<user ID>`) when it differs. To rotate one,
+   update the GitHub secret and redeploy.
+5. **Alarm email.** Set `ALARM_EMAIL` and confirm the SNS subscription email.
 
 ### Per provider bucket
 
 1. Add the `BUCKETS` entry (`config/aws/{env}.yaml`) and its project
    (`config/synapse/{env}.yaml`), with a name not used anywhere in Synapse, and merge; CI deploys
-   the bucket, then sets up its Synapse project, including the empty `sts` shim folder.
-2. Share the project with the provider only (until `apply_project_template()` does it):
-   `edit_delete` access, or at least edit and delete access to its `sts` folder (Synapse refuses
-   read-write STS credentials without DELETE).
-3. Send the provider the `contribute.py` command the setup prints in its log, with the `sts`
-   folder's ID (also in the job summary).
+   the bucket, then its Synapse project, including the empty `sts` shim folder.
+2. Give the provider `edit_delete` in `sts_acl` (Synapse refuses read-write STS credentials
+   without DELETE).
+3. Send the provider the `contribute.py` command with the `sts` folder's ID (the Synapse root's
+   `sts_folder_id` output).
 
 The pipeline never creates a project or storage location: each run's `ResolveStorage` step looks
 up the bucket's project by name and its non-STS storage location on the bucket. If either is
-missing (the setup failed, or has not run yet), the run fails without retrying and emails
-`ALARM_EMAIL`; rerun the setup, then upload the batch again under a new location.
+missing (the deploy failed, or has not run yet), the run fails without retrying and emails
+`ALARM_EMAIL`; fix and rerun the deploy, then upload the batch again under a new location.
 
 ### Watching a sync
 

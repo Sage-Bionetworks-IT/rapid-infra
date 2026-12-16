@@ -8,7 +8,10 @@ from src.utils import VALID_ENVS, _deep_merge, load_context_config, validate_con
 
 VALID = {
     "AWS_ACCOUNT": "111111111111",
-    "SYNAPSE": {"aws_account_ids": ["325565585839"]},
+    "SYNAPSE": {
+        "endpoint": "https://repo-prod.prod.sagebase.org",
+        "aws_account_ids": ["325565585839"],
+    },
     "SYNC": {
         "sidecar_filename": "sidecar.json",
         "max_concurrency": 10,

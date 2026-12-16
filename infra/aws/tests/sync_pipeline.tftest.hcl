@@ -35,9 +35,10 @@ mock_provider "aws" {
 }
 
 variables {
-  prefix  = "rapid-test"
-  account = "111111111111"
-  region  = "us-east-1"
+  prefix           = "rapid-test"
+  account          = "111111111111"
+  region           = "us-east-1"
+  synapse_endpoint = "https://repo-prod.prod.sagebase.org"
   buckets = {
     rapid-test-a = { project_name = "RAPID test A", service_account_id = "3000001" }
     # One service account may serve many buckets: it has one secret

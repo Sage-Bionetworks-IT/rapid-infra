@@ -10,11 +10,11 @@ Changes from upstream:
   and reports whether it created, updated or left the file unchanged
 - The project and its storage location are resolved once per sync, and the location must be an
   external S3 location on this bucket (upstream took the project's first upload location,
-  whatever it pointed at). Both are looked up, never created: tools/setup_synapse_projects.py
-  sets them up after each deploy (resolve_storage). Contributors upload with read-write STS
-  credentials from a separate, empty "shim" folder whose STS location covers the whole bucket
-  (also set up by the script); files are indexed at the project root, mirroring their S3 keys,
-  on the project's non-STS location
+  whatever it pointed at). Both are looked up, never created: CI sets them up after each deploy
+  (infra/synapse; resolve_storage). Contributors upload with read-write STS credentials from a
+  separate, empty "shim" folder whose STS location covers the whole bucket (also set up by CI);
+  files are indexed at the project root, mirroring their S3 keys, on the project's non-STS
+  location
 - The ETag is used as the MD5 only when it is one (single-part, not SSE-KMS)
 - Empty path segments (a//b) are skipped instead of creating unnamed folders
 - A folder created concurrently by another worker is looked up, not updated
@@ -72,7 +72,7 @@ def resolve_storage_location(syn: Synapse, project_id: str, bucket: str) -> int:
             return location.storage_location_id
     raise IndexingError(
         f"Project {project_id} has no upload storage location on s3://{bucket} created by this "
-        "service account. tools/setup_synapse_projects.py sets it up"
+        "service account. CI sets it up after every deploy (infra/synapse)"
     )
 
 
@@ -87,7 +87,7 @@ def resolve_storage(syn: Synapse, project_name: str, bucket: str) -> tuple[str, 
     if project_id is None:
         raise IndexingError(
             f"The service account sees no Synapse project named '{project_name}'. "
-            "tools/setup_synapse_projects.py creates it (CI runs it after every deploy)"
+            "CI creates it after every deploy (infra/synapse)"
         )
     return project_id, resolve_storage_location(syn, project_id, bucket)
 

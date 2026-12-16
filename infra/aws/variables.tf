@@ -21,6 +21,11 @@ variable "data_store_tags" {
   type        = map(string)
 }
 
+variable "synapse_endpoint" {
+  description = "The Synapse stack's base URL (SYNAPSE.endpoint), which the sync pipeline indexes into"
+  type        = string
+}
+
 variable "synapse_aws_account_ids" {
   description = "The AWS accounts of the Synapse stacks that read and write the provider buckets"
   type        = list(string)

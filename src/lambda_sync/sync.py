@@ -5,8 +5,8 @@ resolve_storage  once per execution, before the Map:
     Input:  {"bucket", "project_name", "pat_secret", ...}
     Output: {"project_id", "storage_location_id"}
     The bucket's project and its storage location on the bucket (indexer.resolve_storage),
-    looked up once rather than per file. Never created here: tools/setup_synapse_projects.py
-    sets them up after every deploy; missing, it raises IndexingError (not retried).
+    looked up once rather than per file. Never created here: CI sets them up after every deploy
+    (infra/synapse); missing, it raises IndexingError (not retried).
 
 handler          one item of the Distributed Map:
     Input:  {"bucket", "key", "project_id", "storage_location_id", "pat_secret"}
@@ -89,8 +89,14 @@ def handler(event, _context):
 def _synapse(pat_secret: str) -> synapseclient.Synapse:
     if pat_secret not in _syns:
         pat = secrets.get_secret_value(SecretId=pat_secret)["SecretString"]
+        endpoint = os.environ["SYNAPSE_ENDPOINT"]
         syn = synapseclient.Synapse(
-            skip_checks=True, cache_root_dir="/tmp/.synapseCache", silent=True
+            repoEndpoint=f"{endpoint}/repo/v1",
+            authEndpoint=f"{endpoint}/auth/v1",
+            fileHandleEndpoint=f"{endpoint}/file/v1",
+            skip_checks=True,
+            cache_root_dir="/tmp/.synapseCache",
+            silent=True,
         )
         syn.login(authToken=pat, silent=True)
         _syns[pat_secret] = syn

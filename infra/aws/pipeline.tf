@@ -13,6 +13,7 @@ module "sync_pipeline" {
       service_account_id = b.service_account_id
     }
   }
+  synapse_endpoint            = var.synapse_endpoint
   sync                        = var.sync
   alarm_email                 = var.alarm_email
   lambda_errors_per_5_minutes = var.lambda_errors_per_5_minutes

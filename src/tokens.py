@@ -6,7 +6,8 @@ that name). infra/deploy.sh checks them before it plans any change:
     SYNAPSE_SERVICE_ACCOUNT_TOKENS='{"<user ID>": "<token>"}' python -m src.tokens <env>
 
 Each bucket's service account needs a token, and each token must be its account's: the deploy
-puts it into the secret the sync pipeline signs in to Synapse with, as that account.
+sets up the bucket's Synapse project with it (src/projects.py), and puts it into the secret the
+sync pipeline signs in to Synapse with, as that account.
 """
 
 import json
@@ -16,24 +17,28 @@ import urllib.request
 
 from src.utils import load_context_config
 
-# The Synapse stack the sync pipeline indexes into
-SYNAPSE = "https://repo-prod.prod.sagebase.org"
 
-
-def token_user(token: str) -> str:
-    """The Synapse user ID a token is of."""
+def token_user(endpoint: str, token: str) -> str:
+    """The Synapse user ID a token is of, on the Synapse stack at endpoint (SYNAPSE.endpoint)."""
     request = urllib.request.Request(
-        f"{SYNAPSE}/repo/v1/userProfile", headers={"Authorization": f"Bearer {token}"}
+        f"{endpoint}/repo/v1/userProfile", headers={"Authorization": f"Bearer {token}"}
     )
     with urllib.request.urlopen(request, timeout=30) as response:
         return str(json.load(response)["ownerId"])
 
 
-def check(config: dict, tokens: dict, user_of=token_user) -> list:
+def check(config: dict, tokens: dict, user_of=None) -> list:
     """
     The environment's service accounts, once each holds a token of its own; else ValueError,
-    naming each account without one.
+    naming each account without one. user_of(token) is the token's user, from Synapse unless
+    given.
     """
+    if user_of is None:
+        endpoint = config["SYNAPSE"]["endpoint"]
+
+        def user_of(token):
+            return token_user(endpoint, token)
+
     accounts = sorted({b["service_account_id"] for b in config.get("BUCKETS") or []})
     missing = [a for a in accounts if not tokens.get(a)]
     if missing:
@@ -46,12 +51,18 @@ def check(config: dict, tokens: dict, user_of=token_user) -> list:
     return accounts
 
 
-def main(env: str) -> None:
+def load() -> dict:
+    """SYNAPSE_SERVICE_ACCOUNT_TOKENS, each token masked in a GitHub Actions log."""
     tokens = json.loads(os.environ.get("SYNAPSE_SERVICE_ACCOUNT_TOKENS") or "{}")
     if os.environ.get("GITHUB_ACTIONS") == "true":
         # GitHub masks the secret's whole JSON value, not each token in it
         for token in tokens.values():
             print(f"::add-mask::{token}")
+    return tokens
+
+
+def main(env: str) -> None:
+    tokens = load()
     try:
         accounts = check(load_context_config(env), tokens)
     except ValueError as e:

@@ -6,7 +6,8 @@
 #         Prepare         reads and checks the sidecar; takes the bucket's project and the secret
 #                         of its service account's token from config, never from the sidecar
 #         ResolveStorage  the project's ID and its storage location on the bucket, looked up as
-#                         the service account and never made here. Missing, the run fails at once
+#                         the service account and never made here (infra/synapse makes them).
+#                         Missing, the run fails at once
 #         SyncFiles       a Distributed Map over the folder's objects: one Sync Lambda per object
 #                         makes it a Synapse file at the same path, as the service account
 #         Synced          each file's result is in the results bucket, under runs/
@@ -150,6 +151,7 @@ resource "aws_cloudwatch_log_group" "function" {
 locals {
   synapse_environment = {
     SIDECAR_FILENAME = var.sync.sidecar_filename
+    SYNAPSE_ENDPOINT = var.synapse_endpoint
     # Python hides DeprecationWarning by default; log synapseclient's (once per call site), so a
     # deprecation shows up before the major version that removes it
     PYTHONWARNINGS = "default::DeprecationWarning"

@@ -45,6 +45,7 @@ variables {
   alarm_email                 = ""
   lambda_errors_per_5_minutes = 1
   lambda_zips                 = { prepare = "tests/lambda.zip", sync = "tests/lambda.zip" }
+  synapse_endpoint            = "https://repo-prod.prod.sagebase.org"
   synapse_aws_account_ids     = ["325565585839", "222222222222"]
   buckets = {
     rapid-test-a = { service_account_id = "3000001", project_name = "RAPID test", owner_ids = ["1000001", "2000001"] }

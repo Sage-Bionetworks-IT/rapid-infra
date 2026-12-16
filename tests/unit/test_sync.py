@@ -6,6 +6,7 @@ import sync
 @pytest.fixture(autouse=True)
 def env(monkeypatch):
     monkeypatch.setenv("SIDECAR_FILENAME", "sidecar.json")
+    monkeypatch.setenv("SYNAPSE_ENDPOINT", "https://repo-prod.prod.sagebase.org")
     sync._reset()
     calls = {"logins": [], "resolve": [], "index": []}
 
@@ -15,6 +16,7 @@ def env(monkeypatch):
 
     class FakeSynapse:
         def __init__(self, **kwargs):
+            assert kwargs["repoEndpoint"] == "https://repo-prod.prod.sagebase.org/repo/v1"
             self.token = None
 
         def login(self, authToken, silent):

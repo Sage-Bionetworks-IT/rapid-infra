@@ -4,11 +4,13 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 from botocore.exceptions import ClientError
 
 ROOT = Path(__file__).parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import contribute  # noqa: E402
+import contribute_mock_data  # noqa: E402
 
 TOKEN = {
     "accessKeyId": "AK",
@@ -171,6 +173,13 @@ def test_a_file_named_owner_txt_fails_the_batch_before_any_credentials(no_creden
         contribute.contribute(SYN, "syn123", batch, "src-1/batch1")
     assert "nested/owner.txt" in str(raised.value)
     assert "study_owner.txt" not in str(raised.value)
+
+
+def test_the_mock_data_goes_to_the_dev_project_its_service_account_made():
+    project = yaml.safe_load((ROOT / "config/synapse/dev.yaml").read_text())["projects"][0]
+    [bucket] = yaml.safe_load((ROOT / "config/aws/dev.yaml").read_text())["BUCKETS"]
+    assert contribute_mock_data.PROJECT == project["name"]
+    assert contribute_mock_data.SERVICE_ACCOUNT == bucket["service_account_id"]
 
 
 def test_the_batch_location_must_not_be_the_bucket_root(s3, batch):

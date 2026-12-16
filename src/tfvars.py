@@ -40,6 +40,7 @@ def aws_vars(env: str, config: dict, template: dict, lambda_zips: dict) -> dict:
         "aws_account": config["AWS_ACCOUNT"],
         "tags": config.get("TAGS") or {},
         "data_store_tags": config.get("DATA_STORE_TAGS") or {},
+        "synapse_endpoint": config["SYNAPSE"]["endpoint"],
         "synapse_aws_account_ids": config["SYNAPSE"]["aws_account_ids"],
         "buckets": {
             b["bucket_name"]: {

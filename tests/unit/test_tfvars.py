@@ -34,7 +34,7 @@ def test_dev_renders_its_bucket_with_its_project_and_owners():
     assert _vars("dev")["buckets"] == {
         "rapid-dev-provider-example": {
             "service_account_id": "3631461",
-            "project_name": "RAPID dev provider example",
+            "project_name": "RAPID dev provider examples",
             "owner_ids": ["3627882"],
         }
     }
