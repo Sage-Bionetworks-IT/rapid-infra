@@ -6,7 +6,8 @@ BUCKETS:
     # The bucket's service account: the certified Synapse user that CI sets up this bucket's
     # project as, with its token from the dev environment's SYNAPSE_SERVICE_ACCOUNT_TOKENS secret.
     # It is added to owner.txt, and creates the bucket's storage locations, since only a storage
-    # location's creator can register files in it. One account can serve many buckets
+    # location's creator can register files in it. One account can serve many buckets, all of
+    # one environment
     service_account_id: "3631461"  # rapid-dev-infra-service
     # Synapse teams and users written to owner.txt (the service account is added for you)
     synapse_owners:

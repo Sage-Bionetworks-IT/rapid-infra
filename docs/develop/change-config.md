@@ -54,7 +54,7 @@ The program, and the tests that load every environment's config, validate the me
 Each check that fails stops with the place of the error, such as `BUCKETS[0].bucket_name`.
 
 - A key that its object's schema does not have, or a value that the key's schema does not allow.
-- A bucket without a [`service_account_id`](../reference/schemas.md#bucket.service_account_id).
+- A bucket without a [`service_account_id`](../reference/schemas.md#bucket.service_account_id), and a `service_account_id` that buckets of two environments name.
 - Two buckets with one [`bucket_name`](../reference/schemas.md#bucket.bucket_name).
 - Two projects with one [`name`](../reference/schemas.md#project.name) or one [`bucket`](../reference/schemas.md#project.bucket), a bucket with no project, and a [`$ref`](../reference/schemas.md#project.bucket) that names no bucket.
 - An ID listed as a team in one place of a project and as a user in another, and Synapse's public groups in any ACL ([Principals](../reference/schemas.md#principals)).

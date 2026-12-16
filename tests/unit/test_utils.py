@@ -12,7 +12,7 @@ VALID = {
         "aws_account_ids": ["325565585839"],
     },
     "AUDIT": {"object_lock_mode": "GOVERNANCE", "retention_days": 365},
-    # One service account can serve several buckets
+    # One service account can serve several buckets of one environment
     "BUCKETS": [
         {"bucket_name": "rapid-test-a", "service_account_id": "1234567"},
         {"bucket_name": "rapid-test-b", "service_account_id": "1234567"},
@@ -195,3 +195,12 @@ def test_a_bucket_without_a_service_account_is_invalid():
         ValueError, match=r"BUCKETS\[1\]: 'service_account_id' is a required property"
     ):
         validate_config(config)
+
+
+def test_no_service_account_serves_two_environments():
+    # So a token that one environment's deploy holds changes no other environment's project
+    envs = {}
+    for env in sorted(VALID_ENVS):
+        for bucket in load_context_config(env).get("BUCKETS") or []:
+            envs.setdefault(bucket["service_account_id"], set()).add(env)
+    assert {account: e for account, e in envs.items() if len(e) > 1} == {}

@@ -5,7 +5,7 @@ Merging it deploys the provider's bucket and its [`owner.txt`](../reference/glos
 
 ## Before you start
 
-- **A service account.** A [certified](../reference/glossary.md#certified-user) Synapse user, named by the bucket's [`service_account_id`](../reference/schemas.md#bucket.service_account_id), as whom the deploy creates the bucket's project and storage locations. One account can serve many buckets.
+- **A service account.** A [certified](../reference/glossary.md#certified-user) Synapse user, named by the bucket's [`service_account_id`](../reference/schemas.md#bucket.service_account_id), as whom the deploy creates the bucket's project and storage locations. One account can serve many buckets, all of one environment.
 - **The service account's token.** A [personal access token](https://help.synapse.org/docs/Managing-Your-Account.2055405596.html#ManagingYourAccount-PersonalAccessTokens(PATs)) of the service account, under its Synapse user ID in the environment's [`SYNAPSE_SERVICE_ACCOUNT_TOKENS`](deploy.md#prepare-a-new-account) secret. The deploy checks each token against its account first, and stops when a service account has no token or another user's.
 - **The example to copy from**, [Adding a provider](../reference/schemas.md#adding-a-provider) in the configuration reference, with a comment on each key.
 
@@ -38,7 +38,8 @@ BUCKETS:
     # The bucket's service account: the certified Synapse user that CI sets up this bucket's
     # project as, with its token from the dev environment's SYNAPSE_SERVICE_ACCOUNT_TOKENS secret.
     # It is added to owner.txt, and creates the bucket's storage locations, since only a storage
-    # location's creator can register files in it. One account can serve many buckets
+    # location's creator can register files in it. One account can serve many buckets, all of
+    # one environment
     service_account_id: "3631461"  # rapid-dev-infra-service
     # Synapse teams and users written to owner.txt (the service account is added for you)
     synapse_owners:

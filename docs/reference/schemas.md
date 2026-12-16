@@ -96,7 +96,7 @@ Values of [`object_lock_mode`](#audit.object_lock_mode):
 ???+ note "Details"
 
     [`service_account_id`](#bucket.service_account_id)
-    :   After each deploy, CI applies the project's template with this account's token, from the environment's `SYNAPSE_SERVICE_ACCOUNT_TOKENS` secret (`infra/projects.py`). The account creates the bucket's storage locations, so only it can register file handles in them. One account can serve many buckets.
+    :   After each deploy, CI applies the project's template with this account's token, from the environment's `SYNAPSE_SERVICE_ACCOUNT_TOKENS` secret (`infra/projects.py`). The account creates the bucket's storage locations, so only it can register file handles in them. One account can serve many buckets, all of one environment.
 
     [`synapse_owners`](#bucket.synapse_owners)
     :   The service account is always added. Synapse matches a user, or any team the user is in.
