@@ -1,14 +1,14 @@
 # Storage and access
 
 The data stays in the provider's bucket, and Synapse indexes each file there without copying it.
-Access to the bucket is its bucket policy, which the AWS apply sets ([`infra/aws/main.tf`][main.tf]).
-Access to the project is its sharing settings, which each apply of the bucket's Synapse project sets, as the bucket's [service account](../reference/glossary.md#service-account) ([AWS and Synapse are set up separately](index.md#aws-and-synapse-are-set-up-separately)).
+Access to the bucket is its bucket policy, which each apply of the bucket's root module sets ([`infra/bucket/bucket.tf`][bucket.tf]).
+Access to the project is its sharing settings, which each apply of the bucket's Synapse project sets, as the bucket's [service account](../reference/glossary.md#service-account) ([Each bucket and its project](index.md#each-bucket-and-its-project)).
 
 | Guarantee | Mechanism | Set by |
 |---|---|---|
 | [Uploading and reading are separate grants](#uploading-and-reading-are-separate-grants) | [Upload credentials](../reference/glossary.md#upload-credentials) come from the [`sts`](../reference/glossary.md#sts-folder) folder's sharing settings, and reading from the project's. | [`sts_acl`](../reference/schemas.md#project.sts_acl) and [`project_acl`](../reference/schemas.md#project.project_acl) |
 | [Sharing matches config, and nothing else](#sharing-matches-config) | Each apply makes every sharing setting exactly the config's, and removes every principal that config does not list, except the service account. | [`project_acl`](../reference/schemas.md#project.project_acl) and [`sts_acl`](../reference/schemas.md#project.sts_acl) |
-| [An upload never reads, deletes or replaces an object](#what-the-bucket-allows-an-upload) | Three deny statements of the bucket policy | [`infra/aws/main.tf`][main.tf] |
+| [An upload never reads, deletes or replaces an object](#what-the-bucket-allows-an-upload) | Three deny statements of the bucket policy | [`infra/bucket/bucket.tf`][bucket.tf] |
 | [Only `owner.txt`'s principals register an object already in the bucket](#the-service-account-sets-the-project-up) | Only a principal in [`owner.txt`](../reference/glossary.md#owner-txt) may create a storage location on the bucket, only a location's creator may register an object already in it, and the sync pipeline signs in as the service account, the creator of both of the project's locations. | [`service_account_id`](../reference/schemas.md#bucket.service_account_id) and [`synapse_owners`](../reference/schemas.md#bucket.synapse_owners) |
 | [Every read and write is recorded](#the-audit-trail) | A CloudTrail trail of the buckets' S3 data events, in an Object Lock bucket | [`AUDIT`](../reference/schemas.md#awsconfig.audit) |
 
@@ -26,7 +26,7 @@ With no [`sts_acl`](../reference/schemas.md#project.sts_acl), only the project's
 
 ### Sharing matches config { #sharing-matches-config }
 
-Each apply makes the project's and the [`sts`](../reference/glossary.md#sts-folder) folder's [sharing settings](../reference/glossary.md#sharing-settings) match config exactly, with a `synapse_acl` resource each ([`infra/synapse/main.tf`][synapse-main.tf]).
+Each apply makes the project's and the [`sts`](../reference/glossary.md#sts-folder) folder's [sharing settings](../reference/glossary.md#sharing-settings) match config exactly, with a `synapse_acl` resource each ([`infra/bucket/main.tf`][bucket-main.tf]).
 A `synapse_acl` is the entity's whole access control list:
 
 - each team or user gets exactly its listed level;
@@ -53,7 +53,7 @@ The sync pipeline indexes each file on that second location, so a file's Synapse
 ## What the bucket allows an upload { #what-the-bucket-allows-an-upload }
 
 Synapse issues [upload credentials](../reference/glossary.md#upload-credentials) for the whole bucket, with read, list, write and delete.
-The bucket policy of [`infra/aws/main.tf`][main.tf] narrows what those STS sessions may do to what uploading needs.
+The bucket policy of [`infra/bucket/bucket.tf`][bucket.tf] narrows what those STS sessions may do to what uploading needs.
 A Synapse STS session is a principal of one of Synapse's AWS accounts, [`SYNAPSE.aws_account_ids`](../reference/schemas.md#awsconfig.synapse.aws_account_ids), whose [`aws:userid`](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html#condition-keys-userid) matches `*:sts-*`.
 
 | An upload may | Allowed | Statement |
@@ -65,7 +65,7 @@ A Synapse STS session is a principal of one of Synapse's AWS accounts, [`SYNAPSE
 | Delete any object or object version | No | `DenyStsDelete` |
 | Write or delete an [`owner.txt`](../reference/glossary.md#owner-txt) | No, nor may any of Synapse's AWS accounts | `DenySynapseOwnerFileWrite` |
 
-Each statement is in the bucket policy of [`infra/aws/main.tf`][main.tf].
+Each statement is in the bucket policy of [`infra/bucket/bucket.tf`][bucket.tf].
 With [`If-None-Match: *`][conditional], S3 refuses a write to a key that already holds an object.
 Together, `WriteAccess`, `DenyStsOverwrite`, `DenyStsRead` and `DenyStsDelete` make upload credentials write-only and append-only.
 An upload session can still list every key in the bucket.
@@ -86,7 +86,7 @@ Each bucket names its [service account](../reference/glossary.md#service-account
 - **The creator of the project.** Each apply creates the project, its storage locations and the `sts` folder as the service account, and [`owner.txt`](../reference/glossary.md#owner-txt) always lists the service account.
 - **The creator of the project's storage locations.** Synapse lets only an external storage location's creator create a file handle for an object already in it, so the deploy fails when either storage location is another user's. A user with [`edit`](../reference/schemas.md#acl.edit) on the project can still upload a new file through Synapse.
 - **Not alone in `owner.txt` when [`synapse_owners`](../reference/schemas.md#bucket.synapse_owners) lists others.** Each principal in `owner.txt` can create a storage location of its own on the bucket, then register, and so download through Synapse, any object in it.
-- **Its own token only.** [`src/tokens.py`][tokens.py] checks that each token is its account's before any plan, and masks each token in CI's log. The Synapse root module also stops the plan when its token is another user's.
+- **Its own token only.** [`src/tokens.py`][tokens.py] checks that each token is its account's before any plan, and masks each token in CI's log. Each bucket's root module also stops the plan when its token is another user's.
 - **Its token stays out of the state.** [`src/projects.py`][projects.py] gives `tofu` the token as an ephemeral variable, which no state or plan file holds, and fails the deploy if a bucket's state holds the token anyway.
 
 ## Encryption and transport { #encryption-and-transport }
@@ -121,7 +121,7 @@ Each event names the object, the action, the time, and the principal with its ac
 [conditional]: https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html
 [hardened-bucket]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/aws/modules/hardened-bucket/main.tf
 [infra-aws]: https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/infra/aws
-[main.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/aws/main.tf
+[bucket.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/bucket/bucket.tf
 [projects.py]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/projects.py
-[synapse-main.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/synapse/main.tf
+[bucket-main.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/bucket/main.tf
 [tokens.py]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/tokens.py

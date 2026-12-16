@@ -3,6 +3,10 @@ terraform {
   required_version = "~> 1.13.0"
 
   required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "= 6.75.0"
+    }
     synapse = {
       # Built from its repository at a pinned commit (infra/synapse-provider.sh), whose hashes the
       # lock file pins
@@ -12,8 +16,9 @@ terraform {
   }
 
   # src/projects.py gives the bucket, rapid-<env>-tofu-state-<account> (infra/state.yaml), and
-  # the key, synapse/<Synapse host>/<env>-<bucket_name>.tfstate, with -backend-config: one state
-  # per provider bucket, and per Synapse stack, so a state never mixes two Synapses
+  # the key, bucket/<env>-<bucket_name>.tfstate, with -backend-config: one state per provider
+  # bucket. Each environment's Synapse stack (SYNAPSE.endpoint) stays the same: a state made on
+  # one stack holds Synapse IDs that mean other entities, or none, on another
   backend "s3" {
     region       = "us-east-1"
     use_lockfile = true
@@ -28,7 +33,7 @@ terraform {
       region     = "us-east-1"
       key_spec   = "AES_256"
       encryption_context = {
-        state = "synapse/${var.env}"
+        state = "bucket/${var.env}"
       }
     }
     method "aes_gcm" "state" {

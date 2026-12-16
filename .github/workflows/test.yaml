@@ -57,7 +57,7 @@ jobs:
         run: |
           eval "$(infra/synapse-provider.sh build/providers)"
           echo "TF_CLI_CONFIG_FILE=$TF_CLI_CONFIG_FILE" >> "$GITHUB_ENV"
-          for root in infra/aws infra/synapse; do
+          for root in infra/aws infra/bucket; do
             tofu -chdir=$root init -backend=false -input=false -lockfile=readonly
             tofu -chdir=$root validate
             tofu -chdir=$root test

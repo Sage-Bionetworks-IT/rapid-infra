@@ -6,12 +6,12 @@ Change a setting of the AWS resources or of a Synapse project in a pull request,
 ## Which step applies each change { #which-step-applies-each-change }
 
 Merging a change plans it, and the approved apply deploys it ([Ship a change](deploy.md#ship-a-change)).
-One root module applies each change.
+Each deploy plans both root modules, so each change goes to the root modules that read it ([What each deploy runs](deploy.md#what-each-deploy-runs)).
 
-| Change | Applied by | Its state |
-|---|---|---|
-| a [`config/aws/`](../reference/schemas.md#awsconfig) key | [`infra/aws`][infra-aws], with the environment's AWS role ([What each deploy runs](deploy.md#what-each-deploy-runs)) | `aws/<env>.tfstate` |
-| a [`config/synapse/`](../reference/schemas.md#synapsetemplate) project | [`infra/synapse`][infra-synapse], as the bucket's [`service_account_id`](../reference/schemas.md#bucket.service_account_id), after the AWS resources | `synapse/<Synapse host>/<env>-<bucket_name>.tfstate`, one per bucket |
+| Root module | Applies | With | Its state |
+|---|---|---|---|
+| [`infra/aws`][infra-aws] | The audit trail and the sync pipeline, from [`config/aws/`](../reference/schemas.md#awsconfig) | The environment's AWS role | `aws/<env>.tfstate` |
+| [`infra/bucket`][infra-bucket] | Each bucket and its project, from its [`BUCKETS`](../reference/schemas.md#awsconfig.buckets) entry, its [`config/synapse/`](../reference/schemas.md#synapsetemplate) project and the [`config/aws/`](../reference/schemas.md#awsconfig) keys every bucket shares | The AWS role and the bucket's [`service_account_id`](../reference/schemas.md#bucket.service_account_id)'s token, after `infra/aws` | `bucket/<env>-<bucket_name>.tfstate`, one per bucket |
 
 ## Change an AWS setting
 
@@ -68,6 +68,6 @@ Each config file's first line names its schema in [`schema/rapid-config.schema.j
 [config-aws]: https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/config/aws
 [config_schema.py]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/config_schema.py
 [infra-aws]: https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/infra/aws
-[infra-synapse]: https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/infra/synapse
+[infra-bucket]: https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/infra/bucket
 [pr-check]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/.github/workflows/pr-check.yaml
 [utils.py]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/utils.py

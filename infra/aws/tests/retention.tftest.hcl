@@ -1,5 +1,6 @@
-# A bucket dropped from config is forgotten, never destroyed: tests/unit/test_tofu.py reads this
-# file's plans from `tofu test -json -verbose` and checks every planned action
+# A bucket dropped from config destroys only its sidecar rule, its target and its parameter; every
+# other resource is forgotten. tests/unit/test_tofu.py reads this file's plans from
+# `tofu test -json -verbose` and checks every planned action
 
 mock_provider "aws" {
   # ARNs that the aws provider's own validation accepts, in place of the mock's random
@@ -46,10 +47,9 @@ variables {
   lambda_errors_per_5_minutes = 1
   lambda_zips                 = { prepare = "tests/lambda.zip", sync = "tests/lambda.zip" }
   synapse_endpoint            = "https://repo-prod.prod.sagebase.org"
-  synapse_aws_account_ids     = ["325565585839"]
   buckets = {
-    rapid-test-a = { service_account_id = "3000001", project_name = "RAPID test", owner_ids = [] }
-    rapid-test-b = { service_account_id = "3000002", project_name = "RAPID test", owner_ids = [] }
+    rapid-test-a = { service_account_id = "3000001", project_name = "RAPID test" }
+    rapid-test-b = { service_account_id = "3000002", project_name = "RAPID test" }
   }
 }
 
@@ -60,7 +60,7 @@ run "bucket_b_dropped" {
 
   variables {
     buckets = {
-      rapid-test-a = { service_account_id = "3000001", project_name = "RAPID test", owner_ids = [] }
+      rapid-test-a = { service_account_id = "3000001", project_name = "RAPID test" }
     }
   }
 }

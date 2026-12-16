@@ -19,6 +19,4 @@ module "sync_pipeline" {
   lambda_errors_per_5_minutes = var.lambda_errors_per_5_minutes
   lambda_zips                 = var.lambda_zips
   data_store_tags             = var.data_store_tags
-  # Each bucket's EventBridge notification needs the bucket
-  depends_on = [module.provider_bucket]
 }

@@ -1,4 +1,5 @@
-# A provider bucket's Synapse project, made as the bucket's service account:
+# One provider bucket and its Synapse project, in one state per bucket: the bucket (bucket.tf),
+# then its project, made as the bucket's service account:
 #
 # - the project, with a non-STS external S3 location on the bucket as its only upload
 #   destination, so nothing uploaded through Synapse lands outside the bucket;
@@ -8,10 +9,12 @@
 # - the sharing settings of the project and of the sts folder, exactly project_acl's and
 #   sts_acl's, set once the bucket is the project's upload destination.
 #
-# The bucket's owner.txt (infra/aws) lists the service account, which Synapse checks when it
-# makes a storage location. Only a storage location's creator may register files in it, which is
-# what the sync pipeline does as the same account. Every resource is kept in Synapse when config
-# drops it (lifecycle { destroy = false }): a retired provider's project keeps its files.
+# Synapse checks that owner.txt lists the service account when it makes a storage location, so
+# both locations wait for the bucket, its policy and owner.txt, and the project waits for both
+# locations: a project is never made without its upload destination. Only a storage location's
+# creator may register files in it, which is what the sync pipeline does as the same account.
+# Every resource is kept in Synapse when config drops it (lifecycle { destroy = false }): a
+# retired provider's project keeps its files.
 
 # The token's user, before any change
 data "synapse_user_profile" "applier" {
@@ -27,8 +30,15 @@ data "synapse_user_profile" "applier" {
 # when another project has the name
 resource "synapse_project" "this" {
   name = var.project_name
-  # Every other resource is in this project, so nothing is made before the token's user is checked
-  depends_on = [data.synapse_user_profile.applier]
+  # Every other Synapse resource is in this project, so none is made before the token's user is
+  # checked, and the S3 side and both storage locations are in place
+  depends_on = [
+    data.synapse_user_profile.applier,
+    module.provider_bucket,
+    aws_s3_object.owner_txt,
+    synapse_storage_location.bucket,
+    synapse_storage_location.sts,
+  ]
 
   lifecycle {
     destroy = false
@@ -38,6 +48,8 @@ resource "synapse_project" "this" {
 # Synapse returns the service account's identical location if it has one, under the same ID
 resource "synapse_storage_location" "bucket" {
   bucket = var.bucket
+  # Synapse reads owner.txt through the bucket policy's grant to its accounts
+  depends_on = [module.provider_bucket, aws_s3_object.owner_txt]
 
   lifecycle {
     destroy = false
@@ -69,6 +81,8 @@ resource "synapse_folder" "sts" {
 resource "synapse_storage_location" "sts" {
   bucket      = var.bucket
   sts_enabled = true
+  # Synapse reads owner.txt through the bucket policy's grant to its accounts
+  depends_on = [module.provider_bucket, aws_s3_object.owner_txt]
 
   lifecycle {
     destroy = false

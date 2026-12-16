@@ -26,8 +26,8 @@ by [`pages.yaml`](.github/workflows/pages.yaml).
 | [`config/synapse/`](config/synapse/) | Each environment's Synapse projects, one per bucket |
 | [`schema/src/`](schema/src/) | The JSON Schema of each config object |
 | [`infra/state.yaml`](infra/state.yaml) | The CloudFormation template of an account's OpenTofu state bucket and key |
-| [`infra/aws/`](infra/aws/) | The OpenTofu root module of an environment's AWS resources, with its modules and tests |
-| [`infra/synapse/`](infra/synapse/) | The OpenTofu root module of one bucket's Synapse project, with its tests |
+| [`infra/aws/`](infra/aws/) | The OpenTofu root module of an environment's audit trail and sync pipeline, with its modules and tests |
+| [`infra/bucket/`](infra/bucket/) | The OpenTofu root module of one provider bucket and its Synapse project, with its tests |
 | [`infra/deploy.sh`](infra/deploy.sh) | Plans, then applies, one environment |
 | [`infra/synapse-provider.sh`](infra/synapse-provider.sh) | Builds the Synapse provider with Go |
 | [`src/`](src/) | The deploy's Python, and the sync pipeline's Lambda functions |
@@ -54,7 +54,7 @@ pre-commit install                       # needs tofu and tflint on PATH, and tf
 
 ```console
 eval "$(infra/synapse-provider.sh build/providers)"   # needs Go: builds the Synapse provider
-for root in infra/aws infra/synapse; do
+for root in infra/aws infra/bucket; do
   tofu -chdir=$root init -backend=false -lockfile=readonly
   tofu -chdir=$root test                 # each root's tests, with mock providers
 done

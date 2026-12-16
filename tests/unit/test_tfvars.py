@@ -1,4 +1,4 @@
-"""src/tfvars.py: an environment's config, rendered as the AWS root module's variables."""
+"""src/tfvars.py: an environment's config, rendered as the AWS root's and each bucket root's variables."""
 
 import json
 import os
@@ -25,10 +25,10 @@ def test_every_variable_of_the_aws_root_and_nothing_else_is_rendered(env):
 
 
 @pytest.mark.parametrize("env", sorted(VALID_ENVS))
-def test_every_variable_of_the_synapse_root_but_the_token_is_rendered(env):
+def test_every_variable_of_the_bucket_root_but_the_token_is_rendered(env):
     template = load_template(ROOT / "config" / "synapse" / f"{env}.yaml")
-    for bucket, variables in tfvars.synapse_vars(env, load_context_config(env), template).items():
-        assert set(variables) | {"synapse_token"} == declared_variables("synapse"), bucket
+    for bucket, variables in tfvars.bucket_vars(env, load_context_config(env), template).items():
+        assert set(variables) | {"synapse_token"} == declared_variables("bucket"), bucket
 
 
 def test_dev_renders_its_bucket_with_its_project_and_owners():
@@ -36,10 +36,26 @@ def test_dev_renders_its_bucket_with_its_project_and_owners():
         "rapid-dev-provider-example": {
             "service_account_id": "3631461",
             "project_name": "RAPID dev provider examples",
-            "owner_ids": ["3627882"],
         }
     }
     assert _vars("dev")["aws_account"] == "576802370683"
+    template = load_template(ROOT / "config" / "synapse" / "dev.yaml")
+    bucket = tfvars.bucket_vars("dev", load_context_config("dev"), template)
+    assert {k: v for k, v in bucket["rapid-dev-provider-example"].items() if "acl" not in k} == {
+        "env": "dev",
+        "aws_account": "576802370683",
+        "tags": load_context_config("dev")["TAGS"],
+        "data_store_tags": load_context_config("dev")["DATA_STORE_TAGS"],
+        "synapse_aws_account_ids": load_context_config("dev")["SYNAPSE"]["aws_account_ids"],
+        "repo_endpoint": "https://repo-prod.prod.sagebase.org/repo/v1",
+        "file_endpoint": "https://repo-prod.prod.sagebase.org/file/v1",
+        "owner_ids": ["3627882"],
+        "sidecar_filename": "sidecar.json",
+        "service_account_id": "3631461",
+        "bucket": "rapid-dev-provider-example",
+        "project_name": "RAPID dev provider examples",
+        "sts_folder": "sts",
+    }
 
 
 def test_owner_ids_are_the_teams_then_the_users():
@@ -54,8 +70,8 @@ def test_owner_ids_are_the_teams_then_the_users():
         ],
     }
     template = {"projects": [{"name": "RAPID A", "bucket": "$ref.BucketName.rapid-test-a"}]}
-    rendered = tfvars.aws_vars("prod", config, template, ZIPS)
-    assert rendered["buckets"]["rapid-test-a"]["owner_ids"] == ["1000001", "1000002", "2000001"]
+    rendered = tfvars.bucket_vars("prod", config, template)
+    assert rendered["rapid-test-a"]["owner_ids"] == ["1000001", "1000002", "2000001"]
 
 
 def test_every_bucket_needs_a_project_and_every_project_a_bucket():

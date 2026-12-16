@@ -79,42 +79,42 @@ projects:
 A [`$ref`](../reference/schemas.md#project.bucket) that names no bucket of the environment fails them, and so does a key that fails a check ([What the checks catch](change-config.md#what-the-checks-catch)).
 Merging runs [`aws-deploy.yaml`][aws-deploy] for the environment ([What each deploy runs](deploy.md#what-each-deploy-runs)):
 
-1. The plan job runs `infra/deploy.sh plan <env>`, which checks the service account's token, then plans the AWS resources and the bucket's Synapse project, and writes both plans to the job summary.
-2. Once the GitHub environment's required reviewers approve the plans, the apply job applies the AWS plan, which makes the bucket, its policy and its [`owner.txt`](../reference/glossary.md#owner-txt), then puts the service account's token into its secret.
-3. The apply job then applies the bucket's Synapse plan as the service account, and checks that a new plan of the project shows no change.
+1. The plan job runs `infra/deploy.sh plan <env>`, which checks the service account's token, then plans the audit trail and the sync pipeline, and the bucket and its Synapse project, and writes both plans to the job summary.
+2. Once the GitHub environment's required reviewers approve the plans, the apply job applies the first plan, which adds the bucket to the audit trail and gives it a sidecar rule and a parameter, then puts the service account's token into its secret.
+3. The apply job then applies the bucket's plan with the service account's token: the bucket, its policy and its [`owner.txt`](../reference/glossary.md#owner-txt), then the project. It checks that a new plan of the bucket shows no change.
 
 ### What the deploy makes { #what-the-deploy-makes }
 
 | Root module | Makes for the provider | Code |
 |---|---|---|
-| [`infra/aws`][infra-aws] | The provider bucket, named its [`bucket_name`](../reference/schemas.md#bucket.bucket_name), with Block Public Access, owner-enforced objects, SSE-S3 encryption, versioning, CORS for browser uploads from Synapse, and its [`owner.txt`](../reference/glossary.md#owner-txt). | [`main.tf`][main.tf], [`modules/hardened-bucket`][hardened-bucket] |
-| [`infra/aws`][infra-aws] | The bucket's policy, which denies any request without TLS, lets Synapse's AWS accounts list, read and write the bucket, and makes upload sessions write-only ([What the bucket allows an upload](../how-it-works/access.md#what-the-bucket-allows-an-upload)). | [`main.tf`][main.tf] |
+| [`infra/bucket`][infra-bucket] | The provider bucket, named its [`bucket_name`](../reference/schemas.md#bucket.bucket_name), with Block Public Access, owner-enforced objects, SSE-S3 encryption, versioning, CORS for browser uploads from Synapse, its [`owner.txt`](../reference/glossary.md#owner-txt), and its S3 events to EventBridge. | [`bucket.tf`][bucket.tf], [`modules/hardened-bucket`][hardened-bucket] |
+| [`infra/bucket`][infra-bucket] | The bucket's policy, which denies any request without TLS, lets Synapse's AWS accounts list, read and write the bucket, makes upload sessions write-only ([What the bucket allows an upload](../how-it-works/access.md#what-the-bucket-allows-an-upload)), and gives each role of the sync pipeline what its step needs. | [`bucket.tf`][bucket.tf] |
+| [`infra/bucket`][infra-bucket] | The project, its `sts` folder, both storage locations, their upload destinations and both sharing settings, made only once the bucket, its policy and `owner.txt` are ([What Synapse gets](../how-it-works/synapse.md)). | [`main.tf`][bucket-main.tf] |
 | [`infra/aws`][infra-aws] | The bucket's place in the audit trail `rapid-<env>-audit`, which records every read and write of its objects ([The audit trail](../how-it-works/access.md#the-audit-trail)). | [`audit.tf`][audit.tf] |
-| [`infra/aws`][infra-aws] | The bucket's place in the sync pipeline: its S3 events to EventBridge, its name in the sidecar rule, and its service account's token secret, `rapid-<env>-synapse-pat-<user ID>`, for a new service account ([The sync pipeline](../how-it-works/sync.md)). | [`modules/sync-pipeline`][sync-pipeline] |
-| [`infra/synapse`][infra-synapse] | The project, its `sts` folder, both storage locations, their upload destinations and both sharing settings ([What Synapse gets](../how-it-works/synapse.md)). | [`main.tf`][synapse-main.tf] |
+| [`infra/aws`][infra-aws] | The bucket's place in the sync pipeline: its sidecar rule, its parameter, and its service account's token secret, `rapid-<env>-synapse-pat-<user ID>`, for a new service account ([The sync pipeline](../how-it-works/sync.md)). | [`modules/sync-pipeline`][sync-pipeline] |
 
 ## 3. Give contributors the `sts` folder
 
-Each contributor in [`sts_acl`](../reference/schemas.md#project.sts_acl) uploads with the `sts` folder's Synapse ID: the folder's page in Synapse shows it, and so does the `sts_folder_id` output of the bucket's Synapse state.
+Each contributor in [`sts_acl`](../reference/schemas.md#project.sts_acl) uploads with the `sts` folder's Synapse ID: the folder's page in Synapse shows it, and so does the `sts_folder_id` output of the bucket's state.
 [Before you start](../contribute/index.md) lists what a contributor needs, and [Uploading a batch](../contribute/upload-with-other-tools.md) gives the [`tools/contribute.py`][contribute.py] command.
 
 ## Removing a provider { #removing-a-provider }
 
-Removing a provider's two entries, in one pull request, retires it: every resource is kept, and no later deploy changes what OpenTofu forgets.
+Removing a provider's two entries, in one pull request, retires it: every resource but the bucket's sidecar rule, target and parameter is kept, and no later deploy changes what OpenTofu forgets.
 
 | Part | After the deploy |
 |---|---|
-| The bucket | Kept as it is, with its data, its policy, its hardening, its CORS, its [`owner.txt`](../reference/glossary.md#owner-txt) and its S3 events to EventBridge. |
+| The bucket | Kept as it is, with its data, its policy, its hardening, its CORS, its [`owner.txt`](../reference/glossary.md#owner-txt) and its S3 events to EventBridge: [`src/projects.py`][projects.py] plans only the states of the buckets in config. |
 | The audit trail | Leaves the bucket out, unless the bucket is the environment's last: OpenTofu then forgets the trail and its bucket, and the trail keeps recording as it is. |
-| The sync pipeline | Leaves the bucket out of the sidecar rule, so a new sidecar in the bucket indexes nothing, unless the bucket is the environment's last: OpenTofu then forgets the whole pipeline, which keeps running as it is. |
+| The sync pipeline | Destroys the bucket's sidecar rule, its target and its parameter, so a new sidecar in the bucket starts no run. When the bucket is the environment's last, OpenTofu also forgets the rest of the pipeline, which stays in AWS as it is. |
 | The Synapse project | Kept as it is, with its files, storage locations, `sts` folder and sharing settings: [`src/projects.py`][projects.py] plans only the states of the buckets in config. |
 
 !!! warning "A retired provider's contributors can still upload"
     The `sts` folder keeps its sharing settings and its STS storage location, so its principals still get upload credentials for the bucket.
     To stop the uploads, first deploy the project with no [`sts_acl`](../reference/schemas.md#project.sts_acl), then remove the two entries.
 
-Adding a retired bucket back needs an `import` block for its bucket, and for every resource of the audit trail and the sync pipeline when the bucket was the environment's last ([Add a retained resource back](deploy.md#add-a-retained-resource-back)).
-The bucket's Synapse project needs nothing: its state still holds every resource.
+Adding a retired bucket back needs nothing for the bucket and its project: its state still holds every resource, and the deploy makes its sidecar rule, target and parameter again.
+When the bucket was the environment's last, the audit trail and the sync pipeline need an `import` block for each resource ([Add a retained resource back](deploy.md#add-a-retained-resource-back)).
 
 [audit.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/aws/audit.tf
 [aws-deploy]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/.github/workflows/aws-deploy.yaml
@@ -123,9 +123,9 @@ The bucket's Synapse project needs nothing: its state still holds every resource
 [dev-synapse]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/config/synapse/dev.yaml
 [hardened-bucket]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/aws/modules/hardened-bucket/main.tf
 [infra-aws]: https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/infra/aws
-[infra-synapse]: https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/infra/synapse
-[main.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/aws/main.tf
+[infra-bucket]: https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/infra/bucket
+[bucket.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/bucket/bucket.tf
+[bucket-main.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/bucket/main.tf
 [pr-check]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/.github/workflows/pr-check.yaml
 [projects.py]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/projects.py
-[synapse-main.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/synapse/main.tf
 [sync-pipeline]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/aws/modules/sync-pipeline/main.tf

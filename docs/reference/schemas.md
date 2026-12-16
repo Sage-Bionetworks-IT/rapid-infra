@@ -145,7 +145,7 @@ user_ids: [2000001]
 
 **Synapse template.** [`config/synapse/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/config/synapse): the Synapse resources of an environment, as [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/config/aws) declares its AWS resources.
 
-- Each deploy sets up each project after the AWS resources, as its bucket's [service account](glossary.md#service-account).
+- Each deploy sets up each project after its bucket, as the bucket's [service account](glossary.md#service-account).
 - An empty file has no projects.
 
 | Field | Type | Default | Description |
@@ -156,7 +156,7 @@ user_ids: [2000001]
 
 **Project.** A provider's Synapse project, whose only upload destination is its bucket.
 
-- Each deploy sets the project up, as the bucket's [service account](glossary.md#service-account), after the AWS resources.
+- Each deploy sets the project up, as the bucket's [service account](glossary.md#service-account), once the bucket, its policy and its owner.txt are in place.
 - A project made by hand stores uploads in Synapse's default storage.
 
 | Field | Type | Default | Description |

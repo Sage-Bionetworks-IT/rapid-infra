@@ -1,12 +1,13 @@
 # What Synapse gets
 
-Each deploy applies each bucket's Synapse project, as the bucket's [service account](../reference/glossary.md#service-account).
-[`src/projects.py`][projects.py] renders the bucket's [`projects`](../reference/schemas.md#synapsetemplate.projects) entry into the variables of the root module [`infra/synapse`][infra-synapse], then plans and applies it with the bucket's own state, `synapse/<Synapse host>/<env>-<bucket_name>.tfstate`.
+Each deploy applies each bucket's Synapse project, as the bucket's [service account](../reference/glossary.md#service-account), in the same root module as the bucket.
+[`src/projects.py`][projects.py] renders the bucket's [`projects`](../reference/schemas.md#synapsetemplate.projects) entry into the variables of the root module [`infra/bucket`][infra-bucket], then plans and applies it with the bucket's own state, `bucket/<env>-<bucket_name>.tfstate`.
+The project waits for its bucket: both storage locations `depends_on` the bucket, its policy and [`owner.txt`](../reference/glossary.md#owner-txt), and the project `depends_on` both locations ([Each bucket and its project](index.md#each-bucket-and-its-project)).
 The [sync pipeline](sync.md) then indexes each batch's files into the project.
 
 ## The project's resources
 
-Every resource below is in [`infra/synapse/main.tf`][main.tf], made by [terraform-provider-synapse][provider].
+Every resource below is in [`infra/bucket/main.tf`][main.tf], made by [terraform-provider-synapse][provider].
 
 | Resource | What it is | Set by |
 |---|---|---|
@@ -53,10 +54,10 @@ A user with [`edit`](../reference/schemas.md#acl.edit) on the project can also u
 
 ## Kept when config drops it
 
-Every resource of [`infra/synapse`][infra-synapse] has `lifecycle { destroy = false }`, so a retired provider's project keeps its files.
+Every resource of [`infra/bucket`][infra-bucket] has `lifecycle { destroy = false }`, so a retired provider's project keeps its files.
 [`src/projects.py`][projects.py] plans only the states of the buckets in config, so when config drops a bucket, Synapse keeps the project, its storage locations, its `sts` folder and its sharing settings as they are ([Removing a provider](../develop/add-a-provider.md#removing-a-provider)).
 
-[infra-synapse]: https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/infra/synapse
-[main.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/synapse/main.tf
+[infra-bucket]: https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/infra/bucket
+[main.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/bucket/main.tf
 [projects.py]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/projects.py
 [provider]: https://github.com/thomasyu888/terraform-provider-synapse

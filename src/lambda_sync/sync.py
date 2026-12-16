@@ -6,7 +6,7 @@ resolve_storage  once per execution, before the Map:
     Output: {"project_id", "storage_location_id"}
     The bucket's project and its storage location on the bucket (indexer.resolve_storage),
     looked up once rather than per file. Never created here: each deploy sets them up
-    (infra/synapse); if either is missing, it raises IndexingError (not retried).
+    (infra/bucket); if either is missing, it raises IndexingError (not retried).
 
 handler          one item of the Distributed Map:
     Input:  {"bucket", "key", "project_id", "storage_location_id", "pat_secret"}

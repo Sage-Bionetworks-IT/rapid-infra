@@ -2,11 +2,11 @@
 
 The sync pipeline indexes each batch into its bucket's Synapse project when the batch's [sidecar](../reference/glossary.md#sidecar) arrives.
 Each file becomes a Synapse file at the same path as its S3 key, pointing at the S3 object: no data is copied.
-[`infra/aws/modules/sync-pipeline`][module] declares the pipeline, one for every bucket of the environment ([`infra/aws/pipeline.tf`][pipeline.tf]).
+[`infra/aws/modules/sync-pipeline`][module] declares the pipeline, one for every bucket of the environment ([`infra/aws/pipeline.tf`][pipeline.tf]), with a sidecar rule and a parameter for each bucket.
 
 ```mermaid
 flowchart LR
-    S3[("Provider bucket")] -- "Object Created:<br>folder/sidecar.json" --> R["EventBridge rule<br>rapid-env-sidecar-created"]
+    S3[("Provider bucket")] -- "Object Created:<br>folder/sidecar.json" --> R["The bucket's EventBridge rule<br>rapid-env-sidecar-created-hash"]
     R -- "3 retries in 24 hours,<br>then the dead-letter queue" --> Q[("rapid-env-sidecar-created-dlq")]
     R --> P
     subgraph sfn["Step Functions: rapid-env-sync"]
@@ -18,8 +18,11 @@ flowchart LR
 
 ## What starts a run
 
-Each provider bucket sends its S3 events to EventBridge.
-The rule `rapid-<env>-sidecar-created` matches an `Object Created` event of a key that ends in `/<sidecar_filename>`, in a bucket of [`BUCKETS`](../reference/schemas.md#awsconfig.buckets), and starts a run of the state machine `rapid-<env>-sync` with the event.
+Each provider bucket sends its S3 events to EventBridge ([`infra/bucket/bucket.tf`][bucket.tf]).
+Each bucket of [`BUCKETS`](../reference/schemas.md#awsconfig.buckets) has its own rule, `rapid-<env>-sidecar-created-<hash>`, where `<hash>` is the first 8 hex digits of the SHA-1 of the bucket's name, and the rule's description names the bucket.
+A bucket's rule matches an `Object Created` event of a key in that bucket that ends in `/<sidecar_filename>`, and starts a run of the state machine `rapid-<env>-sync` with the event.
+
+- **A bucket that config drops starts no run.** The next deploy destroys its rule ([Removing a provider](../develop/add-a-provider.md#removing-a-provider)).
 
 - **A sidecar at the bucket's root starts no run,** since its key has no folder.
 - **EventBridge retries a run it could not start** 3 times within 24 hours, then puts the event in the queue `rapid-<env>-sidecar-created-dlq`, which keeps it 14 days and sets off [an alarm](#the-alarms).
@@ -29,7 +32,7 @@ The rule `rapid-<env>-sidecar-created` matches an `Object Created` event of a ke
 
 | Step | Lambda function | Does | When it fails |
 |---|---|---|---|
-| Prepare | `rapid-<env>-sync-prepare` | Checks that the key is a sidecar inside a folder and holds a JSON object, and takes the bucket's project name and the secret of its service account's token from config, never from the sidecar. | The run fails, without a retry. |
+| Prepare | `rapid-<env>-sync-prepare` | Checks that the key is a sidecar inside a folder and holds a JSON object, and takes the bucket's project name and the secret of its service account's token from the bucket's SSM parameter, `/rapid-<env>-sync/buckets/<bucket_name>`, which the deploy writes from config, never from the sidecar. | The run fails, without a retry. |
 | ResolveStorage | `rapid-<env>-sync-resolve-storage` | Signs in as the bucket's [service account](../reference/glossary.md#service-account), and finds the project by name and the project's storage location on the bucket, without STS, that the service account created. It creates neither. | A missing project or storage location fails the run at once. Any other error is retried 3 times. |
 | SyncFiles | `rapid-<env>-sync-file`, once per object | Lists every object under the sidecar's folder, subfolders included, and runs Sync on each, at most [`SYNC.max_concurrency`](../reference/schemas.md#awsconfig.sync.max_concurrency) at once. | A failed object is retried 3 times. The run fails when more than [`SYNC.tolerated_failure_percentage`](../reference/schemas.md#awsconfig.sync.tolerated_failure_percentage) of the objects fail. |
 
@@ -47,7 +50,7 @@ A run that lasts more than 24 hours times out.
 The pipeline signs in to Synapse as the bucket's service account, the creator of the bucket's storage locations, and the only user who may register files in them.
 Each service account's [personal access token](../reference/glossary.md#personal-access-token) is in the Secrets Manager secret `rapid-<env>-synapse-pat-<user ID>`, which the deploy keeps equal to its token in the GitHub secret [`SYNAPSE_SERVICE_ACCOUNT_TOKENS`](../develop/deploy.md#synapse-service-accounts-and-their-tokens).
 Only ResolveStorage and Sync may read the secrets.
-Prepare may read only sidecars, and Sync reads each object's metadata, and its content only to compute its MD5 when the object's ETag is not one.
+Each bucket's policy gives the pipeline its S3 access ([`infra/bucket/bucket.tf`][bucket.tf]): Prepare reads only sidecars in a folder, Sync reads each object's metadata, and its content only to compute its MD5 when the object's ETag is not one, and a run lists the bucket.
 
 ## Each file's result { #each-files-result }
 
@@ -106,5 +109,6 @@ The port takes only the indexing core, and uses synapseclient's [object models](
 Each Synapse Lambda function runs with `PYTHONWARNINGS=default::DeprecationWarning`, so any deprecation in synapseclient shows up in the function's log.
 
 [indexer.py]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/lambda_sync/indexer.py
+[bucket.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/bucket/bucket.tf
 [module]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/aws/modules/sync-pipeline/main.tf
 [pipeline.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/aws/pipeline.tf

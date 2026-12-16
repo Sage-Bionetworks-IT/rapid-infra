@@ -1,4 +1,4 @@
-# The provider buckets, each usable as a Synapse external storage location
+# The provider bucket, usable as a Synapse external storage location
 # (https://help.synapse.org/docs/Custom-Storage-Locations.2048327803.html):
 #
 # - Synapse's AWS accounts (one per Synapse stack the environment uses) may list the bucket and
@@ -16,10 +16,16 @@
 #   storage location on that prefix and register (and so download) any key in the bucket.
 # - owner.txt at the root lists the principals who may create a storage location on the bucket,
 #   always including the bucket's service account, who must be the location's creator.
+# - The sync pipeline (infra/aws/modules/sync-pipeline) reads the bucket's sidecars as Prepare
+#   (SyncPipelineReadSidecars), reads its objects as Sync (SyncPipelineReadObjects) and lists it
+#   as a run (SyncPipelineList). infra/aws makes those roles and applies first: S3 refuses a
+#   policy that names a role that does not exist.
+# - The bucket sends its S3 events to EventBridge, where its sidecar rule (infra/aws) picks out
+#   sidecars.
 # - CORS for browser uploads (any origin).
 #
-# Every resource is kept in AWS when config drops it (lifecycle { destroy = false }): a retired
-# provider's bucket still holds its data, so it keeps its hardening, CORS and owner.txt.
+# A bucket that config drops is no longer planned (src/projects.py), so it keeps its data, its
+# hardening, its CORS and its owner.txt.
 
 locals {
   synapse = { AWS = [for account in var.synapse_aws_account_ids : "arn:aws:iam::${account}:root"] }
@@ -30,13 +36,14 @@ locals {
     StringEquals = { "aws:PrincipalAccount" = var.synapse_aws_account_ids }
     StringLike   = { "aws:userid" = "*:sts-*" }
   }
+  # The sync pipeline's run role; its functions' roles add -prepare and -file
+  pipeline_role = "arn:aws:iam::${var.aws_account}:role/rapid-${var.env}-sync"
 }
 
 module "provider_bucket" {
-  source   = "./modules/hardened-bucket"
-  for_each = var.buckets
+  source = "../aws/modules/hardened-bucket"
 
-  name = each.key
+  name = var.bucket
   tags = var.data_store_tags
   statements = [
     {
@@ -44,14 +51,14 @@ module "provider_bucket" {
       Effect    = "Allow"
       Principal = local.synapse
       Action    = ["s3:ListBucket*", "s3:GetBucketLocation"]
-      Resource  = "arn:aws:s3:::${each.key}"
+      Resource  = "arn:aws:s3:::${var.bucket}"
     },
     {
       Sid       = "WriteAccess"
       Effect    = "Allow"
       Principal = local.synapse
       Action    = ["s3:*Object*", "s3:*MultipartUpload*"]
-      Resource  = "arn:aws:s3:::${each.key}/*"
+      Resource  = "arn:aws:s3:::${var.bucket}/*"
     },
     # s3:GetObject* also covers HeadObject
     {
@@ -59,7 +66,7 @@ module "provider_bucket" {
       Effect    = "Deny"
       Principal = { AWS = "*" }
       Action    = "s3:GetObject*"
-      Resource  = "arn:aws:s3:::${each.key}/*"
+      Resource  = "arn:aws:s3:::${var.bucket}/*"
       Condition = local.sts_sessions
     },
     # Denies too the delete marker a DeleteObject adds to a versioned bucket.
@@ -69,7 +76,7 @@ module "provider_bucket" {
       Effect    = "Deny"
       Principal = { AWS = "*" }
       Action    = "s3:DeleteObject*"
-      Resource  = "arn:aws:s3:::${each.key}/*"
+      Resource  = "arn:aws:s3:::${var.bucket}/*"
       Condition = local.sts_sessions
     },
     # Every write that creates an object must send If-None-Match: *, so S3 refuses it where the
@@ -79,7 +86,7 @@ module "provider_bucket" {
       Effect    = "Deny"
       Principal = { AWS = "*" }
       Action    = "s3:PutObject"
-      Resource  = "arn:aws:s3:::${each.key}/*"
+      Resource  = "arn:aws:s3:::${var.bucket}/*"
       Condition = merge(local.sts_sessions, {
         Null = { "s3:if-none-match" = "true" }
         Bool = { "s3:ObjectCreationOperation" = "true" }
@@ -91,16 +98,48 @@ module "provider_bucket" {
       Effect    = "Deny"
       Principal = { AWS = "*" }
       Action    = ["s3:PutObject*", "s3:DeleteObject*"]
-      Resource  = ["arn:aws:s3:::${each.key}/owner.txt", "arn:aws:s3:::${each.key}/*/owner.txt"]
+      Resource  = ["arn:aws:s3:::${var.bucket}/owner.txt", "arn:aws:s3:::${var.bucket}/*/owner.txt"]
       Condition = { StringEquals = { "aws:PrincipalAccount" = var.synapse_aws_account_ids } }
+    },
+    # Only sidecars, in a folder
+    {
+      Sid       = "SyncPipelineReadSidecars"
+      Effect    = "Allow"
+      Principal = { AWS = "${local.pipeline_role}-prepare" }
+      Action    = "s3:GetObject"
+      Resource  = "arn:aws:s3:::${var.bucket}/*/${var.sidecar_filename}"
+    },
+    # A file's MD5, when its ETag is not one, is read from the object
+    {
+      Sid       = "SyncPipelineReadObjects"
+      Effect    = "Allow"
+      Principal = { AWS = "${local.pipeline_role}-file" }
+      Action    = "s3:GetObject"
+      Resource  = "arn:aws:s3:::${var.bucket}/*"
+    },
+    # A run's Distributed Map lists the sidecar's folder
+    {
+      Sid       = "SyncPipelineList"
+      Effect    = "Allow"
+      Principal = { AWS = local.pipeline_role }
+      Action    = "s3:ListBucket"
+      Resource  = "arn:aws:s3:::${var.bucket}"
     },
   ]
 }
 
-resource "aws_s3_bucket_cors_configuration" "provider" {
-  for_each = var.buckets
+# Every S3 event goes to EventBridge, where the bucket's sidecar rule picks out sidecars
+resource "aws_s3_bucket_notification" "this" {
+  bucket      = module.provider_bucket.bucket
+  eventbridge = true
 
-  bucket = module.provider_bucket[each.key].bucket
+  lifecycle {
+    destroy = false
+  }
+}
+
+resource "aws_s3_bucket_cors_configuration" "this" {
+  bucket = module.provider_bucket.bucket
   cors_rule {
     id              = "SynapseCORSRule"
     allowed_headers = ["*"]
@@ -117,11 +156,9 @@ resource "aws_s3_bucket_cors_configuration" "provider" {
 # The storage location's creator must be in owner.txt, and only the creator may register file
 # handles in it, so the bucket's service account is always listed
 resource "aws_s3_object" "owner_txt" {
-  for_each = var.buckets
-
-  bucket       = module.provider_bucket[each.key].bucket
+  bucket       = module.provider_bucket.bucket
   key          = "owner.txt"
-  content      = join(",", distinct(concat(each.value.owner_ids, [each.value.service_account_id])))
+  content      = join(",", distinct(concat(var.owner_ids, [var.service_account_id])))
   content_type = "text/plain"
   # Made after the bucket policy, which denies Synapse's accounts any write of owner.txt
   depends_on = [module.provider_bucket]

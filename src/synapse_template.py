@@ -4,8 +4,9 @@ AWS config (config/aws/{env}.yaml) declares its AWS resources. A project names i
 $ref.BucketName.<bucket_name>, the BUCKETS entry with that bucket_name.
 
 The template follows the SynapseTemplate schema (schema/src/); config/synapse/example.yaml is an
-annotated example. compile_projects() turns it into the variables of each bucket's Synapse root
-module (infra/synapse), which CI applies as the bucket's service account (src/projects.py).
+annotated example. compile_projects() turns it into the Synapse variables of each bucket's root
+module (infra/bucket), which CI applies with the bucket's service account's token
+(src/projects.py).
 """
 
 import re
@@ -153,8 +154,8 @@ def ids(principals: Dict[str, list]) -> list:
 
 def compile_projects(template: Dict[str, Any], buckets: list) -> Dict[str, Dict[str, Any]]:
     """
-    By bucket_name, the variables of its project's Synapse root module (infra/synapse), but
-    env, the endpoints and the token, which src/projects.py adds. Every bucket must have a
+    By bucket_name, the Synapse variables of its root module (infra/bucket), but env, the
+    endpoints and the token, which src/tfvars.py and src/projects.py add. Every bucket must have a
     project, and every project a bucket.
     """
     projects = {parse_ref(p["bucket"]).bucket: p for p in template["projects"]}

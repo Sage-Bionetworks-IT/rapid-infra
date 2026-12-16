@@ -1,7 +1,8 @@
 """
 The OpenTofu root modules under infra/, through the plans their tofu tests make: every resource
-is kept when config drops it, the bucket policies, the order AWS and Synapse need, the Synapse
-ACLs, and the pins of the Synapse provider and of the state's encryption.
+but a bucket's sidecar rule, target and parameter is kept when config drops it, the bucket
+policies, the order AWS and Synapse need, the Synapse ACLs, and the pins of the Synapse provider
+and of the state's encryption.
 
 Needs tofu (the version in infra/aws/versions.tf) on PATH, and TF_CLI_CONFIG_FILE from
 infra/synapse-provider.sh: the tests run `tofu test` with mock providers, which needs no
@@ -19,7 +20,17 @@ from src.synapse_template import PERMISSIONS
 from tests.conftest import ROOT
 
 AWS = ROOT / "infra" / "aws"
-SYNAPSE = ROOT / "infra" / "synapse"
+BUCKET = ROOT / "infra" / "bucket"
+# Each bucket's sidecar rule, its target and its parameter: a bucket that config drops starts no
+# run, and adding it back makes them again
+DESTROYED_WITH_THEIR_BUCKET = {
+    f"infra/aws/modules/sync-pipeline/main.tf: {r}"
+    for r in (
+        "aws_cloudwatch_event_rule.sidecar_created",
+        "aws_cloudwatch_event_target.sidecar_created",
+        "aws_ssm_parameter.bucket",
+    )
+}
 RESOURCE = re.compile(r'^resource\s+"([^"]+)"\s+"([^"]+)"\s*\{', re.MULTILINE)
 
 
@@ -33,7 +44,7 @@ def _block(text: str, start: int) -> str:
     raise ValueError("unclosed block")
 
 
-def test_every_resource_is_kept_when_config_drops_it():
+def test_every_resource_but_a_buckets_sidecar_wiring_is_kept_when_config_drops_it():
     # tofu test cannot read a resource's lifecycle, so this reads the .tf files themselves
     blocks = {
         f"{path.relative_to(ROOT)}: {m[1]}.{m[2]}": _block(path.read_text(), m.end())
@@ -41,8 +52,13 @@ def test_every_resource_is_kept_when_config_drops_it():
         if ".terraform" not in path.parts
         for m in RESOURCE.finditer(path.read_text())
     }
-    assert blocks
+    assert DESTROYED_WITH_THEIR_BUCKET <= set(blocks)
     for where, block in blocks.items():
+        if where in DESTROYED_WITH_THEIR_BUCKET:
+            assert not re.search(
+                r"\bdestroy\s*=", block
+            ), f"{where} must be destroyed with its bucket"
+            continue
         lifecycle = re.search(r"\blifecycle\s*\{", block)
         assert lifecycle, f"{where} has no lifecycle block"
         assert re.search(
@@ -70,49 +86,87 @@ def plans() -> dict:
     return _test_plans(AWS, "tests/retention.tftest.hcl")
 
 
+@pytest.fixture(scope="module")
+def bucket_plan() -> dict:
+    """
+    A plan of the bucket root's tests (tests/bucket.tftest.hcl), with the Synapse provider from
+    infra/synapse-provider.sh's mirror, which TF_CLI_CONFIG_FILE names.
+    """
+    return _test_plans(BUCKET, "tests/bucket.tftest.hcl")[
+        "owner_txt_lists_the_owners_then_the_service_account"
+    ]
+
+
 def _actions(plan: dict) -> dict:
     return {rc["address"]: rc["change"]["actions"] for rc in plan["resource_changes"]}
 
 
-def test_a_dropped_bucket_is_forgotten_never_destroyed(plans):
+def _destroyed_with_their_bucket(address: str) -> bool:
+    return any(f".{r.split(': ')[1]}[" in address for r in DESTROYED_WITH_THEIR_BUCKET)
+
+
+def test_a_dropped_bucket_destroys_only_its_sidecar_rule_target_and_parameter(plans):
     actions = _actions(plans["bucket_b_dropped"])
     dropped = {address for address in actions if '"rapid-test-b"' in address}
-    # The bucket, its hardening, its CORS, its owner.txt and its EventBridge notification
     assert {a.split(".")[-2] for a in dropped} == {
-        "aws_s3_bucket",
-        "aws_s3_bucket_public_access_block",
-        "aws_s3_bucket_ownership_controls",
-        "aws_s3_bucket_server_side_encryption_configuration",
-        "aws_s3_bucket_versioning",
-        "aws_s3_bucket_policy",
-        "aws_s3_bucket_cors_configuration",
-        "aws_s3_object",
-        "aws_s3_bucket_notification",
+        "aws_cloudwatch_event_rule",
+        "aws_cloudwatch_event_target",
+        "aws_ssm_parameter",
     }
-    assert {address: actions[address] for address in dropped} == {a: ["forget"] for a in dropped}
-    assert not [a for a, act in actions.items() if "delete" in act]
+    assert {address: actions[address] for address in dropped} == {a: ["delete"] for a in dropped}
+    assert not [a for a, act in actions.items() if "delete" in act and a not in dropped]
+    # The bucket's service account served no other bucket: its secret is forgotten
+    secret = 'module.sync_pipeline[0].aws_secretsmanager_secret.synapse_pat["3000002"]'
+    assert actions[secret] == ["forget"]
 
 
 def test_with_every_bucket_dropped_the_audit_trail_and_sync_pipeline_are_forgotten_too(plans):
     actions = _actions(plans["every_bucket_dropped"])
     assert [a for a in actions if a.startswith(("aws_cloudtrail.audit", "module.audit_bucket"))]
     assert [a for a in actions if a.startswith("module.sync_pipeline[0].aws_sfn_state_machine")]
-    assert set(map(tuple, actions.values())) == {("forget",)}
+    assert {a: act for a, act in actions.items() if not _destroyed_with_their_bucket(a)} == {
+        a: ["forget"] for a in actions if not _destroyed_with_their_bucket(a)
+    }
+    assert {tuple(act) for a, act in actions.items() if _destroyed_with_their_bucket(a)} == {
+        ("delete",)
+    }
 
 
-def test_each_resource_waits_for_what_aws_needs_first(plans):
-    root = plans["bucket_b_dropped"]["configuration"]["root_module"]
+def _depends(plan: dict) -> dict:
+    """By address, each resource's and module call's depends_on in a plan's configuration."""
+    root = plan["configuration"]["root_module"]
     depends = {r["address"]: r.get("depends_on") for r in root["resources"]}
-    for name, call in root["module_calls"].items():
+    for name, call in root.get("module_calls", {}).items():
         depends[f"module.{name}"] = call.get("depends_on")
         for r in call["module"]["resources"]:
             depends[f"module.{name}.{r['address']}"] = r.get("depends_on")
+    return depends
+
+
+def test_a_project_is_made_only_once_its_bucket_and_storage_locations_are(bucket_plan):
+    depends = _depends(bucket_plan)
     # S3 refuses a public statement until Block Public Access is on
     assert depends["module.provider_bucket.aws_s3_bucket_policy.this"] == [
         "aws_s3_bucket_public_access_block.this"
     ]
     # The policy keeps Synapse's accounts from writing owner.txt
     assert depends["aws_s3_object.owner_txt"] == ["module.provider_bucket"]
+    # Synapse reads owner.txt, through the policy's grant, when it makes a storage location
+    for location in ("synapse_storage_location.bucket", "synapse_storage_location.sts"):
+        assert depends[location] == ["module.provider_bucket", "aws_s3_object.owner_txt"]
+    # No project without the S3 side and both its locations, so none without its upload
+    # destination
+    assert depends["synapse_project.this"] == [
+        "data.synapse_user_profile.applier",
+        "module.provider_bucket",
+        "aws_s3_object.owner_txt",
+        "synapse_storage_location.bucket",
+        "synapse_storage_location.sts",
+    ]
+
+
+def test_each_resource_waits_for_what_aws_needs_first(plans):
+    depends = _depends(plans["bucket_b_dropped"])
     # Object Lock needs versioning; the trail needs the policy, and its first log file the lock
     assert depends["aws_s3_bucket_object_lock_configuration.audit"] == ["module.audit_bucket"]
     assert depends["aws_s3_bucket_lifecycle_configuration.audit"] == ["module.audit_bucket"]
@@ -120,8 +174,6 @@ def test_each_resource_waits_for_what_aws_needs_first(plans):
         "module.audit_bucket",
         "aws_s3_bucket_object_lock_configuration.audit",
     ]
-    # A bucket's EventBridge notification needs the bucket
-    assert depends["module.sync_pipeline"] == ["module.provider_bucket"]
     # A function starts with its log permissions, and the run with its functions and policy
     assert depends["module.sync_pipeline.aws_lambda_function.function"] == [
         "aws_iam_role_policy_attachment.function_logs",
@@ -145,19 +197,17 @@ def _planned(plan: dict, address: str) -> dict:
 
 
 A = "arn:aws:s3:::rapid-test-a"
-SYNAPSE_ACCOUNTS = ["325565585839"]
+SYNAPSE_ACCOUNTS = ["325565585839", "222222222222"]
+PIPELINE_ROLE = "arn:aws:iam::111111111111:role/rapid-test-sync"
 STS_SESSIONS = {
     "StringEquals": {"aws:PrincipalAccount": SYNAPSE_ACCOUNTS},
     "StringLike": {"aws:userid": "*:sts-*"},
 }
 
 
-def test_the_provider_bucket_policy_is_exactly_these_statements(plans):
-    policy = _planned(
-        plans["bucket_b_dropped"],
-        'module.provider_bucket["rapid-test-a"].aws_s3_bucket_policy.this',
-    )
-    synapse = {"AWS": ["arn:aws:iam::325565585839:root"]}
+def test_the_provider_bucket_policy_is_exactly_these_statements(bucket_plan):
+    policy = _planned(bucket_plan, "module.provider_bucket.aws_s3_bucket_policy.this")
+    synapse = {"AWS": [f"arn:aws:iam::{account}:root" for account in SYNAPSE_ACCOUNTS]}
     assert json.loads(policy["policy"])["Statement"] == [
         {
             "Sid": "DenyInsecureTransport",
@@ -220,6 +270,29 @@ def test_the_provider_bucket_policy_is_exactly_these_statements(plans):
             "Resource": [f"{A}/owner.txt", f"{A}/*/owner.txt"],
             "Condition": {"StringEquals": {"aws:PrincipalAccount": SYNAPSE_ACCOUNTS}},
         },
+        # The sync pipeline: Prepare reads only sidecars in a folder, Sync the objects, and a
+        # run's map lists the bucket
+        {
+            "Sid": "SyncPipelineReadSidecars",
+            "Effect": "Allow",
+            "Principal": {"AWS": f"{PIPELINE_ROLE}-prepare"},
+            "Action": "s3:GetObject",
+            "Resource": f"{A}/*/sidecar.json",
+        },
+        {
+            "Sid": "SyncPipelineReadObjects",
+            "Effect": "Allow",
+            "Principal": {"AWS": f"{PIPELINE_ROLE}-file"},
+            "Action": "s3:GetObject",
+            "Resource": f"{A}/*",
+        },
+        {
+            "Sid": "SyncPipelineList",
+            "Effect": "Allow",
+            "Principal": {"AWS": PIPELINE_ROLE},
+            "Action": "s3:ListBucket",
+            "Resource": A,
+        },
     ]
 
 
@@ -240,7 +313,7 @@ def test_every_bucket_is_a_hardened_bucket():
     assert buckets == ["infra/aws/modules/hardened-bucket/main.tf"]
 
 
-@pytest.mark.parametrize("root", ["aws", "synapse"])
+@pytest.mark.parametrize("root", ["aws", "bucket"])
 def test_every_state_and_plan_is_encrypted_with_the_bootstraps_key(root):
     versions = (ROOT / "infra" / root / "versions.tf").read_text()
     alias = (ROOT / "infra" / "state.yaml").read_text()
@@ -249,11 +322,8 @@ def test_every_state_and_plan_is_encrypted_with_the_bootstraps_key(root):
     assert len(re.findall(r"^\s*enforced\s*=\s*true$", versions, re.M)) == 2
 
 
-def test_the_owner_file_deny_covers_exactly_the_keys_synapse_reads_owners_from(plans):
-    policy = _planned(
-        plans["bucket_b_dropped"],
-        'module.provider_bucket["rapid-test-a"].aws_s3_bucket_policy.this',
-    )
+def test_the_owner_file_deny_covers_exactly_the_keys_synapse_reads_owners_from(bucket_plan):
+    policy = _planned(bucket_plan, "module.provider_bucket.aws_s3_bucket_policy.this")
     (deny,) = [
         s
         for s in json.loads(policy["policy"])["Statement"]
@@ -273,21 +343,22 @@ def test_the_synapse_provider_build_is_the_version_the_root_requires_and_locks()
     build = (ROOT / "infra" / "synapse-provider.sh").read_text()
     (version,) = re.findall(r"^version=(\S+)$", build, re.M)
     assert re.search(r"^commit=[0-9a-f]{40}$", build, re.M)
-    versions = (ROOT / "infra" / "synapse" / "versions.tf").read_text()
+    versions = (ROOT / "infra" / "bucket" / "versions.tf").read_text()
     assert f'version = "= {version}"' in versions
-    lock = (ROOT / "infra" / "synapse" / ".terraform.lock.hcl").read_text()
-    assert f'version     = "{version}"' in lock
+    lock = (ROOT / "infra" / "bucket" / ".terraform.lock.hcl").read_text()
+    synapse = lock[lock.index('provider "registry.opentofu.org/thomasyu888/synapse"') :]
+    assert f'version     = "{version}"' in synapse
     # linux_amd64 for CI, linux_arm64 for an arm64 dev container, darwin_arm64 for Apple silicon
-    assert len(re.findall(r'"h1:', lock)) == 3
+    assert len(re.findall(r'"h1:', synapse)) == 3
 
 
 @pytest.fixture(scope="module")
 def synapse_plan() -> dict:
     """
-    A plan of the Synapse root's tests (tests/project.tftest.hcl), with the provider from
+    A plan of the bucket root's Synapse tests (tests/project.tftest.hcl), with the provider from
     infra/synapse-provider.sh's mirror, which TF_CLI_CONFIG_FILE names.
     """
-    plans = _test_plans(SYNAPSE, "tests/project.tftest.hcl")
+    plans = _test_plans(BUCKET, "tests/project.tftest.hcl")
     return plans["each_sharing_setting_is_its_configs_plus_the_service_account_as_administrator"]
 
 

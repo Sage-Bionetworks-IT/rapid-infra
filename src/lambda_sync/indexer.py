@@ -11,7 +11,7 @@ Changes from upstream:
 - The project and its storage location are resolved once per sync, and the location must be an
   external S3 location on this bucket (upstream took the project's first upload location,
   whatever it pointed at). Both are looked up, never created: each deploy sets them up
-  (infra/synapse; resolve_storage). Contributors upload with read-write STS credentials from a
+  (infra/bucket; resolve_storage). Contributors upload with read-write STS credentials from a
   separate, empty "shim" folder whose STS location covers the whole bucket (also set up by CI);
   files are indexed at the project root, mirroring their S3 keys, on the project's non-STS
   location
@@ -72,7 +72,7 @@ def resolve_storage_location(syn: Synapse, project_id: str, bucket: str) -> int:
             return location.storage_location_id
     raise IndexingError(
         f"Project {project_id} has no upload storage location on s3://{bucket} created by this "
-        "service account. Each deploy sets it up (infra/synapse)"
+        "service account. Each deploy sets it up (infra/bucket)"
     )
 
 
@@ -87,7 +87,7 @@ def resolve_storage(syn: Synapse, project_name: str, bucket: str) -> tuple[str, 
     if project_id is None:
         raise IndexingError(
             f"The service account sees no Synapse project named '{project_name}'. "
-            "Each deploy creates it (infra/synapse)"
+            "Each deploy creates it (infra/bucket)"
         )
     return project_id, resolve_storage_location(syn, project_id, bucket)
 

@@ -1,10 +1,30 @@
-# One provider bucket's Synapse project, rendered from config/synapse/ and config/aws/ by
-# src/tfvars.py (synapse_vars) into build/<env>/synapse/<bucket>.tfvars.json. Loading the config
+# One provider bucket and its Synapse project, rendered from config/aws/ and config/synapse/ by
+# src/tfvars.py (bucket_vars) into build/<env>/buckets/<bucket>.tfvars.json. Loading the config
 # validates it against schema/src/, so these types repeat none of its rules.
 
 variable "env" {
   description = "The environment: dev, prod or sandbox"
   type        = string
+}
+
+variable "aws_account" {
+  description = "The AWS account the environment deploys to (AWS_ACCOUNT)"
+  type        = string
+}
+
+variable "tags" {
+  description = "Tags on every AWS resource (TAGS)"
+  type        = map(string)
+}
+
+variable "data_store_tags" {
+  description = "Tags on the bucket, which holds contributed data (DATA_STORE_TAGS)"
+  type        = map(string)
+}
+
+variable "synapse_aws_account_ids" {
+  description = "The AWS accounts of the Synapse stacks that read and write the bucket"
+  type        = list(string)
 }
 
 variable "repo_endpoint" {
@@ -40,6 +60,16 @@ variable "service_account_id" {
 
 variable "bucket" {
   description = "The provider bucket's name (BUCKETS bucket_name)"
+  type        = string
+}
+
+variable "owner_ids" {
+  description = "owner.txt's principals but the service account: synapse_owners' team IDs, then its user IDs"
+  type        = list(string)
+}
+
+variable "sidecar_filename" {
+  description = "The name of the file whose upload starts a sync run (SYNC.sidecar_filename), which Prepare may read"
   type        = string
 }
 

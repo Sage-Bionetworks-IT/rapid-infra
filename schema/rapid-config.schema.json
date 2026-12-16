@@ -369,7 +369,7 @@
     },
     "Project": {
       "title": "Project",
-      "description": "A provider's Synapse project, whose only upload destination is its bucket. Each deploy sets the project up, as the bucket's service account, after the AWS resources. A project made by hand stores uploads in Synapse's default storage.",
+      "description": "A provider's Synapse project, whose only upload destination is its bucket. Each deploy sets the project up, as the bucket's service account, once the bucket, its policy and its owner.txt are in place. A project made by hand stores uploads in Synapse's default storage.",
       "type": "object",
       "properties": {
         "name": {
@@ -416,7 +416,7 @@
     },
     "SynapseTemplate": {
       "title": "Synapse template",
-      "description": "`config/synapse/{env}.yaml`: the Synapse resources of an environment, as `config/aws/{env}.yaml` declares its AWS resources. Each deploy sets up each project after the AWS resources, as its bucket's service account. An empty file has no projects.",
+      "description": "`config/synapse/{env}.yaml`: the Synapse resources of an environment, as `config/aws/{env}.yaml` declares its AWS resources. Each deploy sets up each project after its bucket, as the bucket's service account. An empty file has no projects.",
       "type": "object",
       "properties": {
         "projects": {

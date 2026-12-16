@@ -13,7 +13,7 @@ The RDDC model's own terms, such as the batch location, are defined in its [refe
 :   A Synapse user who has passed Synapse's certification quiz ([account types](https://help.synapse.org/synapse-docs/synapse-user-account-types)). A [service account](#service-account) must be a certified user, since an uncertified user can create a project but not its [`sts`](#sts-folder) folder ([The service account sets the project up](../how-it-works/access.md#the-service-account-sets-the-project-up)).
 
 <a id="owner-txt"></a>`owner.txt`
-:   The file at a provider bucket's root that lists who may create a Synapse [storage location](#storage-location) on the bucket, the bucket's [service account](#service-account) always among them. The `aws_s3_object.owner_txt` resource of [`infra/aws/main.tf`][main.tf] writes it from [`synapse_owners`](schemas.md#bucket.synapse_owners). Each principal in it can create a storage location of its own on the bucket, then register, and so download through Synapse, any object in it ([AWS and Synapse are set up separately](../how-it-works/index.md#aws-and-synapse-are-set-up-separately)).
+:   The file at a provider bucket's root that lists who may create a Synapse [storage location](#storage-location) on the bucket, the bucket's [service account](#service-account) always among them. The `aws_s3_object.owner_txt` resource of [`infra/bucket/bucket.tf`][bucket.tf] writes it from [`synapse_owners`](schemas.md#bucket.synapse_owners). Each principal in it can create a storage location of its own on the bucket, then register, and so download through Synapse, any object in it ([Each bucket and its project](../how-it-works/index.md#each-bucket-and-its-project)).
 
 <a id="personal-access-token"></a>Personal access token
 :   A Synapse token that a script signs in with in place of a password ([personal access tokens][pat]). Each [service account](#service-account)'s token is in the [`SYNAPSE_SERVICE_ACCOUNT_TOKENS`](../develop/deploy.md#synapse-service-accounts-and-their-tokens) secret of the environment's GitHub environments.
@@ -49,7 +49,7 @@ The RDDC model's own terms, such as the batch location, are defined in its [refe
 :   The compliance tool whose AWS tests read the buckets' [`DATA_STORE_TAGS`](schemas.md#awsconfig.data_store_tags) and check that every Lambda function and SQS queue has an alarm ([The alarms](../how-it-works/sync.md#the-alarms)).
 
 [audit.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/aws/audit.tf
-[main.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/aws/main.tf
+[bucket.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/bucket/bucket.tf
 [pat]: https://help.synapse.org/docs/Managing-Your-Account.2055405596.html#ManagingYourAccount-PersonalAccessTokens(PATs)
 [rddc]: https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar
 [sync-pipeline]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/aws/modules/sync-pipeline/main.tf

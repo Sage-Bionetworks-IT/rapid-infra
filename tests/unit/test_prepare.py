@@ -20,11 +20,26 @@ class FakeS3:
         return {"Body": io.BytesIO(self.objects[(Bucket, Key)])}
 
 
+class FakeSSM:
+    class exceptions:
+        class ParameterNotFound(Exception):
+            pass
+
+    def __init__(self, parameters):
+        self.parameters = parameters
+
+    def get_parameter(self, Name):
+        if Name not in self.parameters:
+            raise self.exceptions.ParameterNotFound(Name)
+        return {"Parameter": {"Name": Name, "Value": self.parameters[Name]}}
+
+
 @pytest.fixture(autouse=True)
 def env(monkeypatch):
     monkeypatch.setenv("SIDECAR_FILENAME", "sidecar.json")
-    monkeypatch.setenv("BUCKET_PROJECTS", json.dumps({"provider-a": "RAPID A"}))
-    monkeypatch.setenv("BUCKET_PAT_SECRETS", json.dumps({"provider-a": "rapid-test-synapse-pat-3"}))
+    monkeypatch.setenv("BUCKET_PARAMETERS", "/rapid-test-sync/buckets")
+    value = json.dumps({"project_name": "RAPID A", "pat_secret": "rapid-test-synapse-pat-3"})
+    monkeypatch.setattr(prepare, "ssm", FakeSSM({"/rapid-test-sync/buckets/provider-a": value}))
 
 
 def _event(key, bucket="provider-a"):

@@ -1,9 +1,9 @@
-# Reusable: deploy one environment with OpenTofu (infra/deploy.sh): its AWS resources, then each
-# bucket's Synapse project, as the bucket's service account. It deploys nothing until the
+# Reusable: deploy one environment with OpenTofu (infra/deploy.sh): its audit trail and sync
+# pipeline, then each bucket and its Synapse project, with the bucket's service account's token. It deploys nothing until the
 # repository variable TOFU_DEPLOY_ENABLED is true.
 #
-# - plan: plans the AWS resources and each bucket's Synapse project, and writes each plan to the
-#   job summary. It runs in the GitHub environment <env>-plan, whose branch policy is the
+# - plan: plans the audit trail and sync pipeline, then each bucket and its Synapse project, and
+#   writes each plan to the job summary. It runs in the GitHub environment <env>-plan, whose branch policy is the
 #   environment's branch
 # - apply: only when a plan changes something. It applies exactly those plans, in the GitHub
 #   environment <env>, whose required reviewers approve it first ("Review deployments")
@@ -49,7 +49,7 @@ jobs:
       # A rotated token changes no plan, but its sync pipeline secret is stale until applied
       changes: >-
         ${{ steps.plan.outputs.aws_changes == 'true' || steps.plan.outputs.secret_changes == 'true'
-        || steps.plan.outputs.synapse_changes == 'true' }}
+        || steps.plan.outputs.bucket_changes == 'true' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:

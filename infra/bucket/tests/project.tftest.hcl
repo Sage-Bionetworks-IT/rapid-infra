@@ -1,4 +1,6 @@
-# One provider bucket's Synapse project, with a mock Synapse provider
+# One provider bucket's Synapse project, with mock providers
+
+mock_provider "aws" {}
 
 mock_provider "synapse" {
   # What Synapse returns for a location the service account makes
@@ -30,14 +32,20 @@ override_data {
 }
 
 variables {
-  env                = "test"
-  repo_endpoint      = "https://repo-prod.prod.sagebase.org/repo/v1"
-  file_endpoint      = "https://repo-prod.prod.sagebase.org/file/v1"
-  synapse_token      = "a token"
-  service_account_id = "3000001"
-  bucket             = "rapid-test-a"
-  project_name       = "RAPID test A"
-  sts_folder         = "sts"
+  env                     = "test"
+  aws_account             = "111111111111"
+  tags                    = {}
+  data_store_tags         = {}
+  synapse_aws_account_ids = ["325565585839"]
+  repo_endpoint           = "https://repo-prod.prod.sagebase.org/repo/v1"
+  file_endpoint           = "https://repo-prod.prod.sagebase.org/file/v1"
+  synapse_token           = "a token"
+  service_account_id      = "3000001"
+  bucket                  = "rapid-test-a"
+  owner_ids               = []
+  sidecar_filename        = "sidecar.json"
+  project_name            = "RAPID test A"
+  sts_folder              = "sts"
   project_acl = [
     { principal_id = "1000001", access_type = ["READ", "DOWNLOAD", "CREATE", "UPDATE"] },
     { principal_id = "1000002", access_type = ["READ"] },

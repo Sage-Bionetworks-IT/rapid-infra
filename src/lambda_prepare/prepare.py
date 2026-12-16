@@ -5,9 +5,10 @@ sync, its Synapse project and the secret of the token of the bucket's service ac
 Input (the EventBridge event's detail):  {"bucket": {"name": ...}, "object": {"key": ...}, ...}
 Output: {"bucket", "prefix", "sidecar_key", "project_name", "pat_secret"}
 
-The project and the secret come from config (BUCKET_PROJECTS: bucket → project name;
-BUCKET_PAT_SECRETS: bucket → secret name), never from the sidecar: anyone who can write to the
-bucket could otherwise point a service account at any project it can edit.
+The project and the secret come from the bucket's SSM parameter, BUCKET_PARAMETERS/<bucket>
+({"project_name", "pat_secret"}), which the deploy makes from config, never from the sidecar:
+anyone who can write to the bucket could otherwise point a service account at any project it
+can edit.
 """
 
 import json
@@ -21,6 +22,7 @@ logger = logging.getLogger()
 logger.setLevel(logging.INFO)
 
 s3 = boto3.client("s3")
+ssm = boto3.client("ssm")
 
 
 class InvalidSidecarError(Exception):
@@ -31,11 +33,12 @@ def handler(event, _context):
     bucket = event["bucket"]["name"]
     key = event["object"]["key"]
     sidecar_name = os.environ["SIDECAR_FILENAME"]
-    projects = json.loads(os.environ["BUCKET_PROJECTS"])
-    pat_secrets = json.loads(os.environ["BUCKET_PAT_SECRETS"])
 
-    if bucket not in projects:
-        raise InvalidSidecarError(f"Bucket '{bucket}' has no Synapse project configured")
+    try:
+        parameter = ssm.get_parameter(Name=f"{os.environ['BUCKET_PARAMETERS']}/{bucket}")
+    except ssm.exceptions.ParameterNotFound as e:
+        raise InvalidSidecarError(f"Bucket '{bucket}' has no Synapse project configured") from e
+    config = json.loads(parameter["Parameter"]["Value"])
 
     folder, _, name = key.rpartition("/")
     if name != sidecar_name or not folder:
@@ -55,8 +58,8 @@ def handler(event, _context):
         "bucket": bucket,
         "prefix": key.rpartition("/")[0] + "/",
         "sidecar_key": key,
-        "project_name": projects[bucket],
-        "pat_secret": pat_secrets[bucket],
+        "project_name": config["project_name"],
+        "pat_secret": config["pat_secret"],
     }
     logger.info(json.dumps({"event": "sync_prepared", **result}))
     return result

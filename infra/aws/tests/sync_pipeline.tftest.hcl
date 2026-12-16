@@ -68,27 +68,18 @@ run "each_bucket_signs_in_as_its_service_account_from_its_own_secret" {
     error_message = "A service account's secret must be rapid-<env>-synapse-pat-<user ID>"
   }
   assert {
-    condition = jsondecode(aws_lambda_function.function["prepare"].environment[0].variables.BUCKET_PAT_SECRETS) == {
-      rapid-test-a = "rapid-test-synapse-pat-3000001"
-      rapid-test-b = "rapid-test-synapse-pat-3000001"
-      rapid-test-c = "rapid-test-synapse-pat-3000002"
-    }
-    error_message = "Prepare must take each bucket's service account's secret from config"
+    condition = jsonencode({
+      for name, p in aws_ssm_parameter.bucket : name => [p.name, jsondecode(p.insecure_value)]
+      }) == jsonencode({
+      rapid-test-a = ["/rapid-test-sync/buckets/rapid-test-a", { project_name = "RAPID test A", pat_secret = "rapid-test-synapse-pat-3000001" }]
+      rapid-test-b = ["/rapid-test-sync/buckets/rapid-test-b", { project_name = "RAPID test B", pat_secret = "rapid-test-synapse-pat-3000001" }]
+      rapid-test-c = ["/rapid-test-sync/buckets/rapid-test-c", { project_name = "RAPID test C", pat_secret = "rapid-test-synapse-pat-3000002" }]
+    })
+    error_message = "Each bucket's parameter must hold its project and its service account's secret, from config"
   }
   assert {
-    condition = jsondecode(aws_lambda_function.function["prepare"].environment[0].variables.BUCKET_PROJECTS) == {
-      rapid-test-a = "RAPID test A"
-      rapid-test-b = "RAPID test B"
-      rapid-test-c = "RAPID test C"
-    }
-    error_message = "Prepare must take each bucket's project from config"
-  }
-  assert {
-    condition = jsondecode(aws_iam_role_policy.function["sync"].policy).Statement[0].Resource == [
-      "arn:aws:secretsmanager:us-east-1:111111111111:secret:rapid-test-synapse-pat-3000001-*",
-      "arn:aws:secretsmanager:us-east-1:111111111111:secret:rapid-test-synapse-pat-3000002-*",
-    ]
-    error_message = "The Synapse functions must read the service accounts' secrets only"
+    condition     = aws_lambda_function.function["prepare"].environment[0].variables.BUCKET_PARAMETERS == "/rapid-test-sync/buckets"
+    error_message = "Prepare must read each bucket's parameter under /rapid-<env>-sync/buckets"
   }
 }
 
@@ -99,24 +90,24 @@ run "each_function_reads_only_what_its_step_needs" {
     source = "./modules/sync-pipeline"
   }
 
+  # Each bucket's policy (infra/bucket) gives Prepare its sidecars and Sync its objects
   assert {
     condition = jsondecode(aws_iam_role_policy.function["prepare"].policy).Statement == [{
       Effect   = "Allow"
-      Action   = "s3:GetObject"
-      Resource = ["arn:aws:s3:::rapid-test-a/*/sidecar.json", "arn:aws:s3:::rapid-test-b/*/sidecar.json", "arn:aws:s3:::rapid-test-c/*/sidecar.json"]
+      Action   = "ssm:GetParameter"
+      Resource = "arn:aws:ssm:us-east-1:111111111111:parameter/rapid-test-sync/buckets/*"
     }]
-    error_message = "Prepare must read the sidecars in a folder only"
+    error_message = "Prepare must read the buckets' parameters only"
   }
   assert {
-    condition = jsondecode(aws_iam_role_policy.function["resolve_storage"].policy).Statement == [{
-      Effect = "Allow"
-      Action = ["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue"]
-      Resource = [
-        "arn:aws:secretsmanager:us-east-1:111111111111:secret:rapid-test-synapse-pat-3000001-*",
-        "arn:aws:secretsmanager:us-east-1:111111111111:secret:rapid-test-synapse-pat-3000002-*",
-      ]
-    }]
-    error_message = "ResolveStorage must read the token secrets only"
+    condition = alltrue([
+      for f in ["resolve_storage", "sync"] : jsondecode(aws_iam_role_policy.function[f].policy).Statement == [{
+        Effect   = "Allow"
+        Action   = ["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue"]
+        Resource = "arn:aws:secretsmanager:us-east-1:111111111111:secret:rapid-test-synapse-pat-*"
+      }]
+    ])
+    error_message = "ResolveStorage and Sync must read the token secrets only"
   }
   assert {
     condition = {
@@ -173,18 +164,14 @@ run "a_run_maps_over_the_sidecars_folder" {
     error_message = "Each run's results must go to the results bucket"
   }
   assert {
-    condition = [
-      for s in jsondecode(aws_iam_role_policy.state_machine.policy).Statement : [s.Effect, try(s.Resource, s.NotResource)]
-      if s.Action == "s3:ListBucket"
-      ] == [
-      ["Allow", ["arn:aws:s3:::rapid-test-a", "arn:aws:s3:::rapid-test-b", "arn:aws:s3:::rapid-test-c"]],
-      ["Deny", ["arn:aws:s3:::rapid-test-a", "arn:aws:s3:::rapid-test-b", "arn:aws:s3:::rapid-test-c"]],
-    ]
-    error_message = "A run may list the provider buckets and no other"
+    condition = alltrue([
+      for s in jsondecode(aws_iam_role_policy.state_machine.policy).Statement : !contains(flatten([s.Action]), "s3:ListBucket")
+    ])
+    error_message = "A run must list a bucket only through that bucket's policy (infra/bucket)"
   }
 }
 
-run "a_sidecar_in_a_folder_of_a_provider_bucket_starts_a_run" {
+run "a_sidecar_in_a_folder_of_a_bucket_starts_a_run_through_the_buckets_own_rule" {
   command = plan
 
   module {
@@ -192,27 +179,57 @@ run "a_sidecar_in_a_folder_of_a_provider_bucket_starts_a_run" {
   }
 
   assert {
-    condition = jsondecode(aws_cloudwatch_event_rule.sidecar_created.event_pattern) == {
+    condition = jsondecode(aws_cloudwatch_event_rule.sidecar_created["rapid-test-a"].event_pattern) == {
       source      = ["aws.s3"]
       detail-type = ["Object Created"]
       detail = {
-        bucket = { name = ["rapid-test-a", "rapid-test-b", "rapid-test-c"] }
+        bucket = { name = ["rapid-test-a"] }
         object = { key = [{ suffix = "/sidecar.json" }] }
       }
     }
-    error_message = "The rule must match a sidecar in a folder of a provider bucket"
+    error_message = "A bucket's rule must match a sidecar in a folder of that bucket only"
+  }
+  # The first 8 hex digits of each bucket name's SHA-1
+  assert {
+    condition = { for b, r in aws_cloudwatch_event_rule.sidecar_created : b => r.name } == {
+      rapid-test-a = "rapid-test-sidecar-created-2929d0af"
+      rapid-test-b = "rapid-test-sidecar-created-95a182d5"
+      rapid-test-c = "rapid-test-sidecar-created-88609f5c"
+    }
+    error_message = "Each bucket must have one rule, named after a hash of the bucket's name"
   }
   assert {
-    condition     = alltrue([for n in aws_s3_bucket_notification.provider : n.eventbridge])
-    error_message = "Every provider bucket must send its events to EventBridge"
+    condition = alltrue([
+      for b, t in aws_cloudwatch_event_target.sidecar_created :
+      t.rule == aws_cloudwatch_event_rule.sidecar_created[b].name && t.input_path == "$.detail" &&
+      t.dead_letter_config[0].arn == aws_sqs_queue.sidecar_dlq.arn
+    ])
+    error_message = "Each rule must start a run with the event's detail, and put an event it cannot deliver in the DLQ"
   }
   assert {
-    condition     = aws_cloudwatch_event_target.sidecar_created.input_path == "$.detail"
-    error_message = "A run's input must be the event's detail"
+    condition = [
+      for st in jsondecode(aws_sqs_queue_policy.sidecar_dlq.policy).Statement : st.Condition
+      if st.Sid == "SidecarRuleDeadLetters"
+    ] == [{ ArnLike = { "aws:SourceArn" = "arn:aws:events:us-east-1:111111111111:rule/rapid-test-sidecar-created-*" } }]
+    error_message = "Only the pipeline's sidecar rules may send to the DLQ"
   }
+}
+
+run "a_rules_name_fits_for_the_longest_bucket_name" {
+  command = plan
+
+  module {
+    source = "./modules/sync-pipeline"
+  }
+
+  variables {
+    prefix  = "rapid-sandbox"
+    buckets = { "${join("", [for i in range(63) : "a"])}" = { project_name = "RAPID long", service_account_id = "3000001" } }
+  }
+
   assert {
-    condition     = aws_cloudwatch_event_target.sidecar_created.dead_letter_config[0].arn == aws_sqs_queue.sidecar_dlq.arn
-    error_message = "A sidecar event the rule cannot deliver must go to the DLQ"
+    condition     = alltrue([for r in aws_cloudwatch_event_rule.sidecar_created : length(r.name) <= 64])
+    error_message = "A rule's name must be at most 64 characters"
   }
 }
 

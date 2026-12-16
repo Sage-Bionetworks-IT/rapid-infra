@@ -1,4 +1,4 @@
-"""src/projects.py: each bucket's Synapse project, planned and applied as its service account."""
+"""src/projects.py: each bucket and its Synapse project, planned and applied with its service account's token."""
 
 import json
 import subprocess
@@ -9,7 +9,11 @@ from src import projects
 
 CONFIG = {
     "AWS_ACCOUNT": "111111111111",
-    "SYNAPSE": {"endpoint": "https://repo-prod.prod.sagebase.org"},
+    "SYNAPSE": {
+        "endpoint": "https://repo-prod.prod.sagebase.org",
+        "aws_account_ids": ["325565585839"],
+    },
+    "SYNC": {"sidecar_filename": "sidecar.json"},
     "BUCKETS": [
         {"bucket_name": "rapid-test-a", "service_account_id": "3000001"},
         {"bucket_name": "rapid-test-b", "service_account_id": "3000002"},
@@ -85,18 +89,18 @@ def test_each_bucket_is_planned_in_its_own_state_with_its_own_variables(deploy, 
         assert tofu.commands(bucket) == ["init", "plan", "show"]
         init = [args for b, c, args, _ in tofu.calls if (b, c) == (bucket, "init")][0]
         assert "-backend-config=bucket=rapid-dev-tofu-state-111111111111" in init
-        key = f"-backend-config=key=synapse/repo-prod.prod.sagebase.org/dev-{bucket}.tfstate"
+        key = f"-backend-config=key=bucket/dev-{bucket}.tfstate"
         assert key in init
-    variables = json.loads((tmp_path / "synapse" / "rapid-test-b.tfvars.json").read_text())
+    variables = json.loads((tmp_path / "buckets" / "rapid-test-b.tfvars.json").read_text())
     assert variables["project_name"] == "RAPID B"
     assert variables["service_account_id"] == "3000002"
     assert variables["repo_endpoint"] == "https://repo-prod.prod.sagebase.org/repo/v1"
-    assert json.loads((tmp_path / "synapse" / "changes.json").read_text()) == [
+    assert json.loads((tmp_path / "buckets" / "changes.json").read_text()) == [
         "rapid-test-a",
         "rapid-test-b",
     ]
-    assert gha["output"].read_text() == "synapse_changes=true\n"
-    assert "### Synapse plan (dev, rapid-test-b)" in gha["summary"].read_text()
+    assert gha["output"].read_text() == "bucket_changes=true\n"
+    assert "### Bucket plan (dev, rapid-test-b)" in gha["summary"].read_text()
 
 
 def test_each_buckets_tofu_gets_its_own_service_accounts_token_only(deploy, monkeypatch):
@@ -117,8 +121,8 @@ def test_a_plan_with_no_change_lists_no_bucket(deploy, tmp_path, gha):
     d, tofu = deploy
     tofu.plan_rc = {"rapid-test-a": 0, "rapid-test-b": 0}
     assert d.plan() == []
-    assert json.loads((tmp_path / "synapse" / "changes.json").read_text()) == []
-    assert gha["output"].read_text() == "synapse_changes=false\n"
+    assert json.loads((tmp_path / "buckets" / "changes.json").read_text()) == []
+    assert gha["output"].read_text() == "bucket_changes=false\n"
 
 
 def test_a_failed_plan_still_plans_every_other_bucket_then_fails(deploy, tmp_path):
@@ -127,7 +131,7 @@ def test_a_failed_plan_still_plans_every_other_bucket_then_fails(deploy, tmp_pat
     with pytest.raises(SystemExit, match="failed to plan: rapid-test-a$"):
         d.plan()
     assert tofu.commands("rapid-test-b") == ["init", "plan", "show"]
-    assert json.loads((tmp_path / "synapse" / "changes.json").read_text()) == ["rapid-test-b"]
+    assert json.loads((tmp_path / "buckets" / "changes.json").read_text()) == ["rapid-test-b"]
 
 
 def test_an_environment_without_buckets_plans_nothing(tmp_path):
@@ -144,7 +148,7 @@ def test_apply_applies_each_saved_plan_then_checks_a_new_plan_is_empty(deploy, g
     for bucket in ("rapid-test-a", "rapid-test-b"):
         assert tofu.commands(bucket) == ["init", "apply", "plan", "output", "state"]
         (apply,) = [args for b, c, args, _ in tofu.calls if (b, c) == (bucket, "apply")]
-        assert apply[-1].endswith(f"synapse/{bucket}.tfplan") and "-parallelism=3" in apply
+        assert apply[-1].endswith(f"buckets/{bucket}.tfplan") and "-parallelism=3" in apply
     assert "| `rapid-test-a` | syn1 | syn2 |" in gha["summary"].read_text()
 
 
@@ -186,6 +190,5 @@ def test_run_each_runs_every_bucket_and_names_the_failed():
     assert projects.run_each(["a", "b", "c"], step) == ["b"]
 
 
-def test_a_state_key_names_the_synapse_stack():
-    key = projects.state_key("dev", "https://repo-staging.prod.sagebase.org", "rapid-test-a")
-    assert key == "synapse/repo-staging.prod.sagebase.org/dev-rapid-test-a.tfstate"
+def test_a_state_key_names_the_environment_and_the_bucket():
+    assert projects.state_key("dev", "rapid-test-a") == "bucket/dev-rapid-test-a.tfstate"

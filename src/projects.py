@@ -1,18 +1,19 @@
 """
-Plans, then applies, each provider bucket's Synapse project (infra/synapse) as the bucket's
-service account, with one OpenTofu state per bucket. infra/deploy.sh runs it after the AWS root:
+Plans, then applies, each provider bucket's root module (infra/bucket), its bucket and then its
+Synapse project, with one OpenTofu state per bucket. infra/deploy.sh runs it after the AWS root,
+whose sync pipeline roles each bucket's policy names:
 
     SYNAPSE_SERVICE_ACCOUNT_TOKENS='{"<user ID>": "<token>"}' \\
         python -m src.projects plan|apply <env> <build dir>
 
-plan writes each bucket's variables and plan to <build dir>/synapse/, shows each plan with a
-change, and lists those buckets in <build dir>/synapse/changes.json. apply applies exactly those
+plan writes each bucket's variables and plan to <build dir>/buckets/, shows each plan with a
+change, and lists those buckets in <build dir>/buckets/changes.json. apply applies exactly those
 plans, then checks that a new plan of each is empty and that its state holds no token, and
 writes each project's IDs to the job summary.
 
-Each bucket's tofu runs with its service account's token only, as TF_VAR_synapse_token: an
-ephemeral variable, which no state or plan file holds, and never with the other accounts'
-tokens. Every bucket is planned or applied even when another fails; the run then fails, naming
+Each bucket's tofu runs with the deploy's AWS credentials and its service account's token only,
+as TF_VAR_synapse_token: an ephemeral variable, which no state or plan file holds, and never
+with the other accounts' tokens. Every bucket is planned or applied even when another fails; the run then fails, naming
 each. A state that holds its token stops the run at once.
 """
 
@@ -21,11 +22,10 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from urllib.parse import urlparse
 
 from src import tokens as service_account_tokens
 from src.synapse_template import load_template
-from src.tfvars import synapse_vars
+from src.tfvars import bucket_vars
 from src.utils import load_context_config
 
 ROOT = Path(__file__).parents[1]
@@ -39,9 +39,9 @@ class StateHoldsToken(Exception):
     """A bucket's state holds the token it was applied with."""
 
 
-def state_key(env: str, endpoint: str, bucket: str) -> str:
-    """One state per bucket and Synapse stack, so a state never mixes two Synapses."""
-    return f"synapse/{urlparse(endpoint).hostname}/{env}-{bucket}.tfstate"
+def state_key(env: str, bucket: str) -> str:
+    """One state per bucket, which holds the bucket and its Synapse project."""
+    return f"bucket/{env}-{bucket}.tfstate"
 
 
 def run_each(buckets: list, step) -> list:
@@ -69,32 +69,32 @@ def holds_token(state: str, token: str) -> bool:
 
 
 class Deploy:
-    """One environment's Synapse projects, each bucket's planned or applied in <build>/synapse/."""
+    """One environment's buckets and their projects, each planned or applied in <build>/buckets/."""
 
     def __init__(
         self, env: str, build: Path, config: dict, template: dict, tokens: dict, run=subprocess.run
     ):
         self.env, self.config, self.tokens, self.run = env, config, tokens, run
-        self.vars = synapse_vars(env, config, template)
-        self.dir = build / "synapse"
+        self.vars = bucket_vars(env, config, template)
+        self.dir = build / "buckets"
 
     def _token(self, bucket: str) -> str:
         return self.tokens[self.vars[bucket]["service_account_id"]]
 
     def tofu(self, bucket: str, *args: str, check=True, **kwargs) -> subprocess.CompletedProcess:
-        """tofu in infra/synapse, with the bucket's service account's token only."""
+        """tofu in infra/bucket, with the bucket's service account's token only."""
         env = {k: v for k, v in os.environ.items() if k not in CREDENTIALS}
         env["TF_VAR_env"] = self.env
         env["TF_VAR_synapse_token"] = self._token(bucket)
         return self.run(
-            ["tofu", f"-chdir={ROOT / 'infra' / 'synapse'}", *args], env=env, check=check, **kwargs
+            ["tofu", f"-chdir={ROOT / 'infra' / 'bucket'}", *args], env=env, check=check, **kwargs
         )
 
     def build_file(self, bucket: str, suffix: str) -> Path:
         return self.dir / f"{bucket}.{suffix}"
 
     def init(self, bucket: str) -> None:
-        key = state_key(self.env, self.config["SYNAPSE"]["endpoint"], bucket)
+        key = state_key(self.env, bucket)
         self.tofu(
             bucket,
             "init",
@@ -142,13 +142,13 @@ class Deploy:
                     capture_output=True,
                     text=True,
                 )
-                _summary(f"### Synapse plan ({self.env}, {bucket})\n```\n{shown.stdout}```\n")
+                _summary(f"### Bucket plan ({self.env}, {bucket})\n```\n{shown.stdout}```\n")
 
         failed = run_each(sorted(self.vars), step)
         (self.dir / "changes.json").write_text(json.dumps(changes))
-        _output("synapse_changes", "true" if changes else "false")
+        _output("bucket_changes", "true" if changes else "false")
         if failed:
-            sys.exit(f"These buckets' projects failed to plan: {', '.join(failed)}")
+            sys.exit(f"These buckets failed to plan: {', '.join(failed)}")
         return changes
 
     def apply(self) -> None:
@@ -185,7 +185,7 @@ class Deploy:
             table = ["| Bucket | Project | sts folder |", "|---|---|---|", *rows]
             _summary(f"### Synapse projects ({self.env})\n" + "\n".join(table) + "\n")
         if failed:
-            sys.exit(f"These buckets' projects failed to apply: {', '.join(failed)}")
+            sys.exit(f"These buckets failed to apply: {', '.join(failed)}")
 
 
 def _summary(text: str) -> None:

@@ -26,21 +26,13 @@ variable "synapse_endpoint" {
   type        = string
 }
 
-variable "synapse_aws_account_ids" {
-  description = "The AWS accounts of the Synapse stacks that read and write the provider buckets"
-  type        = list(string)
-}
-
 variable "buckets" {
-  description = "The provider buckets (BUCKETS), by bucket_name"
+  description = "The provider buckets (BUCKETS), by bucket_name, which infra/bucket makes; here, what the audit trail and the sync pipeline need of each"
   type = map(object({
-    # The Synapse user that creates the bucket's storage locations, so owner.txt lists it, and
-    # that the sync pipeline signs in as
+    # The Synapse user that the sync pipeline signs in as
     service_account_id = string
     # The bucket's Synapse project (config/synapse/), which the sync pipeline indexes into
     project_name = string
-    # owner.txt's other principals: synapse_owners' team IDs, then its user IDs
-    owner_ids = list(string)
   }))
 }
 

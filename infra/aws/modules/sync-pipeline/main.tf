@@ -1,19 +1,25 @@
 # Sidecar-triggered S3 → Synapse indexing for every provider bucket. A batch's sidecar arrives last
 # (<folder>/<sidecar_filename>), and its "Object Created" event starts a run:
 #
-#   EventBridge rule: a sidecar in a folder of a provider bucket
+#   EventBridge rule, one per bucket: a sidecar in a folder of the bucket
 #     → Step Functions rapid-<env>-sync:
 #         Prepare         reads and checks the sidecar; takes the bucket's project and the secret
-#                         of its service account's token from config, never from the sidecar
+#                         of its service account's token from the bucket's SSM parameter, made
+#                         from config, never from the sidecar
 #         ResolveStorage  the project's ID and its storage location on the bucket, looked up as
-#                         the service account and never made here (infra/synapse makes them).
+#                         the service account and never made here (infra/bucket makes them).
 #                         If either is missing, the run fails at once
 #         SyncFiles       a Distributed Map over the folder's objects: one Sync Lambda per object
 #                         makes it a Synapse file at the same path, as the service account
 #         Synced          each file's result is in the results bucket, under runs/
 #
-# A failed run, an event the rule could not deliver, and a Lambda error are emailed. Every
-# resource is kept in AWS when config drops it (lifecycle { destroy = false }).
+# A failed run, an event the rule could not deliver, and a Lambda error are emailed.
+#
+# Each bucket has its own sidecar rule, target and parameter here, so no shared resource lists
+# every bucket. infra/bucket makes the bucket's EventBridge notification, and the bucket's policy
+# grants the roles here their S3 access. A bucket that config drops destroys its rule, target and
+# parameter, so its sidecars start no run; every other resource is kept in AWS when config drops
+# it (lifecycle { destroy = false }).
 
 locals {
   run_name  = "${var.prefix}-sync"
@@ -26,11 +32,12 @@ locals {
   # Built from names, not read from the resources: the policies that name them come first
   function_arns     = { for k, name in local.functions : k => "arn:aws:lambda:${var.region}:${var.account}:function:${name}" }
   state_machine_arn = "arn:aws:states:${var.region}:${var.account}:stateMachine:${local.run_name}"
-  rule_arn          = "arn:aws:events:${var.region}:${var.account}:rule/${local.rule_name}"
+  # Every bucket's sidecar rule, each named after its bucket
+  rule_arns         = "arn:aws:events:${var.region}:${var.account}:rule/${local.rule_name}-*"
   run_failed_arn    = "arn:aws:events:${var.region}:${var.account}:rule/${local.run_name}-failed"
   dlq_arn           = "arn:aws:sqs:${var.region}:${var.account}:${local.rule_name}-dlq"
   alarms_arn        = "arn:aws:sns:${var.region}:${var.account}:${var.prefix}-alarms"
-  bucket_arns       = [for name in keys(var.buckets) : "arn:aws:s3:::${name}"]
+  bucket_parameters = "/${local.run_name}/buckets"
   # Each service account's token is in its own secret, which the deploy keeps equal to the
   # environment's copy: the pipeline signs in to Synapse as the bucket's service account, the
   # creator of its storage locations, the only user who may register files in them
@@ -52,18 +59,6 @@ locals {
   }
 }
 
-# Every S3 event goes to EventBridge, where the sidecar rule picks out sidecars
-resource "aws_s3_bucket_notification" "provider" {
-  for_each = var.buckets
-
-  bucket      = each.key
-  eventbridge = true
-
-  lifecycle {
-    destroy = false
-  }
-}
-
 resource "aws_secretsmanager_secret" "synapse_pat" {
   for_each = local.pat_secrets
 
@@ -73,6 +68,20 @@ resource "aws_secretsmanager_secret" "synapse_pat" {
   lifecycle {
     destroy = false
   }
+}
+
+# Each bucket's project and the secret of its service account's token, which Prepare reads
+resource "aws_ssm_parameter" "bucket" {
+  for_each = var.buckets
+
+  name        = "${local.bucket_parameters}/${each.key}"
+  description = "The Synapse project that sync runs of ${each.key} index into, and the secret they sign in with"
+  type        = "String"
+  # Neither is secret, so each plan shows the value
+  insecure_value = jsonencode({
+    project_name = each.value.project_name
+    pat_secret   = local.pat_secrets[each.value.service_account_id]
+  })
 }
 
 # The Lambda functions
@@ -108,24 +117,21 @@ resource "aws_iam_role_policy_attachment" "function_logs" {
 
 locals {
   read_pat_secrets = {
-    Effect   = "Allow"
-    Action   = ["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue"]
-    Resource = [for name in values(local.pat_secrets) : "arn:aws:secretsmanager:${var.region}:${var.account}:secret:${name}-*"]
+    Effect = "Allow"
+    Action = ["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue"]
+    # Every service account's secret, the only secrets named so
+    Resource = "arn:aws:secretsmanager:${var.region}:${var.account}:secret:${var.prefix}-synapse-pat-*"
   }
+  # Each bucket's policy (infra/bucket) gives Prepare its sidecars, Sync its objects, and the
+  # state machine its listing
   function_policies = {
-    # Only sidecars, in a folder
     prepare = [{
       Effect   = "Allow"
-      Action   = "s3:GetObject"
-      Resource = [for arn in local.bucket_arns : "${arn}/*/${var.sync.sidecar_filename}"]
+      Action   = "ssm:GetParameter"
+      Resource = "arn:aws:ssm:${var.region}:${var.account}:parameter${local.bucket_parameters}/*"
     }]
     resolve_storage = [local.read_pat_secrets]
-    # A file's MD5, when its ETag is not one, is read from the object
-    sync = [local.read_pat_secrets, {
-      Effect   = "Allow"
-      Action   = "s3:GetObject"
-      Resource = [for arn in local.bucket_arns : "${arn}/*"]
-    }]
+    sync            = [local.read_pat_secrets]
   }
 }
 
@@ -167,11 +173,8 @@ locals {
       timeout = 30
       memory  = 256
       environment = {
-        SIDECAR_FILENAME = var.sync.sidecar_filename
-        # ponytail: Lambda's 4 KB limit on a function's environment caps these two maps at about
-        # 30 buckets; move them to S3 or SSM Parameter Store before then
-        BUCKET_PROJECTS    = jsonencode({ for name, b in var.buckets : name => b.project_name })
-        BUCKET_PAT_SECRETS = jsonencode({ for name, b in var.buckets : name => local.pat_secrets[b.service_account_id] })
+        SIDECAR_FILENAME  = var.sync.sidecar_filename
+        BUCKET_PARAMETERS = local.bucket_parameters
       }
     }
     resolve_storage = {
@@ -311,18 +314,6 @@ resource "aws_iam_role_policy" "state_machine" {
         Effect   = "Allow"
         Action   = ["s3:AbortMultipartUpload", "s3:GetObject", "s3:ListMultipartUploadParts", "s3:PutObject"]
         Resource = "arn:aws:s3:::${module.results_bucket.bucket}/*"
-      },
-      # The Distributed Map's item reader lists the bucket the run's input names: only a provider
-      # bucket
-      {
-        Effect   = "Allow"
-        Action   = "s3:ListBucket"
-        Resource = local.bucket_arns
-      },
-      {
-        Effect      = "Deny"
-        Action      = "s3:ListBucket"
-        NotResource = local.bucket_arns
       },
       # The Distributed Map runs each batch of items as a child execution
       {
@@ -469,7 +460,7 @@ resource "aws_sqs_queue_policy" "sidecar_dlq" {
         Principal = { Service = "events.amazonaws.com" }
         Action    = "sqs:SendMessage"
         Resource  = local.dlq_arn
-        Condition = { ArnEquals = { "aws:SourceArn" = local.rule_arn } }
+        Condition = { ArnLike = { "aws:SourceArn" = local.rule_arns } }
       },
     ]
   })
@@ -479,21 +470,21 @@ resource "aws_sqs_queue_policy" "sidecar_dlq" {
   }
 }
 
+# A rule's name is at most 64 characters, and a bucket's 63, so each rule is named after a hash
+# of its bucket's name, which its description gives
 resource "aws_cloudwatch_event_rule" "sidecar_created" {
-  name        = local.rule_name
-  description = "S3 → Synapse sync: a ${var.sync.sidecar_filename} landed in a data folder"
+  for_each = var.buckets
+
+  name        = "${local.rule_name}-${substr(sha1(each.key), 0, 8)}"
+  description = "S3 → Synapse sync: a ${var.sync.sidecar_filename} landed in a data folder of ${each.key}"
   event_pattern = jsonencode({
     source      = ["aws.s3"]
     detail-type = ["Object Created"]
     detail = {
-      bucket = { name = keys(var.buckets) }
+      bucket = { name = [each.key] }
       object = { key = [{ suffix = "/${var.sync.sidecar_filename}" }] }
     }
   })
-
-  lifecycle {
-    destroy = false
-  }
 }
 
 resource "aws_iam_role" "sidecar_rule" {
@@ -526,7 +517,10 @@ resource "aws_iam_role_policy" "sidecar_rule" {
 }
 
 resource "aws_cloudwatch_event_target" "sidecar_created" {
-  rule       = aws_cloudwatch_event_rule.sidecar_created.name
+  for_each = aws_cloudwatch_event_rule.sidecar_created
+
+  rule       = each.value.name
+  target_id  = "start-run"
   arn        = aws_sfn_state_machine.sync.arn
   role_arn   = aws_iam_role.sidecar_rule.arn
   input_path = "$.detail"
@@ -536,10 +530,6 @@ resource "aws_cloudwatch_event_target" "sidecar_created" {
   }
   dead_letter_config {
     arn = aws_sqs_queue.sidecar_dlq.arn
-  }
-
-  lifecycle {
-    destroy = false
   }
 }
 

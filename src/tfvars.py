@@ -6,8 +6,8 @@ before every plan:
 
 - <build dir>/aws.tfvars.json: the AWS root module's variables, rendered from config/aws/ and the
   project names in config/synapse/<env>.yaml. Loading the config validates it (src/utils.py), so
-  the variables repeat none of its rules. synapse_vars() renders each bucket's Synapse root's,
-  which src/projects.py writes.
+  the variables repeat none of its rules. bucket_vars() renders each bucket's root's
+  (infra/bucket), which src/projects.py writes.
 - <build dir>/lambda/prepare.zip and sync.zip: the sync pipeline's Lambda bundles, built for
   Python 3.13 on arm64, sync.zip with src/lambda_sync/requirements.txt.
 """
@@ -35,13 +35,10 @@ def aws_vars(env: str, config: dict, template: dict, lambda_zips: dict) -> dict:
         "tags": config.get("TAGS") or {},
         "data_store_tags": config.get("DATA_STORE_TAGS") or {},
         "synapse_endpoint": config["SYNAPSE"]["endpoint"],
-        "synapse_aws_account_ids": config["SYNAPSE"]["aws_account_ids"],
         "buckets": {
             b["bucket_name"]: {
                 "service_account_id": b["service_account_id"],
                 "project_name": projects[b["bucket_name"]]["project_name"],
-                # owner.txt's principals but the service account: teams, then users
-                "owner_ids": [str(principal) for principal in ids(b.get("synapse_owners") or {})],
             }
             for b in config.get("BUCKETS") or []
         },
@@ -53,20 +50,30 @@ def aws_vars(env: str, config: dict, template: dict, lambda_zips: dict) -> dict:
     }
 
 
-def synapse_vars(env: str, config: dict, template: dict) -> dict:
+def bucket_vars(env: str, config: dict, template: dict) -> dict:
     """
-    By bucket_name, the variables of its Synapse root module (infra/synapse) but the token,
-    which src/projects.py gives each tofu run.
+    By bucket_name, the variables of its root module (infra/bucket) but the token, which
+    src/projects.py gives each tofu run.
     """
     endpoint = config["SYNAPSE"]["endpoint"]
+    buckets = {b["bucket_name"]: b for b in config.get("BUCKETS") or []}
     return {
         bucket: {
             "env": env,
+            "aws_account": config["AWS_ACCOUNT"],
+            "tags": config.get("TAGS") or {},
+            "data_store_tags": config.get("DATA_STORE_TAGS") or {},
+            "synapse_aws_account_ids": config["SYNAPSE"]["aws_account_ids"],
             "repo_endpoint": f"{endpoint}/repo/v1",
             "file_endpoint": f"{endpoint}/file/v1",
+            # owner.txt's principals but the service account: teams, then users
+            "owner_ids": [
+                str(principal) for principal in ids(buckets[bucket].get("synapse_owners") or {})
+            ],
+            "sidecar_filename": config["SYNC"]["sidecar_filename"],
             **project,
         }
-        for bucket, project in compile_projects(template, config.get("BUCKETS") or []).items()
+        for bucket, project in compile_projects(template, list(buckets.values())).items()
     }
 
 

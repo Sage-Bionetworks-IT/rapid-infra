@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Plans, then applies, one environment's AWS resources (infra/aws), then each bucket's Synapse
-# project (infra/synapse), as CI does (.github/workflows/aws-deploy.yaml) and a laptop does:
+# Plans, then applies, one environment's audit trail and sync pipeline (infra/aws), then each
+# bucket's root (infra/bucket): its bucket, then its Synapse project. CI does it
+# (.github/workflows/aws-deploy.yaml), and a laptop does:
 #   export AWS_PROFILE=<profile> SYNAPSE_SERVICE_ACCOUNT_TOKENS='{"<user ID>": "<token>"}'
 #   infra/deploy.sh plan <env>     # review the plan it shows, then
 #   infra/deploy.sh apply <env>
@@ -14,8 +15,8 @@
 #      the job summary and sets the step output aws_changes to true or false
 #   4. Sets the step output secret_changes: true when a sync pipeline secret differs from its
 #      service account's token, which a rotated token does
-#   5. Plans each bucket's Synapse project into build/<env>/synapse/ (src/projects.py), and sets
-#      the step output synapse_changes
+#   5. Plans each bucket's root into build/<env>/buckets/ (src/projects.py), and sets the step
+#      output bucket_changes
 # apply:
 #   1. Checks the tokens again: the apply job's are its own GitHub environment's copy
 #   2. Applies build/<env>/aws.tfplan: exactly the changes plan showed. When the state has moved
@@ -23,8 +24,10 @@
 #   3. Puts each service account's token into the secret the sync pipeline signs in with, where it
 #      differs
 #   4. Plans again, which must show no change
-#   5. Applies each bucket's Synapse plan that changes something, as its service account, and
-#      checks what it leaves (src/projects.py)
+#   5. Applies each bucket's plan that changes something, with its service account's token, and
+#      checks what it leaves (src/projects.py). It comes after the AWS apply: each bucket's policy
+#      names the sync pipeline's roles, and S3 refuses a policy that names a role that does not
+#      exist
 #
 # The state is in infra/state.yaml's bucket and key, which are deployed by hand, once per
 # account. The Synapse provider is built from its repository (infra/synapse-provider.sh), with Go.

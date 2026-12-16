@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Project",
-  "description": "A provider's Synapse project, whose only upload destination is its bucket. Each deploy sets the project up, as the bucket's service account, after the AWS resources. A project made by hand stores uploads in Synapse's default storage.",
+  "description": "A provider's Synapse project, whose only upload destination is its bucket. Each deploy sets the project up, as the bucket's service account, once the bucket, its policy and its owner.txt are in place. A project made by hand stores uploads in Synapse's default storage.",
   "type": "object",
   "properties": {
     "name": {
