@@ -167,14 +167,21 @@ not ownership of the bucket.
 ## Contributing data (providers)
 
 ```console
-pip install synapseclient boto3
+pip install -r tools/requirements.txt
 export SYNAPSE_AUTH_TOKEN=<personal access token>     # or ~/.synapseConfig
-python tools/contribute.py --sts-folder <sts folder synID> ./my-batch data/my-batch
+python tools/contribute.py --sts-folder <sts folder synID> ./my-batch <sourceId>/<batchId>
 ```
 
 `./my-batch` needs a `sidecar.json` (any JSON object). This uploads every other file under
-`./my-batch` to `s3://<bucket>/data/my-batch/…`, then the sidecar last, which indexes the
-folder: the files appear in the project at `data/my-batch/…`.
+`./my-batch`, except hidden files, to `s3://<bucket>/<sourceId>/<batchId>/…`, the
+[RDDC batch location](https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar),
+then the sidecar last, which indexes the batch: the files appear in the project at
+`<sourceId>/<batchId>/…`.
+
+Each file is created only where no object is (`If-None-Match: *`), so an upload never replaces a
+file, and a second run skips the files already in the bucket, the sidecar included. A folder
+with a file named `owner.txt` fails before anything is uploaded: `owner.txt` names who may
+create a Synapse storage location on the bucket.
 
 `python tools/contribute_mock_data.py` contributes a mock FHIR dataset to the dev project this
 way, under `<synapse username>/<timestamp>/`.

@@ -185,9 +185,10 @@ def setup_project(syn, current_user: str, project: dict, bucket: dict) -> dict:
 def _contributor_help(sts_folder_id: str, bucket: str) -> str:
     return f"""
   Send the provider (who needs edit and delete access to {sts_folder_id}):
-    python tools/contribute.py --sts-folder {sts_folder_id} <local-dir> <s3-folder>
-  It uploads <local-dir> to s3://{bucket}/<s3-folder>/ with read-write STS credentials, its
-  sidecar.json last, which indexes the folder into the project at <s3-folder>/.
+    python tools/contribute.py --sts-folder {sts_folder_id} <local-dir> <sourceId>/<batchId>
+  It uploads <local-dir> to s3://{bucket}/<sourceId>/<batchId>/ with read-write STS
+  credentials, its sidecar.json last, which indexes the batch into the project at
+  <sourceId>/<batchId>/.
 """
 
 

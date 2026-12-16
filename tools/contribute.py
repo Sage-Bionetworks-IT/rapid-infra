@@ -1,41 +1,70 @@
 """
-Contribute a directory of files to a RAPID provider bucket with Synapse STS credentials:
+Upload a directory of files to a RAPID provider bucket with Synapse STS credentials:
 
-    pip install synapseclient boto3
+    pip install -r tools/requirements.txt
     export SYNAPSE_AUTH_TOKEN=<personal access token>
-    python tools/contribute.py --sts-folder syn123 ./my-batch data/my-batch
+    python tools/contribute.py --sts-folder syn123 ./my-batch <sourceId>/<batchId>
 
-Uploads every file under ./my-batch to s3://<bucket>/data/my-batch/<relative path>, then
-./my-batch/sidecar.json last: it tells the pipeline the folder is complete, and the folder is
-indexed into the Synapse project at data/my-batch/. Needs edit and delete access to the
-project's STS folder (syn123), which Synapse requires for read-write STS credentials.
+Uploads every file under ./my-batch to s3://<bucket>/<sourceId>/<batchId>/<relative path>, the
+RDDC batch location (https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar), and
+leaves out hidden files. ./my-batch/sidecar.json goes last: its arrival indexes the batch into
+the bucket's Synapse project. Needs edit and delete access to the project's STS folder (syn123),
+which Synapse requires for read-write STS credentials. Logs in with SYNAPSE_AUTH_TOKEN, else
+~/.synapseConfig.
+
+Uploads never replace a file: each is created only where no object is (If-None-Match: *), as the
+bucket requires. Run again, the command skips the files already in the bucket without sending
+them, the sidecar included, so a batch is indexed once. A folder without a sidecar.json that
+holds a JSON object, or with a file named owner.txt (which the bucket refuses from any upload),
+fails before anything is uploaded.
 """
 
 import argparse
 import json
+import os
 from pathlib import Path
 
 import boto3
 import synapseclient
+from botocore.exceptions import ClientError
 from synapseclient.models import Folder
 
-SIDECAR = "sidecar.json"
+SIDECAR = "sidecar.json"  # the batch's completion sentinel: its arrival indexes the batch
 ACL = "bucket-owner-full-control"  # Synapse's STS credentials require it on every write
+PART_SIZE = 64 * 1024 * 1024  # a larger file goes up in parts of this size
+MAX_PARTS = 10_000  # S3's limit, which a very large file's parts grow to stay under
+ATTEMPTS = 3  # for a write that conflicts with another in flight (409)
 
 
-def contribute(syn, sts_folder_id: str, local_dir, s3_folder: str) -> str:
-    """Upload local_dir to s3_folder, its sidecar.json last. Returns the folder's S3 URL."""
-    local_dir = Path(local_dir)
+def contribute(syn, sts_folder_id: str, local_dir, prefix: str) -> str:
+    """Upload local_dir to prefix in the STS folder's bucket. Returns the batch's S3 URL."""
+    local_dir, prefix = Path(local_dir), prefix.strip("/")
+    if not prefix:
+        raise ValueError("The batch location must not be the bucket root")
+    if not local_dir.is_dir():
+        raise ValueError(f"{local_dir} is not a folder")
+
+    # 1. Find every file, keeping its relative path, but no hidden file such as .DS_Store. The
+    #    sidecar goes last, once every file it indexes is in the bucket
     sidecar = local_dir / SIDECAR
-    s3_folder = s3_folder.strip("/")
-
-    # 1. Check what the pipeline would reject only after the whole upload
-    if not s3_folder:
-        raise ValueError("The S3 folder must not be the bucket root")
     if not sidecar.is_file():
-        raise ValueError(f"{local_dir} has no {SIDECAR}; the pipeline only indexes with one")
+        raise ValueError(f"{local_dir} has no {SIDECAR}, without which the batch is not indexed")
     if not isinstance(json.loads(sidecar.read_text()), dict):
         raise ValueError(f"{sidecar} must hold a JSON object")
+    files = sorted(
+        p
+        for p in local_dir.rglob("*")
+        if p.is_file()
+        and p != sidecar
+        and not any(part.startswith(".") for part in p.relative_to(local_dir).parts)
+    ) + [sidecar]
+    # owner.txt names who may create a storage location on the bucket or a prefix of it, so the
+    # bucket refuses an upload of owner.txt under any prefix
+    owner_files = [str(p) for p in files if p.name == "owner.txt"]
+    if owner_files:
+        raise ValueError(
+            f"The bucket refuses any upload named owner.txt: rename {', '.join(owner_files)}"
+        )
 
     # 2. Get read-write STS credentials from the STS folder (valid 12 hours)
     token = Folder(id=sts_folder_id).get_sts_storage_token(
@@ -48,34 +77,90 @@ def contribute(syn, sts_folder_id: str, local_dir, s3_folder: str) -> str:
         aws_session_token=token["sessionToken"],
     )
     bucket = token["bucket"]
-    prefix = "/".join(p for p in [token.get("baseKey", "").strip("/"), s3_folder] if p)
 
-    # 3. Upload every file but the sidecar, keeping its relative path
-    files = sorted(p for p in local_dir.rglob("*") if p.is_file() and p != sidecar)
+    # 3. Upload each file not in the bucket yet: one listing of the batch location finds the
+    #    files already there, and If-None-Match: * refuses a file that another upload creates
+    #    meanwhile
+    existing = {
+        o["Key"]
+        for page in s3.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=f"{prefix}/")
+        for o in page.get("Contents", [])
+    }
     for path in files:
         key = f"{prefix}/{path.relative_to(local_dir).as_posix()}"
-        s3.upload_file(str(path), bucket, key, ExtraArgs={"ACL": ACL})
-        print(f"uploaded s3://{bucket}/{key}")
-
-    # 4. Upload the sidecar last: it tells the pipeline the folder is complete
-    key = f"{prefix}/{SIDECAR}"
-    s3.upload_file(
-        str(sidecar), bucket, key, ExtraArgs={"ACL": ACL, "ContentType": "application/json"}
-    )
-    print(f"uploaded s3://{bucket}/{key}; indexing into {s3_folder}/ has started")
+        if key not in existing and _create(s3, path, bucket, key):
+            print(f"uploaded s3://{bucket}/{key}")
+        else:
+            print(f"skipped s3://{bucket}/{key}: it is in the bucket, and uploads never replace it")
     return f"s3://{bucket}/{prefix}/"
+
+
+def _create(s3, path: Path, bucket: str, key: str) -> bool:
+    """Upload path to key only where no object is; False if one is (412)."""
+    for attempt in range(1, ATTEMPTS + 1):
+        try:
+            if path.stat().st_size <= PART_SIZE:
+                with path.open("rb") as f:
+                    s3.put_object(Bucket=bucket, Key=key, Body=f, ACL=ACL, IfNoneMatch="*")
+            else:
+                _create_in_parts(s3, path, bucket, key)
+            return True
+        except ClientError as e:
+            code = e.response["Error"]["Code"]
+            if code == "PreconditionFailed":
+                return False
+            if code != "ConditionalRequestConflict" or attempt == ATTEMPTS:
+                raise
+
+
+def _create_in_parts(s3, path: Path, bucket: str, key: str) -> None:
+    """
+    A multipart upload whose completion carries If-None-Match: * (CreateMultipartUpload and
+    UploadPart take no such header). A failed one is abandoned, so no parts are left behind.
+    """
+    # ponytail: parts go up one at a time; send them from a thread pool if large files are slow
+    size = max(PART_SIZE, -(-path.stat().st_size // MAX_PARTS))
+    upload_id = s3.create_multipart_upload(Bucket=bucket, Key=key, ACL=ACL)["UploadId"]
+    try:
+        parts = []
+        with path.open("rb") as f:
+            for number, chunk in enumerate(iter(lambda: f.read(size), b""), 1):
+                part = s3.upload_part(
+                    Bucket=bucket, Key=key, UploadId=upload_id, PartNumber=number, Body=chunk
+                )
+                parts.append({"PartNumber": number, "ETag": part["ETag"]})
+        s3.complete_multipart_upload(
+            Bucket=bucket,
+            Key=key,
+            UploadId=upload_id,
+            MultipartUpload={"Parts": parts},
+            IfNoneMatch="*",
+        )
+    except BaseException:
+        s3.abort_multipart_upload(Bucket=bucket, Key=key, UploadId=upload_id)
+        raise
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0].strip())
     parser.add_argument("--sts-folder", required=True, help="the project's STS folder synID")
-    parser.add_argument("local_dir", help=f"the directory to upload, with a {SIDECAR}")
-    parser.add_argument("s3_folder", help="where in the bucket, e.g. data/my-batch")
+    parser.add_argument(
+        "--endpoint",
+        default="https://repo-prod.prod.sagebase.org",
+        help="the Synapse stack's base URL",
+    )
+    parser.add_argument("local_dir", help="the directory to upload")
+    parser.add_argument("prefix", help="the batch location in the bucket: <sourceId>/<batchId>")
     args = parser.parse_args()
 
-    syn = synapseclient.Synapse()
-    syn.login()
-    contribute(syn, args.sts_folder, args.local_dir, args.s3_folder)
+    syn = synapseclient.Synapse(
+        repoEndpoint=f"{args.endpoint}/repo/v1",
+        authEndpoint=f"{args.endpoint}/auth/v1",
+        fileHandleEndpoint=f"{args.endpoint}/file/v1",
+    )
+    # An exported SYNAPSE_AUTH_TOKEN wins: synapseclient would otherwise use ~/.synapseConfig
+    syn.login(authToken=os.environ.get("SYNAPSE_AUTH_TOKEN"))
+    print(f"uploaded the batch to {contribute(syn, args.sts_folder, args.local_dir, args.prefix)}")
 
 
 if __name__ == "__main__":
