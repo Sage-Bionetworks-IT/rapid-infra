@@ -138,6 +138,12 @@ Write only inside the batch's folder, [`s3://<bucket>/<sourceId>/<batchId>/`](ht
             raise
 
 
+    # The batch's files already in the bucket, skipped before any of their bytes are sent
+    existing = {
+        o["Key"]
+        for page in s3.get_paginator("list_objects_v2").paginate(Bucket=BUCKET, Prefix=FOLDER)
+        for o in page.get("Contents", [])
+    }
     for path in sorted(BATCH.rglob("*")):
         relative = path.relative_to(BATCH)
         if not path.is_file():
@@ -145,6 +151,9 @@ Write only inside the batch's folder, [`s3://<bucket>/<sourceId>/<batchId>/`](ht
         if any(part.startswith(".") for part in relative.parts):
             continue  # a hidden file, such as .DS_Store, which no upload session can delete
         key = FOLDER + relative.as_posix()
+        if key in existing:
+            print(f"skipped {path}: it is in the bucket")
+            continue
         try:
             if path.stat().st_size > PART_SIZE:
                 upload_in_parts(path, key)
@@ -164,8 +173,9 @@ Write only inside the batch's folder, [`s3://<bucket>/<sourceId>/<batchId>/`](ht
     ```
 
     A single [`put_object`](https://boto3.amazonaws.com/v1/documentation/api/latest/reference/services/s3/client/put_object.html) takes at most 5 GB, so a file larger than `PART_SIZE` goes up in parts.
-    Only [`complete_multipart_upload`](https://boto3.amazonaws.com/v1/documentation/api/latest/reference/services/s3/client/complete_multipart_upload.html) takes `IfNoneMatch="*"`, so S3 refuses a file already in the bucket at the end of its upload, and the script then aborts the upload so that no parts are left behind.
+    Only [`complete_multipart_upload`](https://boto3.amazonaws.com/v1/documentation/api/latest/reference/services/s3/client/complete_multipart_upload.html) takes `IfNoneMatch="*"`, so S3 refuses a file that another upload creates meanwhile at the end of its upload, and the script then aborts the upload so that no parts are left behind.
 
 **Running it again.** Each command skips a file already in the bucket, so an upload cut short, such as by the credentials' 12 hours, carries on where it stopped with new credentials.
+[`contribute.py`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/contribute.py) and the boto3 script list the batch's folder first, and send no byte of a file already there. A large file cut short goes up again from its first part.
 
 [upload-credentials]: ../reference/glossary.md#upload-credentials

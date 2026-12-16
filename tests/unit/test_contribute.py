@@ -71,6 +71,17 @@ class FakeS3:
     def abort_multipart_upload(self, Bucket, Key, UploadId):
         self.aborted.append(Key)
 
+    def get_paginator(self, operation):
+        assert operation == "list_objects_v2"
+        objects = self.objects
+
+        class Paginator:
+            def paginate(self, Bucket, Prefix):
+                keys = sorted(k for k in objects if k.startswith(Prefix))
+                yield {"Contents": [{"Key": k} for k in keys]} if keys else {}
+
+        return Paginator()
+
 
 @pytest.fixture
 def s3(monkeypatch):
@@ -179,13 +190,31 @@ def test_a_large_file_goes_up_in_parts_and_is_created_only_where_none_is(s3, bat
     assert write["operation"] == "CompleteMultipartUpload"
 
 
-def test_a_large_file_in_the_bucket_is_skipped_and_its_parts_abandoned(s3, batch, monkeypatch):
+def test_a_large_file_in_the_bucket_is_skipped_before_any_part_is_sent(s3, batch, monkeypatch):
     monkeypatch.setattr(contribute, "PART_SIZE", 4)
     (batch / "large.bin").write_bytes(b"0123456789")
     s3.objects["src-1/batch1/large.bin"] = b"earlier"
     contribute.contribute(SYN, "syn123", batch, "src-1/batch1")
 
     assert s3.objects["src-1/batch1/large.bin"] == b"earlier"
+    assert s3.parts == {}
+
+
+def test_a_large_file_uploaded_meanwhile_by_another_is_skipped_and_its_parts_abandoned(
+    s3, batch, monkeypatch
+):
+    monkeypatch.setattr(contribute, "PART_SIZE", 4)
+    (batch / "large.bin").write_bytes(b"0123456789")
+    create = s3.create_multipart_upload
+
+    def created_meanwhile(Bucket, Key, ACL=None):
+        s3.objects[Key] = b"another upload's"
+        return create(Bucket, Key, ACL)
+
+    s3.create_multipart_upload = created_meanwhile
+    contribute.contribute(SYN, "syn123", batch, "src-1/batch1")
+
+    assert s3.objects["src-1/batch1/large.bin"] == b"another upload's"
     assert s3.aborted == ["src-1/batch1/large.bin"]
 
 

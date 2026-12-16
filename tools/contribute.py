@@ -12,9 +12,9 @@ which Synapse requires for read-write STS credentials. Logs in with SYNAPSE_AUTH
 ~/.synapseConfig.
 
 Uploads never replace a file: each is created only where no object is (If-None-Match: *), as the
-bucket requires. Run again, the command skips the files already in the bucket. A folder with no
-file to upload, or with a file named owner.txt (which the bucket refuses from any upload), fails
-before anything is uploaded.
+bucket requires. Run again, the command skips the files already in the bucket without sending
+them. A folder with no file to upload, or with a file named owner.txt (which the bucket refuses
+from any upload), fails before anything is uploaded.
 """
 
 import argparse
@@ -67,10 +67,17 @@ def contribute(syn, sts_folder_id: str, local_dir, prefix: str) -> str:
     )
     bucket = token["bucket"]
 
-    # 3. Upload every file, keeping its relative path
+    # 3. Upload each file not in the bucket yet: one listing of the batch location finds the
+    #    files already there, and If-None-Match: * refuses a file that another upload creates
+    #    meanwhile
+    existing = {
+        o["Key"]
+        for page in s3.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=f"{prefix}/")
+        for o in page.get("Contents", [])
+    }
     for path in files:
         key = f"{prefix}/{path.relative_to(local_dir).as_posix()}"
-        if _create(s3, path, bucket, key):
+        if key not in existing and _create(s3, path, bucket, key):
             print(f"uploaded s3://{bucket}/{key}")
         else:
             print(f"skipped s3://{bucket}/{key}: it is in the bucket, and uploads never replace it")
