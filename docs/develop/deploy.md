@@ -78,6 +78,7 @@ The stack makes the state bucket `rapid-<env>-tofu-state-<account>` and the stat
 
 The account's GitHub OpenID Connect (OIDC) deploy role is the `role-to-assume` of the environment's deploy workflow, such as [`deploy-dev.yaml`][deploy-dev].
 The role trusts the OIDC subject `repo:Sage-Bionetworks-IT/rapid-infra:environment:<GitHub environment>` of both of the environment's GitHub environments.
+Each account's role comes from organizations-infra's GitHub OIDC provider template, which trusts every GitHub environment of the repository, `environment:*`.
 
 ### The GitHub environments
 

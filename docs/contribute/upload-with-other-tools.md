@@ -205,11 +205,23 @@ The sidecar's run indexes each file at `<sourceId>/<batchId>/…` in the project
 The files appear in Synapse to everyone that [`project_acl`](../reference/schemas.md#project.project_acl) gives [`view`](../reference/schemas.md#acl.view) or more.
 Access to the [`sts`][sts] folder alone shows no file of the project.
 
+## Try it in `dev`
+
+[`tools/contribute_mock_data.py`][mock] contributes a mock FHIR dataset to `dev`'s project, `RAPID dev provider examples`, with [`contribute.py`][contribute.py], under `<Synapse username>/<timestamp>/`, so that two runs never share a batch's folder:
+
+```shell
+export SYNAPSE_AUTH_TOKEN=<personal access token>
+python tools/contribute_mock_data.py
+```
+
+The script needs the same access as any upload to the project: [`edit_delete`](../reference/schemas.md#acl.edit_delete) on its [`sts`][sts] folder, and [`view`](../reference/schemas.md#acl.view) on the project, where the script finds the folder.
+
 [complete]: https://boto3.amazonaws.com/v1/documentation/api/latest/reference/services/s3/client/complete_multipart_upload.html
 [conditional]: https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html
 [contribute.py]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/contribute.py
 [cp]: https://docs.aws.amazon.com/cli/latest/reference/s3/cp.html
 [get_sts]: https://python-docs.synapse.org/en/stable/reference/experimental/sync/folder/#synapseclient.models.Folder.get_sts_storage_token
+[mock]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/contribute_mock_data.py
 [owner-txt]: ../reference/glossary.md#owner-txt
 [put_object]: https://boto3.amazonaws.com/v1/documentation/api/latest/reference/services/s3/client/put_object.html
 [rddc-batch]: https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar

@@ -7,7 +7,7 @@ Each file becomes a Synapse file at the same path as its S3 key, pointing at the
 ```mermaid
 flowchart LR
     S3[("Provider bucket")] -- "Object Created:<br>folder/sidecar.json" --> R["EventBridge rule<br>rapid-env-sidecar-created"]
-    R -- "3 retries in 24 hours,<br>then the DLQ" --> Q[("rapid-env-sidecar-created-dlq")]
+    R -- "3 retries in 24 hours,<br>then the dead-letter queue" --> Q[("rapid-env-sidecar-created-dlq")]
     R --> P
     subgraph sfn["Step Functions: rapid-env-sync"]
         P["Prepare"] --> RS["ResolveStorage"] --> M["SyncFiles:<br>one Sync per object"]
