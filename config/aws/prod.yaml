@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=../../schema/rapid-config.schema.json#/definitions/AwsEnvConfig
 # Deploys with credentials for any other account fail
 AWS_ACCOUNT: "565839248283"
 

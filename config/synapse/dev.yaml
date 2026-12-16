@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=../../schema/rapid-config.schema.json#/definitions/SynapseTemplate
 # Synapse resources of the dev environment, which each deploy applies after the AWS resources, as
 # each bucket's service account (infra/synapse). config/synapse/example.yaml explains every key
 projects:

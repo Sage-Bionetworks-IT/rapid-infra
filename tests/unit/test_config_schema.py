@@ -1,6 +1,12 @@
-"""The JSON Schemas of the config files (schema/src/) and the example files they describe."""
+"""
+The JSON Schemas of the config files (schema/src/), the example files they describe, and the files
+and site tools/make_schema_docs.py generates from them.
+"""
 
 import json
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -9,6 +15,9 @@ from jsonschema import Draft7Validator
 
 from src import config_schema
 from src.synapse_template import PERMISSIONS, find_refs
+
+sys.path.insert(0, str(Path(__file__).parents[2] / "tools"))
+import make_schema_docs  # noqa: E402
 
 DEFINITIONS = config_schema.bundle()["definitions"]
 EXAMPLE_CONFIG = yaml.safe_load(Path("config/aws/example.yaml").read_text())
@@ -128,3 +137,70 @@ def test_the_synapse_endpoint_is_an_https_base_url():
     }
     for value, valid in endpoints.items():
         assert validator.is_valid(value) == valid, value
+
+
+def test_generated_files_are_current():
+    for path, text in make_schema_docs.outputs().items():
+        assert path.read_text() == text, f"{path} is stale: run python tools/make_schema_docs.py"
+
+
+def test_the_site_builds_with_every_link_resolving(tmp_path):
+    # Zensical takes only a relative docs_dir, so build a copy
+    shutil.copytree("docs", tmp_path / "docs")
+    shutil.copy("mkdocs.yml", tmp_path)
+    built = subprocess.run(
+        [sys.executable, "-m", "zensical", "build", "--strict"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert built.returncode == 0, built.stdout + built.stderr
+    assert (tmp_path / "site" / "index.html").exists()
+
+
+def test_each_config_file_follows_the_schema_its_first_line_names():
+    document = json.loads(Path("schema/rapid-config.schema.json").read_text())
+    line = f"{make_schema_docs.EDITOR_LINE}../../schema/rapid-config.schema.json#/definitions/"
+    for path in sorted(Path("config").glob("*/*.yaml")):
+        root = {"aws": "AwsEnvConfig", "synapse": "SynapseTemplate"}[path.parent.name]
+        assert path.read_text().startswith(f"{line}{root}\n"), f"{path} starts with {line}{root}"
+        validator = Draft7Validator({**document, "$ref": f"#/definitions/{root}"})
+        assert not list(validator.iter_errors(yaml.safe_load(path.read_text()) or {})), path
+
+
+def test_an_aws_config_file_requires_only_a_list_items_keys():
+    document = json.loads(Path("schema/rapid-config.schema.json").read_text())
+    validator = Draft7Validator({**document, "$ref": "#/definitions/AwsEnvConfig"})
+    assert validator.is_valid({"AUDIT": {"retention_days": 90}, "SYNAPSE": {}})
+    assert not validator.is_valid({"BUCKETS": [{"service_account_id": "3000001"}]})
+    assert not validator.is_valid({"BUCKETS": [{"bucket_name": "rapid-test-a"}]})
+    assert not validator.is_valid({"NOT_A_KEY": 1})
+
+
+def test_the_reference_links_each_code_span_to_what_it_names():
+    linker = make_schema_docs._Linker(DEFINITIONS)
+    # A span links to a key path through a $ref from any object, to an enumeration value, or to
+    # its LINKS entry
+    assert linker.target("AUDIT.retention_days") == "#audit.retention_days"
+    assert linker.target("sts_acl.edit_delete") == "#acl.edit_delete"
+    assert linker.target("GOVERNANCE") == "#audit.object_lock_mode.governance"
+    assert linker.target("infra/aws") == make_schema_docs.LINKS["infra/aws"]
+    # The owner's own key first; never the row the span is in
+    assert linker.target("bucket_name", "Bucket") == "#bucket.bucket_name"
+    assert linker.target("retention_days", "Audit", "retention_days") is None
+
+
+def test_a_long_description_is_cut_at_a_sentence_outside_code():
+    words = " ".join(["word"] * make_schema_docs.LONG)
+    assert make_schema_docs._sentences(f"{words}. Short.") == [f"{words}.", "Short."]
+    assert make_schema_docs._sentences(f"Keys under `ext. A` and {words}.") == [
+        f"Keys under `ext. A` and {words}."
+    ]
+    assert make_schema_docs._sentences("One. Two.") == ["One. Two."]
+    # A description of exactly LONG words stays whole
+    exact = " ".join(["w"] * (make_schema_docs.LONG - 1)) + ". Next."
+    assert make_schema_docs._sentences(exact) == [exact]
+
+
+def test_a_table_cell_escapes_a_pipe_only_outside_code():
+    assert make_schema_docs._md("a | b `(iam|sts)`") == "a \\| b `(iam|sts)`"

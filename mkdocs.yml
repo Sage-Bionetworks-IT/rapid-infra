@@ -1,0 +1,56 @@
+# The GitHub Pages site, built by Zensical (python -m zensical build) from docs/. One of its pages,
+# reference/schemas.md, is generated from schema/src/ by tools/make_schema_docs.py.
+site_name: rapid-infra
+site_description: How rapid-infra sets up each RAPID provider's S3 bucket and Synapse project
+site_url: https://sage-bionetworks-it.github.io/rapid-infra/
+repo_url: https://github.com/Sage-Bionetworks-IT/rapid-infra
+repo_name: rapid-infra
+docs_dir: docs
+site_dir: site
+use_directory_urls: false
+nav:
+  - Home: index.md
+  - Reference:
+      - reference/index.md
+      - Configuration: reference/schemas.md
+theme:
+  name: material
+  palette:
+    primary: custom
+    accent: custom
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.indexes
+    - navigation.path
+    - navigation.footer
+    - navigation.top
+    - toc.follow
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+extra_css:
+  - stylesheets/synapse.css
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+  - pymdownx.tabbed:
+      alternate_style: true
+plugins:
+  - search
+validation:
+  links:
+    anchors: warn
+    unrecognized_links: warn
