@@ -48,7 +48,7 @@ BUCKETS:
 
 ```yaml title="config/synapse/dev.yaml"
 projects:
-  - name: RAPID dev provider example
+  - name: RAPID dev provider examples
     bucket: $ref.BucketName.rapid-dev-provider-example
     sts_folder: sts
     project_acl:

@@ -4,10 +4,13 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 from botocore.exceptions import ClientError
 
-sys.path.insert(0, str(Path(__file__).parents[2] / "tools"))
+ROOT = Path(__file__).parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
 import contribute  # noqa: E402
+import contribute_mock_data  # noqa: E402
 
 TOKEN = {
     "accessKeyId": "AK",
@@ -109,6 +112,13 @@ def test_leaves_out_hidden_files(s3, batch):
     (batch / "nested" / ".hidden" / "c.txt").write_text("c")
     contribute.contribute(SYN, "syn123", batch, "src-1/batch1")
     assert [key for _, key, _ in s3.uploads] == ["src-1/batch1/a.txt", "src-1/batch1/nested/b.txt"]
+
+
+def test_the_mock_data_goes_to_the_dev_project_its_service_account_made():
+    project = yaml.safe_load((ROOT / "config/synapse/dev.yaml").read_text())["projects"][0]
+    [bucket] = yaml.safe_load((ROOT / "config/aws/dev.yaml").read_text())["BUCKETS"]
+    assert contribute_mock_data.PROJECT == project["name"]
+    assert contribute_mock_data.SERVICE_ACCOUNT == bucket["service_account_id"]
 
 
 def test_the_batch_location_must_not_be_the_bucket_root(s3, batch):

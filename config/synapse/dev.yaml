@@ -2,7 +2,7 @@
 # Synapse resources of the dev environment, which CI sets up after each deploy as each bucket's
 # service account. config/synapse/example.yaml explains every key
 projects:
-  - name: RAPID dev provider example
+  - name: RAPID dev provider examples
     bucket: $ref.BucketName.rapid-dev-provider-example
     sts_folder: sts
     project_acl:

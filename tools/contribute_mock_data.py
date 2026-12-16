@@ -8,6 +8,7 @@ under <synapse username>/<timestamp>/, so runs never clash.
 """
 
 import datetime
+import sys
 import tempfile
 from pathlib import Path
 
@@ -16,17 +17,22 @@ import synapseutils
 from contribute import contribute
 from synapseclient.models import UserProfile
 
-STS_FOLDER_ID = "syn78799585"  # the dev project's `sts` folder
+PROJECT = "RAPID dev provider examples"  # config/synapse/dev.yaml's project
+SERVICE_ACCOUNT = "3631461"  # config/aws/dev.yaml's service account, which creates the project
 FOLDERS = ["syn78593045", "syn78593053", "syn78593202"]  # docs/, fhir/, model/
 FILES = ["syn78592994", "syn78592993", "syn78813627"]  # manifest.json, manifest.sig, sidecar.json
 
 
 def main():
-    # 1. Log in and find out who is running this
+    # 1. Log in, find out who is running this, and find the dev project's `sts` folder
     syn = synapseclient.Synapse()
     syn.login()
     username = UserProfile().get(synapse_client=syn).username
     run = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%SZ")
+    project_id = syn.findEntityId(PROJECT)
+    if not project_id or syn.get(project_id).createdBy != SERVICE_ACCOUNT:
+        sys.exit(f"Synapse has no project {PROJECT!r} that the dev deploy made")
+    sts_folder_id = syn.findEntityId("sts", parent=project_id)
 
     with tempfile.TemporaryDirectory() as tmp:
         local_dir = Path(tmp)
@@ -43,8 +49,8 @@ def main():
         for file_id in FILES:
             syn.get(file_id, downloadLocation=tmp)
 
-        # 3. Upload it
-        contribute(syn, STS_FOLDER_ID, local_dir, f"{username}/{run}")
+        # 3. Upload it with credentials from the project's `sts` folder
+        contribute(syn, sts_folder_id, local_dir, f"{username}/{run}")
 
 
 if __name__ == "__main__":
