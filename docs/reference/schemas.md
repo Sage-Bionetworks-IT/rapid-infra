@@ -100,7 +100,7 @@ The keys of [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rap
     :   The compliance tool Vanta reads them to classify the data.
 
     [`SYNAPSE.endpoint`](#awsconfig.synapse.endpoint)
-    :   A local stack's, such as Synapse-Repository-Services' `./local/synapse` runs, may be `http://localhost` with a port and a path. Matches `^(https://[^/?#]+|http://localhost(:[0-9]+)?(/[^?#]*[^/?#])?)$`.
+    :   A local stack's, such as a synapse-in-a-box sandbox's, may be `http://localhost` with a port and a path. Matches `^(https://[^/?#]+|http://localhost(:[0-9]+)?(/[^?#]*[^/?#])?)$`.
 
     [`SYNAPSE.api_url`](#awsconfig.synapse.api_url)
     :   The executors still accept only the run tokens of the Synapse stack at `endpoint`. Plain `http://` only with an `http://localhost` `endpoint`. None: `endpoint`.

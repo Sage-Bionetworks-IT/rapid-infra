@@ -860,58 +860,7 @@ def test_the_prepare_bundle_has_the_validator_for_its_functions_architecture(res
     assert RDDC_FILES <= {path.name for path in built.bundles["prepare"]}
 
 
-def test_one_file_per_sync_invocation_is_an_item_selector_of_the_same_shape():
-    batch_input = {"runId.$": "$.runId"}
-
-    # call under test
-    one, many = executor._batches(1, batch_input), executor._batches(25, batch_input)
-
-    assert one == {
-        "ItemSelector": {"BatchInput": batch_input, "Items.$": "States.Array($$.Map.Item.Value)"}
-    }
-    assert many == {
-        "ItemBatcher": {
-            "MaxItemsPerBatch": 25,
-            "MaxInputBytesPerBatch": 200_000,
-            "BatchInput": batch_input,
-        }
-    }
-
-
-def test_localstack_leaves_no_tolerated_failures_to_the_maps_default():
-    # call under test
-    assert [executor._tolerated_failures(p, True) for p in (0, 5)] == [
-        {},
-        {"ToleratedFailurePercentage": 5},
-    ]
-    assert executor._tolerated_failures(0, False) == {"ToleratedFailurePercentage": 0}
-
-
-def test_localstack_keeps_the_map_results_in_the_state():
-    # call under test
-    local, aws = executor._result_writer("results", True), executor._result_writer("results", False)
-
-    assert local == {}
-    assert aws["ResultWriter"]["Parameters"] == {
-        "Bucket": "results",
-        "Prefix.$": "$.mapResultsPrefix",
-    }
-
-
-def test_alarms_carry_the_stacks_tags_unless_the_stack_is_on_localstack(resources):
-    local = functions.Context(
-        "rapid-local",
-        "local",
-        REGION,
-        ACCOUNT,
-        {"Environment": "local"},
-        {},
-        None,
-        localstack=True,
-    )
-
-    # call under test
-    assert local.alarm_tags is None
+def test_alarms_carry_the_stacks_tags(resources):
     assert all(
         a.inputs["tags"]["Environment"] == "poc"
         for a in resources["aws:cloudwatch/metricAlarm:MetricAlarm"]

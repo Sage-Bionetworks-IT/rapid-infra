@@ -1,7 +1,8 @@
 """
-The local environment (docs/develop/local.md): rapid-infra's executors on LocalStack, invoked by
-a local Synapse that Synapse-Repository-Services runs from a checkout with
-`SYNAPSE_LOCAL_LAMBDA=1 ./local/synapse up`.
+The local environment (docs/develop/local.md): rapid-infra's executors on a synapse-in-a-box
+sandbox with `./sandbox.sh lambda on`, whose LocalStack runs the functions and whose AWS emulator
+every other service, invoked by the sandbox's Synapse. SYNAPSE_LOCAL_ADMIN_BASIC_AUTH is the
+sandbox's admin:<build/admin-secret>.
 
     python tools/local_stack.py up       setup, `pulumi up --stack local`, register, project,
                                           then the Upload Task as the data manager; safe to run
@@ -19,23 +20,22 @@ and up's steps one by one:
                                           schema, the Pulumi state bucket and key; writes
                                           config/aws/local.yaml and config/synapse/local.yaml
     (cd infra && pulumi up --stack local)
-                                          deploys the executors to LocalStack
+                                          deploys the executors to the sandbox
     python tools/local_stack.py register writes each executor client's exchange policy as ACT,
                                           then registers the executors with Synapse, at the
                                           local stack's localhost URLs
     python tools/local_stack.py project  creates the provider's project and folders as its data
                                           manager, which the apply executor does on AWS (it is
-                                          an image, and LocalStack's free edition has no ECR)
+                                          an image, and the sandbox's LocalStack has no ECR)
 
-Every step sets LOCAL_ENV for itself and its commands, so it reaches only LocalStack and the
+Every step sets LOCAL_ENV for itself and its commands, so it reaches only the sandbox and the
 local Pulumi state.
 
-Everything is fake and local: LocalStack's account 000000000000 and keys, and users of the local
-Synapse, which its `./local/synapse seed` writes to local/.state/users.json (SYNAPSE_LOCAL_STATE
-names another file). Their tokens and the clients' secrets go to .local/state.json (mode 0600,
-gitignored), never to a config file. synapse-web-monorepo's recording reads that file too (its
-RAPID_DEMO_STATE): the users by role, the clients and executors as intake and cirro, the sidecar
-schema, and the project and its folders.
+Everything is fake and local: the account 000000000000 and the keys `test`, and users that setup
+makes in the local Synapse. Their tokens and passwords and the clients' secrets go to
+.local/state.json (mode 0600, gitignored), never to a config file. synapse-web-monorepo's
+recording reads that file too (its RAPID_DEMO_STATE): the users by role, the clients and
+executors as intake and cirro, the sidecar schema, and the project and its folders.
 """
 
 import argparse
@@ -63,12 +63,15 @@ PREFIX = f"rapid-{ENV}"
 ACCOUNT = "000000000000"
 # The local stack's own URL; its functions reach it on the Docker network instead
 SYNAPSE = "http://localhost:8080/services-repository-develop-SNAPSHOT"
-# Its web client, which Synapse-Repository-Services serves with SYNAPSE_LOCAL_WEB
-WEB = "http://localhost:8888"
+# Its web client, at 127.0.0.1, where the sandbox's sign-in site sends people back
+WEB = "http://127.0.0.1:8888"
 SYNAPSE_FROM_FUNCTIONS = "http://backend:8080/services-repository-develop-SNAPSHOT"
 # Where the local Synapse reaches a LocalStack function URL: its front door's route to LocalStack
 LAMBDA_URL = "http://localhost:8082/lambda-url/{url_id}/"
+# The AWS emulator, every service but Lambda's (infra/Pulumi.local.yaml)
 LOCALSTACK = "http://localhost:4566"
+# The bootstrap admin's basic credentials: the sandbox makes its own secret, never admin:admin
+ADMIN_BASIC_AUTH = os.environ.get("SYNAPSE_LOCAL_ADMIN_BASIC_AUTH", "admin:admin")
 BUCKET = f"{PREFIX}-provider"
 SOURCE_ID, CONTRIBUTOR_ID = "example-source-local", "example-contributor-local"
 SIDECAR_SCHEMA = "rapid.local-Sidecar-1.1.0"
@@ -101,7 +104,7 @@ EXCHANGE_POLICIES = {
 STATE = ROOT / ".local/state.json"
 # The project's attestation_text_version (config/synapse/local.yaml), which verify accepts
 ATTESTATION = "intake-attestation-v1"
-# LocalStack's fake keys, the state bucket that setup makes, and the empty passphrase of
+# The sandbox's fake keys, the state bucket that setup makes, and the empty passphrase of
 # infra/Pulumi.local.yaml, which holds no secret
 LOCAL_ENV = {
     "AWS_ACCESS_KEY_ID": "test",
@@ -114,11 +117,7 @@ LOCAL_ENV = {
     "PULUMI_BACKEND_URL": f"s3://{PREFIX}-pulumi-state-{ACCOUNT}/aws?region=us-east-1&use_path_style=true",
     "PULUMI_CONFIG_PASSPHRASE": "",
 }
-SYNAPSE_USERS = Path(
-    os.environ.get("SYNAPSE_LOCAL_STATE")
-    or ROOT.parent / "Synapse-Repository-Services/local/.state/users.json"
-)
-# The state file's names of the users (their roles in SYNAPSE_USERS) and of the executors
+# The state file's names of the users (their roles in create_users()) and of the executors
 ROLES = {"dm": "dataManager", "contributor": "contributor", "act": "act"}
 EXECUTORS = {
     "intake": {
@@ -145,7 +144,7 @@ class Synapse:
         if self.token:
             auth = "Bearer " + self.token
         else:
-            auth = "Basic " + base64.b64encode(b"admin:admin").decode()
+            auth = "Basic " + base64.b64encode(ADMIN_BASIC_AUTH.encode()).decode()
         request = urllib.request.Request(
             f"{SYNAPSE}{path}{query}",
             data=json.dumps(body).encode() if body is not None else None,
@@ -166,25 +165,18 @@ class Synapse:
         return self.call("PUT", path, body, query)[1]
 
 
-def synapse_users():
-    """
-    The local Synapse's users by role, each {"userName", "userId", "accessToken"}: admin, act (a
-    member of the ACT), dataManager and contributor, certified.
-    """
-    if SYNAPSE_USERS.exists():
-        return json.loads(SYNAPSE_USERS.read_text())
-    return create_users()
-
-
 def create_users():
     """
-    SYNAPSE_USERS' users, for a stack that was not seeded: made with the bootstrap admin's basic
-    credentials (admin:admin, local stacks only).
+    The local Synapse's users by role, each {"userName", "userId", "accessToken", "password"}:
+    admin, act (a member of the ACT), dataManager and contributor, certified. Made with the
+    bootstrap admin's basic credentials (ADMIN_BASIC_AUTH) when missing.
     """
     root = Synapse(Synapse().get("/repo/v1/admin/user/1/token")["accessToken"])
     users = {"admin": {"userName": "admin", "userId": "1", "accessToken": root.token}}
     for state_name, role in ROLES.items():
         name = f"rapid-local-{state_name}"
+        # Known only when this call creates the user; setup keeps an earlier run's
+        password = None
         try:
             principal_id = root.post(
                 "/repo/v1/principal/alias", {"alias": name, "type": "USER_NAME"}
@@ -209,7 +201,12 @@ def create_users():
             f"/repo/v1/admin/user/{principal_id}/certificationStatus", query="?isCertified=true"
         )
         token = Synapse().get(f"/repo/v1/admin/user/{principal_id}/token")["accessToken"]
-        users[role] = {"userName": name, "userId": str(principal_id), "accessToken": token}
+        users[role] = {
+            "userName": name,
+            "userId": str(principal_id),
+            "accessToken": token,
+            "password": password,
+        }
     root.put(f"/repo/v1/team/{ACT_TEAM_ID}/member/{users['act']['userId']}")
     return users
 
@@ -314,9 +311,6 @@ def local_configs(users: dict, clients: dict) -> tuple[dict, dict]:
                 for name, c in clients.items()
             },
         },
-        # One file per Sync invocation: LocalStack runs the Map's ItemSelector, not its
-        # ItemBatcher
-        "SYNC": {"files_per_batch": 1},
         "TELEMETRY": {"enabled": False},
         "BUCKETS": [
             {
@@ -350,18 +344,22 @@ def local_configs(users: dict, clients: dict) -> tuple[dict, dict]:
 
 
 def setup(_args):
-    by_role = synapse_users()
+    state = json.loads(STATE.read_text()) if STATE.exists() else {}
+    by_role = create_users()
     users = {
         name: {
             "id": str(by_role[role]["userId"]),
             "username": by_role[role]["userName"],
             "token": by_role[role]["accessToken"],
+            # A user an earlier setup made keeps the password it saved; None if none did
+            "password": by_role[role]["password"]
+            or state.get("users", {}).get(name, {}).get("password"),
         }
         for name, role in ROLES.items()
     }
     root = Synapse(by_role["admin"]["accessToken"])
     dm = Synapse(users["dm"]["token"])
-    earlier = json.loads(STATE.read_text()).get("clients", {}) if STATE.exists() else {}
+    earlier = state.get("clients", {})
     clients = {
         name: verified_client(
             root, dm, f"{PREFIX}-{e['executorId']}-{secrets.token_hex(3)}", earlier.get(name)
@@ -681,7 +679,7 @@ def verify(_args):
 
 def down(_args):
     stack = outputs(check=False)
-    # Buckets with objects are not destroyed: these are LocalStack's, so their objects go first
+    # Buckets with objects are not destroyed: these are the emulator's, so their objects go first
     s3 = aws("s3")
     for bucket in [
         *stack.get("providerBuckets", []),

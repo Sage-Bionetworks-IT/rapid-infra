@@ -192,12 +192,7 @@ def report_rows(event: dict) -> tuple[list, list]:
     """
     saved = json.loads(_read(event["receiptKey"]))
     rows = saved["rows"]
-    if isinstance(event.get("results"), list):
-        # The Map's own results, on LocalStack, whose Map writes none to S3 (intake_definition)
-        results = {r["relativePath"]: r for batch in event["results"] for r in batch["results"]}
-        failed_batches = []
-    else:
-        results, failed_batches = map_results(event["mapResultsPrefix"], event["runId"])
+    results, failed_batches = map_results(event["mapResultsPrefix"], event["runId"])
     for row in rows:
         if row["status"] is None:
             row.update(results.get(row["relativePath"], NOT_PROCESSED))

@@ -119,6 +119,7 @@ def provider_bucket(
     synapse_accounts: list[str],
     owners: list[str],
     tags: dict,
+    localstack: bool = False,
 ) -> aws.s3.Bucket:
     """A provider's bucket, as the module docstring describes; owners go in owner.txt."""
 
@@ -176,18 +177,27 @@ def provider_bucket(
                 "Condition": {
                     **sts_sessions,
                     "Null": {"s3:if-none-match": "true"},
-                    "Bool": {"s3:ObjectCreationOperation": "true"},
+                    # localstack: an emulator whose PutBucketPolicy does not recognize this key
+                    **({} if localstack else {"Bool": {"s3:ObjectCreationOperation": "true"}}),
                 },
             },
-            # s3:PutObject also authorizes multipart uploads and copies to the key
-            {
-                "Sid": "DenySynapseOwnerFileWrite",
-                "Effect": "Deny",
-                "Principal": anyone,
-                "Action": ["s3:PutObject*", "s3:DeleteObject*"],
-                "Resource": arn.apply(lambda a: f"{a}/*owner.txt"),
-                "Condition": {"StringEquals": {"aws:PrincipalAccount": synapse_accounts}},
-            },
+            # s3:PutObject also authorizes multipart uploads and copies to the key.
+            # localstack: one account plays both Synapse and the deploying identity, which this
+            # statement cannot tell apart, so it would also deny the deploy's own owner.txt write
+            *(
+                []
+                if localstack
+                else [
+                    {
+                        "Sid": "DenySynapseOwnerFileWrite",
+                        "Effect": "Deny",
+                        "Principal": anyone,
+                        "Action": ["s3:PutObject*", "s3:DeleteObject*"],
+                        "Resource": arn.apply(lambda a: f"{a}/*owner.txt"),
+                        "Condition": {"StringEquals": {"aws:PrincipalAccount": synapse_accounts}},
+                    }
+                ]
+            ),
         ]
 
     bucket, policy = secure_bucket(

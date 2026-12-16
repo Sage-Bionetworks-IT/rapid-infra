@@ -115,7 +115,7 @@ In an environment whose [`SYNAPSE.executors`](../reference/schemas.md#awsconfig.
 The data manager then sets up the project and saves its Upload Task, which gives the provider's contributors everything they need to send a batch.
 
 **The example.** Each step ends with the provider `rapid-local-provider` of the [local stack](local.md), deployed and set up on 2026-12-13.
-Its commands and outputs are real, and its IDs are the local Synapse's and LocalStack's.
+Its commands and outputs are real, and its IDs are the local Synapse's and the sandbox's AWS.
 
 ### What the executor design needs
 
@@ -149,20 +149,18 @@ The other keys are the environment's.
 ```yaml title="config/aws/local.yaml"
 # yaml-language-server: $schema=../../schema/rapid-config.schema.json#/definitions/AwsEnvConfig
 # Written by tools/local_stack.py setup for this machine's local stack (docs/develop/local.md)
-AWS_ACCOUNT: '000000000000'  # the AWS account the stack deploys to: LocalStack's
+AWS_ACCOUNT: '000000000000'  # the AWS account the stack deploys to: the sandbox's
 SYNAPSE:  # the Synapse stack that the executors work with
   endpoint: http://localhost:8080/services-repository-develop-SNAPSHOT  # the local Synapse's base URL
   api_url: http://backend:8080/services-repository-develop-SNAPSHOT  # where the functions call the local Synapse, on its Docker network
-  web_url: http://localhost:8888  # the local Synapse's web client, where each message's link goes
+  web_url: http://127.0.0.1:8888  # the local Synapse's web client, where each message's link goes
   aws_account_ids:  # the AWS accounts that Synapse reads and writes the provider bucket from
-  - '000000000000'  # LocalStack's account, the only one in the local stack
+  - '000000000000'  # the sandbox's account, the only one in the local stack
   executors:  # the OAuth client of each executor that the stack runs
     rapid-intake:  # the intake executor, which registers each submitted batch
       client_id: '100001'  # the intake executor's OAuth client ID in the local Synapse
     cirro-qc-stub:  # the QC stand-in, which runs after each intake run that succeeded
       client_id: '100002'  # the QC stand-in's OAuth client ID in the local Synapse
-SYNC:  # how each intake run registers its files
-  files_per_batch: 1  # one file per Sync invocation, since LocalStack runs no ItemBatcher
 TELEMETRY:  # the executors' traces
   enabled: false  # the functions export no traces
 BUCKETS:  # the provider buckets

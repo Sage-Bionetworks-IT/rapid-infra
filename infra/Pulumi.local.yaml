@@ -5,5 +5,9 @@ config:
   aws:secretKey: test
   aws:skipMetadataApiCheck: "true"
   aws:s3UsePathStyle: "true"
+  # synapse-in-a-box's LocalStack (./sandbox.sh lambda on) for Lambda; AWS_ENDPOINT_URL, its AWS
+  # emulator, for every other service
+  aws:endpoints:
+    - lambda: http://localhost:4567
   rapid:architecture: x86_64
   rapid:localstack: "true"

@@ -33,7 +33,7 @@ from src.utils import load_context_config, run_as  # noqa: E402
 
 env = pulumi.get_stack()
 stack_config = pulumi.Config("rapid")
-# A stack on LocalStack 4.14 (rapid:localstack in infra/Pulumi.local.yaml)
+# A stack on a synapse-in-a-box sandbox (rapid:localstack in infra/Pulumi.local.yaml)
 localstack = stack_config.get_bool("localstack") or False
 config = load_context_config(env, config_dir=str(ROOT / "config/aws"))
 account = aws.get_caller_identity().account_id
@@ -66,6 +66,7 @@ for b in buckets:
         synapse_accounts=config["SYNAPSE"]["aws_account_ids"],
         owners=owners,
         tags=data_tags,
+        localstack=localstack,
     )
 audited = list(providers)
 
@@ -171,8 +172,7 @@ if registered:
         f"#dashboards/dashboard/{prefix}",
     )
 
-# LocalStack's free edition has no CloudTrail
-if providers and not localstack:
+if providers:
     audit = config["AUDIT"]
     audit_bucket = audit_trail(
         prefix,

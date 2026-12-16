@@ -138,7 +138,7 @@
           "properties": {
             "endpoint": {
               "title": "Endpoint",
-              "description": "The Synapse stack's base URL, whose run tokens the executors accept: its REST API is at `/repo/v1`. A local stack's, such as Synapse-Repository-Services' `./local/synapse` runs, may be `http://localhost` with a port and a path.",
+              "description": "The Synapse stack's base URL, whose run tokens the executors accept: its REST API is at `/repo/v1`. A local stack's, such as a synapse-in-a-box sandbox's, may be `http://localhost` with a port and a path.",
               "type": "string",
               "pattern": "^(https://[^/?#]+|http://localhost(:[0-9]+)?(/[^?#]*[^/?#])?)$",
               "default": "https://repo-prod.prod.sagebase.org",
@@ -1480,7 +1480,7 @@
           "properties": {
             "endpoint": {
               "title": "Endpoint",
-              "description": "The Synapse stack's base URL, whose run tokens the executors accept: its REST API is at `/repo/v1`. A local stack's, such as Synapse-Repository-Services' `./local/synapse` runs, may be `http://localhost` with a port and a path.",
+              "description": "The Synapse stack's base URL, whose run tokens the executors accept: its REST API is at `/repo/v1`. A local stack's, such as a synapse-in-a-box sandbox's, may be `http://localhost` with a port and a path.",
               "type": "string",
               "pattern": "^(https://[^/?#]+|http://localhost(:[0-9]+)?(/[^?#]*[^/?#])?)$",
               "default": "https://repo-prod.prod.sagebase.org",

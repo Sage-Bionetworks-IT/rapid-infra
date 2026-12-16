@@ -102,16 +102,10 @@ class Context:
     telemetry: dict
     alarm_topic: aws.sns.Topic
     errors_per_5_minutes: int = 1
-    # A stack on LocalStack 4.14 (rapid:localstack in infra/Pulumi.local.yaml), which answers 500
-    # to DescribeAlarms for a tagged alarm in the AWS provider's protocol (rpc-v2-cbor): its
-    # alarms go untagged
+    # A stack on a synapse-in-a-box sandbox (rapid:localstack in infra/Pulumi.local.yaml)
     localstack: bool = False
     functions: dict = field(default_factory=dict)
     alarms: list = field(default_factory=list)
-
-    @property
-    def alarm_tags(self) -> dict | None:
-        return None if self.localstack else self.tags
 
 
 def alarm_topic(prefix: str, account: str, region: str, tags: dict, email) -> aws.sns.Topic:
@@ -210,6 +204,10 @@ def function(
         tags=ctx.tags,
     )
     env = dict(environment or {})
+    if ctx.localstack:
+        # synapse-in-a-box runs the function on LocalStack, and every other AWS service on its
+        # AWS emulator, which this name reaches on the sandbox's Docker network
+        env["AWS_ENDPOINT_URL"] = "http://localhost.localstack.cloud:4566"
     if stage and ctx.telemetry.get("enabled"):
         env.update(
             OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=f"https://xray.{ctx.region}.amazonaws.com/v1/traces",
@@ -288,7 +286,7 @@ def function(
         ),
         alarm_actions=[ctx.alarm_topic.arn],
         ok_actions=[ctx.alarm_topic.arn],
-        tags=ctx.alarm_tags,
+        tags=ctx.tags,
     )
     ctx.functions[label] = (fn, log_group, alarm)
     return fn
@@ -314,7 +312,7 @@ def queue_age_alarm(ctx: Context, label: str, queue: aws.sqs.Queue, what: str):
         treat_missing_data="notBreaching",
         alarm_description=f"{what} has sat in the DLQ for an hour: read it, act on it, then purge",
         alarm_actions=[ctx.alarm_topic.arn],
-        tags=ctx.alarm_tags,
+        tags=ctx.tags,
     )
     depth = aws.cloudwatch.MetricAlarm(
         f"{label}-depth",
@@ -330,6 +328,6 @@ def queue_age_alarm(ctx: Context, label: str, queue: aws.sqs.Queue, what: str):
         treat_missing_data="notBreaching",
         alarm_description=f"{what} landed in the DLQ",
         alarm_actions=[ctx.alarm_topic.arn],
-        tags=ctx.alarm_tags,
+        tags=ctx.tags,
     )
     ctx.alarms += [alarm, depth]

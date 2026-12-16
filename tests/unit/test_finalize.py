@@ -299,17 +299,6 @@ def test_rows_get_their_files_results(s3):
     assert finalize.outcome(rows, rejected=False, failed=False) == "FAILED"
 
 
-def test_report_rows_with_the_maps_results_in_the_state_takes_them_from_there(s3):
-    _receipt(s3, None, None)
-
-    # call under test
-    rows, failed = finalize.report_rows(
-        _state(results=[{"results": [_registered("f0")]}, {"results": [_registered("f1")]}])
-    )
-
-    assert (rows, failed) == ([_registered("f0"), _registered("f1")], [])
-
-
 def test_a_failed_batchs_files_are_errors(s3):
     _receipt(s3, None, None, None)
     _map_run(s3, SUCCEEDED=[_succeeded(_registered("f0"))], FAILED=[_failed("f1", "f2")])

@@ -462,12 +462,12 @@ def state_machines(
     )
     definitions = {
         "intake": pulumi.Output.all(
-            prepare=intake["prepare"].arn,
-            resolve=intake["resolve-storage"].arn,
-            sync=intake["sync"].arn,
-            finalize=intake["finalize"].arn,
+            prepare=_task_arn(ctx, "prepare", intake["prepare"]),
+            resolve=_task_arn(ctx, "resolve-storage", intake["resolve-storage"]),
+            sync=_task_arn(ctx, "sync", intake["sync"]),
+            finalize=_task_arn(ctx, "finalize", intake["finalize"]),
             bucket=results_bucket.bucket,
-        ).apply(lambda a: json.dumps(intake_definition(a, sync, projects, ctx.localstack))),
+        ).apply(lambda a: json.dumps(intake_definition(a, sync, projects))),
     }
     if apply:
         definitions["apply"] = apply.arn.apply(
@@ -675,10 +675,44 @@ def front_doors(
         function_name=cleanup.name,
         destination_config={"on_failure": {"destination": dlq.arn}},
     )
+    target = {"arn": cleanup.arn}
+    if ctx.localstack:
+        # The emulator's EventBridge cannot invoke a LocalStack function: the rule starts a
+        # one-step state machine that runs Cleanup through its activity (_task_arn)
+        machine = aws.sfn.StateMachine(
+            "cleanup-sm",
+            name=f"{p}-cleanup",
+            role_arn=aws.iam.Role(
+                "cleanup-states-role",
+                name=f"{p}-cleanup-states",
+                assume_role_policy=assume_role_policy("states.amazonaws.com"),
+                tags=ctx.tags,
+            ).arn,
+            definition=_task_arn(ctx, "cleanup", cleanup).apply(
+                lambda arn: json.dumps(
+                    {"StartAt": "Cleanup", "States": {"Cleanup": _task(arn, End=True)}}
+                )
+            ),
+            tags=ctx.tags,
+        )
+        events_role = aws.iam.Role(
+            "cleanup-events-role",
+            name=f"{p}-cleanup-events",
+            assume_role_policy=assume_role_policy("events.amazonaws.com"),
+            tags=ctx.tags,
+        )
+        aws.iam.RolePolicy(
+            "cleanup-events-policy",
+            role=events_role.id,
+            policy=policy_document(
+                [{"Effect": "Allow", "Action": "states:StartExecution", "Resource": machine.arn}]
+            ),
+        )
+        target = {"arn": machine.arn, "role_arn": events_role.arn}
     aws.cloudwatch.EventTarget(
         "stopped-target",
         rule=stopped.name,
-        arn=cleanup.arn,
+        **target,
         dead_letter_config={"arn": dlq.arn},
         retry_policy={"maximum_retry_attempts": 8, "maximum_event_age_in_seconds": 3600},
     )
@@ -752,45 +786,15 @@ def _public_url(label: str, fn: aws.lambda_.Function) -> aws.lambda_.FunctionUrl
     return url
 
 
-def _tolerated_failures(percentage: int, localstack: bool) -> dict:
-    # LocalStack rejects 0, the Distributed Map's default, written out
-    return {} if localstack and not percentage else {"ToleratedFailurePercentage": percentage}
-
-
-def _result_writer(bucket: str, localstack: bool) -> dict:
-    # LocalStack writes a ResultWriter's manifest but none of its results: there the Map's results
-    # stay in the state, for Finalize
-    if localstack:
-        return {}
-    return {
-        "ResultWriter": {
-            "Resource": "arn:aws:states:::s3:putObject",
-            "Parameters": {"Bucket": bucket, "Prefix.$": "$.mapResultsPrefix"},
-        }
-    }
-
-
-def _batches(files_per_batch: int, batch_input: dict) -> dict:
+def _task_arn(ctx: Context, label: str, fn: aws.lambda_.Function) -> pulumi.Output:
     """
-    What each Sync invocation receives: {"BatchInput", "Items"}. One file per invocation is an
-    ItemSelector, which LocalStack also runs; more are an ItemBatcher, which it does not.
+    What a Task state names to run fn: its ARN, or on a local stack the activity
+    lambda-<function name>, whose tasks synapse-in-a-box's lambda-bridge runs on the LocalStack
+    function of that name: the sandbox's AWS emulator runs Step Functions and cannot invoke it.
     """
-    if files_per_batch == 1:
-        return {
-            "ItemSelector": {
-                "BatchInput": batch_input,
-                "Items.$": "States.Array($$.Map.Item.Value)",
-            }
-        }
-    # Step Functions splits a batch whose items would pass the Map's 256 KiB input to one
-    # invocation
-    return {
-        "ItemBatcher": {
-            "MaxItemsPerBatch": files_per_batch,
-            "MaxInputBytesPerBatch": 200_000,
-            "BatchInput": batch_input,
-        }
-    }
+    if not ctx.localstack:
+        return fn.arn
+    return aws.sfn.Activity(f"{label}-activity", name=fn.name.apply(lambda n: f"lambda-{n}")).arn
 
 
 def _task(resource: str, **extra) -> dict:
@@ -817,12 +821,12 @@ def _run_payload(projects: dict, keys: tuple) -> dict:
     }
 
 
-def intake_definition(arns: dict, sync: dict, projects: dict, localstack: bool = False) -> dict:
+def intake_definition(arns: dict, sync: dict, projects: dict) -> dict:
     """
     The rapid-intake state machine's definition. arns: the prepare, resolve, sync and finalize
     functions' ARNs, and bucket, the results bucket's name. projects: compile_projects()'s output,
     of which each data manager's bucket gives its runs its contributorId, notify and
-    dataManagerId. localstack: the definition LocalStack 4.14 runs.
+    dataManagerId.
     """
     batch_input = {
         k + ".$": v
@@ -885,14 +889,23 @@ def intake_definition(arns: dict, sync: dict, projects: dict, localstack: bool =
                 "Next": "Finalize",
                 "Catch": caught,
                 "MaxConcurrency": sync["max_concurrency"],
-                **_tolerated_failures(sync["tolerated_failure_percentage"], localstack),
+                "ToleratedFailurePercentage": sync["tolerated_failure_percentage"],
                 "ItemReader": {
                     "Resource": "arn:aws:states:::s3:getObject",
                     "ReaderConfig": {"InputType": "JSON"},
                     "Parameters": {"Bucket": bucket, "Key.$": "$.itemsKey"},
                 },
-                **_batches(sync["files_per_batch"], batch_input),
-                **_result_writer(bucket, localstack),
+                # Each Sync invocation receives {"BatchInput", "Items"}. Step Functions splits a
+                # batch whose items would pass the Map's 256 KiB input to one invocation
+                "ItemBatcher": {
+                    "MaxItemsPerBatch": sync["files_per_batch"],
+                    "MaxInputBytesPerBatch": 200_000,
+                    "BatchInput": batch_input,
+                },
+                "ResultWriter": {
+                    "Resource": "arn:aws:states:::s3:putObject",
+                    "Parameters": {"Bucket": bucket, "Prefix.$": "$.mapResultsPrefix"},
+                },
                 "ItemProcessor": {
                     "ProcessorConfig": {"Mode": "DISTRIBUTED", "ExecutionType": "STANDARD"},
                     "StartAt": "SyncFile",

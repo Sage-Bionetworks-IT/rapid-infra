@@ -238,7 +238,7 @@ Its last line says the sidecar is submitted, with the run that Synapse created: 
 > The sidecar is submitted, and the job may still start its run, so do not run the script again, which would start a second run.
 > Read the job as the error says, until it answers with the run.
 
-**Example:** the run ran from a rapid-infra checkout, hence `tools/`. The local stack's bucket is LocalStack's, so `AWS_ENDPOINT_URL` points the upload credentials there; a bucket on AWS needs no such line.
+**Example:** the run ran from a rapid-infra checkout, hence `tools/`. The local stack's bucket is the sandbox's AWS emulator's, so `AWS_ENDPOINT_URL` points the upload credentials there; a bucket on AWS needs no such line.
 
 ```console
 $ export SYNAPSE_AUTH_TOKEN=<your personal access token>

@@ -32,7 +32,7 @@ It reads two YAML files per environment, [`config/aws/<env>.yaml`](config/aws/) 
 - **CI deploys.** A pull request into `dev` runs the tests and pre-commit hooks. Merging it runs [`infra/deploy.sh`](infra/deploy.sh) `dev` in the dev account, and a `dev` → `prod` pull request does the same for prod ([Deploying](https://sage-bionetworks-it.github.io/rapid-infra/develop/deploy.html)). The script runs `pulumi up --stack dev` with an AWS role, then [`infra/projects.py`](infra/projects.py).
 - **Synapse setup runs as the bucket's service account.** `infra/projects.py` applies each project whose bucket names a `service_account_id`, as the Pulumi stack `<env>-<bucket_name>`, with that account's token from the GitHub environment's `SYNAPSE_SERVICE_ACCOUNT_TOKENS` secret.
 - **In the executor design, Synapse setup runs as the data manager.** `tools/data_manager.py apply` starts a run of the bucket's config task, for which Synapse invokes the `rapid-infra-apply` executor, which applies the project's template with synapseformation acting for the data manager. `tools/data_manager.py upload-task` then saves the project's Upload Task.
-- **Locally.** `SYNAPSE_LOCAL_LAMBDA=1 SYNAPSE_LOCAL_RAPID=../rapid-infra ./local/synapse up`, in a Synapse-Repository-Services checkout, runs the executors on LocalStack against a local Synapse ([Running the local stack](https://sage-bionetworks-it.github.io/rapid-infra/develop/local.html)).
+- **Locally.** `python tools/local_stack.py up` runs the executors on a [synapse-in-a-box](https://github.com/Sage-Bionetworks/synapse-in-a-box) sandbox with `./sandbox.sh lambda on`, against its Synapse ([Running the local stack](https://sage-bionetworks-it.github.io/rapid-infra/develop/local.html)).
 
 ## Layout
 

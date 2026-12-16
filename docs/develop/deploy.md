@@ -14,7 +14,7 @@ Each environment is one of [`VALID_ENVS`](https://github.com/Sage-Bionetworks-IT
 | `prod` | `prod` | [`deploy-prod.yaml`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/.github/workflows/deploy-prod.yaml), on every push, while [`PULUMI_DEPLOY_ENABLED`](#switch-on-cis-deploy) is `true` | production, no executor |
 | `sandbox` | none | [`infra/deploy.sh`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/deploy.sh) from a laptop ([Deploy from a laptop](#deploy-from-a-laptop)), never by CI | production, no executor |
 | `poc` | none | [`infra/deploy.sh`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/deploy.sh) from a laptop ([Deploy from a laptop](#deploy-from-a-laptop)), never by CI | the developer stack, in the [executor design](../how-it-works/index.md#the-executor-design) |
-| `local` | none | [`tools/local_stack.py up`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/local_stack.py), on LocalStack ([Running the local stack](local.md)) | a local Synapse, in the executor design |
+| `local` | none | [`tools/local_stack.py up`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/local_stack.py), on a synapse-in-a-box sandbox ([Running the local stack](local.md)) | a local Synapse, in the executor design |
 
 [`infra/deploy.sh`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/deploy.sh) keeps an environment's state in the account's `rapid-<env>-pulumi-state-<account>` bucket: the AWS stack `<env>` under `/aws`, and each project's stack `<env>-<bucket_name>`, of the Pulumi project `rapid-synapse`, under `/synapse`.
 
@@ -112,7 +112,7 @@ pulumi import aws:s3/bucket:Bucket bucket-rapid-dev-provider-example rapid-dev-p
 
 ## The audit trail
 
-Each stack with a provider bucket, but a local one, since LocalStack's free edition has no CloudTrail, makes the audit bucket and its trail ([The audit trail](../how-it-works/observability.md#the-audit-trail)).
+Each stack with a provider bucket makes the audit bucket and its trail ([The audit trail](../how-it-works/observability.md#the-audit-trail)).
 The role that deploys the stack needs, besides what its other resources need:
 
 - **on the trail**, `cloudtrail:CreateTrail`, `cloudtrail:UpdateTrail`, `cloudtrail:PutEventSelectors`, `cloudtrail:StartLogging`, `cloudtrail:AddTags` and `cloudtrail:GetTrailStatus`, with `cloudtrail:DescribeTrails`, `cloudtrail:GetEventSelectors` and `cloudtrail:ListTags` for Pulumi's reads;
