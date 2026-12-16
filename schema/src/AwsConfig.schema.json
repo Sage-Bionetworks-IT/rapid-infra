@@ -1,0 +1,164 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "AWS config",
+  "description": "The Pulumi program's config (`infra/`): `config/aws/base.yaml` deep-merged with `config/aws/{env}.yaml`. The env file wins, nested mappings merge key by key, and lists are replaced. The program validates the merged config. Each default is the value in `base.yaml`.",
+  "type": "object",
+  "properties": {
+    "AWS_ACCOUNT": {
+      "title": "AWS account",
+      "description": "The AWS account ID the environment deploys to: a deploy with credentials for any other account fails. Unset, the deploy's credentials choose the account.",
+      "type": "string",
+      "pattern": "^[0-9]{12}$",
+      "examples": ["123456789012"]
+    },
+    "TAGS": {
+      "title": "Tags",
+      "description": "Tags added to every resource.",
+      "type": "object",
+      "additionalProperties": {
+        "title": "Tag value",
+        "description": "A tag's value, by its key.",
+        "type": "string",
+        "maxLength": 256
+      },
+      "default": {
+        "CostCenter": "RAPID - ARPA-H - BP01 / 126500"
+      }
+    },
+    "DATA_STORE_TAGS": {
+      "title": "Data store tags",
+      "description": "Tags added to every bucket the stack makes, and to the audit trail: the provider buckets hold contributed data, and the results bucket's receipts and the audit trail's log files list its file paths. The compliance tool Vanta reads them to classify the data.",
+      "type": "object",
+      "additionalProperties": {
+        "title": "Tag value",
+        "description": "A tag's value, by its key. S3 tag values may only use letters, digits, spaces and `+ - = . _ : / @`.",
+        "type": "string",
+        "pattern": "^[A-Za-z0-9 +=._:/@-]*$",
+        "maxLength": 256
+      },
+      "default": {
+        "VantaContainsUserData": "true",
+        "VantaUserDataStored": "Data provider contributions that can contain controlled access data"
+      }
+    },
+    "SYNAPSE": {
+      "title": "Synapse",
+      "description": "The Synapse stack the executors work with: its endpoint, its AWS accounts and the executors' OAuth clients.",
+      "type": "object",
+      "properties": {
+        "endpoint": {
+          "title": "Endpoint",
+          "description": "The Synapse stack's base URL, whose run tokens the executors accept: its REST API is at `/repo/v1`. A local stack's, such as a synapse-in-a-box sandbox's, may be `http://localhost` with a port and a path.",
+          "type": "string",
+          "pattern": "^(https://[^/?#]+|http://localhost(:[0-9]+)?(/[^?#]*[^/?#])?)$",
+          "default": "https://repo-prod.prod.sagebase.org",
+          "examples": ["https://repo-prod.dev.sagebase.org"]
+        },
+        "api_url": {
+          "title": "API URL",
+          "description": "Where the executors call Synapse, when they reach it at another address than `endpoint`: a local stack's functions reach its backend on their Docker network. The executors still accept only the run tokens of the Synapse stack at `endpoint`. Plain `http://` only with an `http://localhost` `endpoint`. None: `endpoint`.",
+          "type": "string",
+          "pattern": "^https?://[^?#]+[^/?#]$",
+          "examples": ["http://backend:8080/services-repository-develop-SNAPSHOT"]
+        },
+        "web_url": {
+          "title": "Web URL",
+          "description": "The Synapse stack's web client, where a run's message and the run explorer link each Synapse entity, as `<web_url>/Synapse:<id>`.",
+          "type": "string",
+          "pattern": "^https?://[^?#]+[^/?#]$",
+          "default": "https://www.synapse.org",
+          "examples": ["http://localhost:8888"]
+        },
+        "aws_account_ids": {
+          "title": "Synapse's AWS accounts",
+          "description": "The AWS account IDs of the Synapse stacks that read and write the provider buckets for Synapse uploads and downloads: https://help.synapse.org/docs/Custom-Storage-Locations.2048327803.html",
+          "type": "array",
+          "items": {
+            "title": "AWS account",
+            "description": "A Synapse stack's AWS account ID.",
+            "type": "string",
+            "pattern": "^[0-9]{12}$"
+          },
+          "minItems": 1,
+          "uniqueItems": true,
+          "default": ["325565585839"]
+        },
+        "executors": {
+          "title": "Executors",
+          "description": "The OAuth client of each executor this environment runs, by its `executorId` in Synapse. Invoke accepts a run only for `rapid-intake` or `rapid-infra-apply` when listed, and `cirro-qc-stub` is deployed only when listed. None: no executor, so the environment deploys only the provider buckets and the audit trail, as against production Synapse, which runs no executor.",
+          "type": "object",
+          "properties": {
+            "rapid-intake": {
+              "$ref": "#/definitions/Executor",
+              "title": "rapid-intake",
+              "description": "The intake executor, which registers each batch submitted to an Upload Task."
+            },
+            "rapid-infra-apply": {
+              "$ref": "#/definitions/Executor",
+              "title": "rapid-infra-apply",
+              "description": "The apply executor, which sets up a provider's project."
+            },
+            "cirro-qc-stub": {
+              "$ref": "#/definitions/Executor",
+              "title": "cirro-qc-stub",
+              "description": "A stand-in for a Cirro QC pipeline, run on each batch whose intake run succeeded when the Upload Task's `next_task_template` names it."
+            }
+          },
+          "additionalProperties": false,
+          "default": {}
+        }
+      },
+      "required": ["endpoint", "aws_account_ids"],
+      "additionalProperties": false
+    },
+    "SYNC": {
+      "$ref": "#/definitions/Sync",
+      "title": "Sync",
+      "description": "How an intake run registers a batch's files."
+    },
+    "ALARM_EMAIL": {
+      "title": "Alarm email",
+      "description": "The address every alarm emails. SNS first sends the address a subscription confirmation, and emails no alarm until it is confirmed. Empty: no email.",
+      "type": "string",
+      "pattern": "^([^@\\s]+@[^@\\s]+)?$",
+      "default": "",
+      "examples": ["rapid-alarms@example.org"]
+    },
+    "LAMBDA_ERROR_ALARMS": {
+      "title": "Lambda error alarms",
+      "description": "The `Errors` alarm every Lambda function gets, which emails `ALARM_EMAIL`.",
+      "type": "object",
+      "properties": {
+        "errors_per_5_minutes": {
+          "title": "Errors per 5 minutes",
+          "description": "The number of errors in 5 minutes at which a function's alarm fires.",
+          "type": "integer",
+          "minimum": 1,
+          "default": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "TELEMETRY": {
+      "$ref": "#/definitions/Telemetry",
+      "title": "Telemetry",
+      "description": "The pipeline's traces. None: off."
+    },
+    "AUDIT": {
+      "$ref": "#/definitions/Audit",
+      "title": "Audit",
+      "description": "The audit trail of the buckets that hold controlled data."
+    },
+    "BUCKETS": {
+      "title": "Buckets",
+      "description": "The Synapse-connected provider buckets.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Bucket"
+      },
+      "default": []
+    }
+  },
+  "required": ["SYNAPSE", "SYNC", "AUDIT"],
+  "additionalProperties": false
+}

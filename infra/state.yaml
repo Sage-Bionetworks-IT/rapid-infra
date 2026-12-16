@@ -1,0 +1,87 @@
+# What an environment's Pulumi stacks keep their state in, made before them (infra/deploy.sh):
+# - the state bucket, rapid-<env>-pulumi-state-<account>: the AWS half's stack under /aws, the
+#   apply executor's Synapse stacks under /synapse. Versioned, Block Public Access,
+#   owner-enforced, SSE-S3 and HTTPS only
+# - the key of both halves' Pulumi secrets, alias/rapid-<env>-pulumi, rotated yearly
+# Each is kept when the stack is deleted, and the bucket and key when an update would replace them:
+# a new key could not read the stacks' secrets, and the bucket holds the only record of what each
+# stack made. A retained alias also makes a second stack of the same environment fail, rather than
+# point the alias at a new key.
+AWSTemplateFormatVersion: "2010-09-09"
+Description: rapid-infra's Pulumi state bucket and secrets key, for one environment
+
+Parameters:
+  Environment:
+    Type: String
+    AllowedPattern: "[a-z][a-z0-9-]*"
+
+Resources:
+  StateBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName:
+        Fn::Sub: rapid-${Environment}-pulumi-state-${AWS::AccountId}
+      VersioningConfiguration:
+        Status: Enabled
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        IgnorePublicAcls: true
+        BlockPublicPolicy: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      Tags:
+        - {Key: Environment, Value: {Ref: Environment}}
+        - {Key: ManagedBy, Value: infra/state.yaml}
+        - {Key: VantaContainsUserData, Value: "false"}
+        - Key: VantaDescription
+          Value:
+            Fn::Sub: Pulumi state of rapid-infra ${Environment}
+
+  StateBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Bucket: {Ref: StateBucket}
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: {AWS: "*"}
+            Action: s3:*
+            Resource:
+              - Fn::GetAtt: [StateBucket, Arn]
+              - Fn::Sub: ${StateBucket.Arn}/*
+            Condition:
+              Bool: {aws:SecureTransport: "false"}
+
+  # The default key policy: the account's IAM policies decide who uses it
+  SecretsKey:
+    Type: AWS::KMS::Key
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description:
+        Fn::Sub: "rapid-infra ${Environment}: Pulumi secrets"
+      EnableKeyRotation: true
+      Tags:
+        - {Key: Environment, Value: {Ref: Environment}}
+        - {Key: ManagedBy, Value: infra/state.yaml}
+
+  SecretsKeyAlias:
+    Type: AWS::KMS::Alias
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      AliasName:
+        Fn::Sub: alias/rapid-${Environment}-pulumi
+      TargetKeyId: {Ref: SecretsKey}

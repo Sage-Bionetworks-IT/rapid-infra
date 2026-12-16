@@ -1,0 +1,28 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Telemetry",
+  "description": "`TELEMETRY`: OpenTelemetry traces of every pipeline Lambda, exported to CloudWatch through X-Ray Transaction Search, a setting of the whole account and region that `infra/deploy.sh` checks is on.",
+  "type": "object",
+  "properties": {
+    "enabled": {
+      "title": "Enabled",
+      "description": "Whether the pipeline's Lambdas export traces.",
+      "type": "boolean",
+      "default": false
+    },
+    "redact_attributes": {
+      "title": "Redacted attributes",
+      "description": "Span and event attributes whose values are replaced with `[REDACTED]` before export. The pipeline's attributes that can identify someone are `rapid.file.path`, `rapid.file.name`, `rapid.sidecar.key` and `exception.message`. Listing `span.name` cuts every span name at its first `: `.",
+      "type": "array",
+      "items": {
+        "title": "Attribute",
+        "description": "An attribute's name. The Lambdas get the names comma-separated, so a name has no comma.",
+        "type": "string",
+        "pattern": "^[^,]+$"
+      },
+      "default": [],
+      "examples": [["rapid.file.path", "rapid.file.name", "rapid.sidecar.key"]]
+    }
+  },
+  "additionalProperties": false
+}

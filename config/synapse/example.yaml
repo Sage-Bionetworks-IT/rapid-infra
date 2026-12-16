@@ -1,0 +1,34 @@
+# yaml-language-server: $schema=../../schema/rapid-config.schema.json#/definitions/SynapseTemplate
+# An example of config/synapse/{env}.yaml with every key: one provider's project, with example
+# names and fake IDs (100000N is a Synapse team, 200000N a user). Each comment says what its key
+# does; the SynapseTemplate table of docs/reference/schemas.md describes each key in full. A key
+# marked "executor design" is read only for a data manager's bucket (config/aws/example.yaml)
+control_project_id: syn1000007         # optional, executor design: where each bucket's config task is
+projects:
+  - name: RAPID dev provider example # the Synapse project's name, unique across Synapse
+    bucket: $ref.BucketName.rapid-dev-provider-example  # the BUCKETS entry with this bucket_name
+    sidecar_schema_id: example.org-Sidecar-1.0.0  # executor design: the Synapse JSON schema every sidecar must pass
+    assignee: "2000001"              # optional, executor design: the user or team that submits batches
+    attestation_text_version: intake-attestation-v1  # optional, executor design: the attestation text contributors accept
+    next_task_template:              # optional, executor design: the task Synapse runs after each batch whose run SUCCEEDED
+      data_type: "qc:${sourceId}:${batchId}"  # its dataType, filled in per batch
+      executor_id: cirro-qc-stub     # the executor that runs it
+      assignee: "1000002"            # optional: the user or team it is assigned to
+    sts_folder: sts                  # optional: the name of the folder that issues upload credentials
+    project_acl:                     # optional: the project's exact sharing settings
+      view:                          # a permission level: view, download, edit, edit_delete or admin
+        team_ids: [1000001]          # Synapse team IDs
+        user_ids: [2000001]          # Synapse user IDs
+    sts_acl:                         # optional: the sts folder's exact sharing settings
+      edit_delete:                   # the level Synapse requires for upload credentials
+        team_ids: [1000001]          # Synapse team IDs
+    report_acl:                      # optional, executor design: more principals with access to the reports only
+      download:                      # the level that opens and downloads a report
+        team_ids: [1000002]          # Synapse team IDs
+    notify:                          # optional, executor design: who is messaged after each run, 50 distinct IDs at most
+      contributors:                  # messaged when a batch has findings
+        user_ids: [2000001]          # Synapse user IDs
+      failure:                       # messaged when a batch has findings or a run fails
+        team_ids: [1000005]          # Synapse team IDs
+      success:                       # messaged when a batch has findings or a run registers every file
+        user_ids: [2000002]          # Synapse user IDs

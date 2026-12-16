@@ -1,0 +1,25 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Run notifications",
+  "description": "Who is messaged after each run, by outcome. A run sends one Synapse message (`POST /message`), which Synapse delivers by email, with a notice, the report's link and the run ID, never a path or a finding. Each principal gets the message once, and so does each member of a team. A message goes to at most 50 recipients, counted before a team is expanded, so the lists hold at most 50 distinct IDs together. No message is sent when the lists are empty.",
+  "type": "object",
+  "properties": {
+    "contributors": {
+      "$ref": "#/definitions/Principals",
+      "title": "Contributors",
+      "description": "Messaged about a batch with findings (`SUCCEEDED_WITH_FINDINGS`), a rejected batch included."
+    },
+    "failure": {
+      "$ref": "#/definitions/Principals",
+      "title": "Failure",
+      "description": "Messaged about a failed run (`FAILED`), and a batch with findings. Its first principal, teams first, is also the Upload Task's `onErrorNotifyPrincipalId`, whom Synapse messages, as the data manager, about a run that needs attention and has lost its tokens."
+    },
+    "success": {
+      "$ref": "#/definitions/Principals",
+      "title": "Success",
+      "description": "Messaged about a run that registered every file (`SUCCEEDED`), and a batch with findings."
+    }
+  },
+  "additionalProperties": false,
+  "examples": [{"contributors": {"user_ids": [2000001]}, "failure": {"team_ids": [1000005]}}]
+}

@@ -1,0 +1,234 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Run context",
+  "description": "Prepare's output, the only input the run's later states read. The run context is also the `runContext` of the run's receipt, `runs/<runId>/receipt.json` in the results bucket. The project, bucket and IDs come from the run's Upload Task in Synapse, never from the sidecar or the invocation.",
+  "type": "object",
+  "properties": {
+    "runId": {
+      "title": "Run ID",
+      "description": "The Step Functions execution's name.",
+      "type": "string"
+    },
+    "executionArn": {
+      "title": "Execution ARN",
+      "description": "The Step Functions execution's ARN.",
+      "type": "string"
+    },
+    "startTime": {
+      "title": "Start time",
+      "description": "When the execution started (ISO 8601), for Finalize's run duration.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "taskId": {
+      "title": "Task",
+      "description": "The ID of the Upload Task in Synapse whose run this is, and whose properties the run uses.",
+      "type": "integer"
+    },
+    "taskRunId": {
+      "title": "Task run",
+      "description": "The ID of the Synapse task run that invoked the executor, which the run reports its progress and outcome to.",
+      "type": "integer"
+    },
+    "bucket": {
+      "title": "Bucket",
+      "description": "The bucket of the Upload Task's storage location, a `BUCKETS` `bucket_name`.",
+      "type": "string"
+    },
+    "prefix": {
+      "title": "Batch folder",
+      "description": "The sidecar's folder, which is the batch, ending in `/`; empty for a sidecar at the bucket's root, which is rejected.",
+      "type": "string"
+    },
+    "sidecarKey": {
+      "title": "Sidecar key",
+      "description": "Where the sidecar would be in its folder: the folder, then the submitted sidecar file's name. The sidecar itself is only in Synapse.",
+      "type": "string"
+    },
+    "sidecarEntityId": {
+      "title": "Sidecar entity",
+      "description": "The run's `submissionEntityId`: the file in the Upload Task's submissions folder that Synapse stored the submitted sidecar as.",
+      "type": "string"
+    },
+    "sidecarEntityVersion": {
+      "title": "Sidecar entity version",
+      "description": "The run's `submissionVersionNumber`: the version of that file the run read, which the run's provenance activity used.",
+      "type": "integer"
+    },
+    "sourceId": {
+      "title": "Source",
+      "description": "The Upload Task's `sourceId`.",
+      "type": "string"
+    },
+    "contributorId": {
+      "title": "Contributor",
+      "description": "The bucket's `contributor_id`.",
+      "type": "string"
+    },
+    "batchId": {
+      "title": "Batch",
+      "description": "The name of the batch's report: the sidecar's `batchId`, or, for a rejected sidecar, a name made from its folder (`_root` for the bucket's root).",
+      "type": "string"
+    },
+    "sidecarId": {
+      "title": "Sidecar",
+      "description": "The sidecar's `@id`, which every file the run indexes is annotated with; null for a rejected batch.",
+      "type": ["string", "null"]
+    },
+    "sidecarVersion": {
+      "title": "Sidecar version",
+      "description": "The sidecar's RDDC version, which every file the run indexes is annotated with; null for a rejected batch.",
+      "type": ["string", "null"]
+    },
+    "runAsPrincipalId": {
+      "title": "Data manager",
+      "description": "The Upload Task's `runAsPrincipalId`, the user every Synapse call is made as.",
+      "type": "string"
+    },
+    "tokenRef": {
+      "title": "Token reference",
+      "description": "The ARN of the run's own Secrets Manager secret, which holds the token the run acts with. The executor's Invoke function writes it; the cleanup function deletes it when the execution stops. Never the token itself.",
+      "type": "string"
+    },
+    "submitter": {
+      "title": "Submitter",
+      "description": "Who submitted the sidecar: the run's `submittedBy` in Synapse.",
+      "type": "object",
+      "properties": {
+        "submittedBy": {
+          "title": "Submitted by",
+          "description": "The Synapse user ID of who submitted the sidecar the run read.",
+          "type": ["string", "null"]
+        }
+      },
+      "required": ["submittedBy"],
+      "additionalProperties": false
+    },
+    "storage": {
+      "title": "Storage",
+      "description": "Where the run registers the batch and its report: the Upload Task's project, storage location and folders, then the run's provenance activity, which ResolveStorage adds.",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "title": "Project",
+          "description": "The Upload Task's project, which the data manager created.",
+          "type": "string"
+        },
+        "dataStorageLocationId": {
+          "title": "Storage location",
+          "description": "The Upload Task's `dataStorageLocationId`: the data manager's storage location on the bucket, without STS, in which each file handle is created.",
+          "type": "integer"
+        },
+        "dataFolderId": {
+          "title": "Data folder",
+          "description": "The Upload Task's `dataFolderId`: the folder under which each file is registered at its S3 key.",
+          "type": "string"
+        },
+        "reportFolderId": {
+          "title": "Report folder",
+          "description": "The Upload Task's `reportFolderId`: the folder that receives the batch's report.",
+          "type": "string"
+        },
+        "activityId": {
+          "title": "Provenance activity",
+          "description": "The run's own provenance activity, which used the sidecar's version; null for a rejected batch. Set by ResolveStorage.",
+          "type": ["string", "null"]
+        }
+      },
+      "required": ["projectId", "dataStorageLocationId", "dataFolderId", "reportFolderId"],
+      "additionalProperties": false
+    },
+    "notify": {
+      "title": "Notify",
+      "description": "The project's `notify`, every list with its principals' IDs, teams and users alike.",
+      "type": "object",
+      "additionalProperties": {
+        "title": "Principal IDs",
+        "description": "A list's Synapse team and user IDs.",
+        "type": "array",
+        "items": {
+          "title": "Principal ID",
+          "description": "A Synapse team or user ID.",
+          "type": "string"
+        }
+      }
+    },
+    "annotationKeys": {
+      "title": "Annotation keys",
+      "description": "The file annotations (FileAnnotations) the run owns, sorted: every one that `receipt.file_metadata` can set from a file's sidecar entry and class. Sync compares and replaces only these keys, the keys under `ext.` and the run's own attribution annotations.",
+      "type": "array",
+      "items": {
+        "title": "Annotation key",
+        "description": "An annotation's name.",
+        "type": "string"
+      }
+    },
+    "receiptKey": {
+      "title": "Receipt",
+      "description": "The run's receipt in the results bucket: `runs/<runId>/receipt.json`, with the run context, the issues and the report rows.",
+      "type": "string"
+    },
+    "itemsKey": {
+      "title": "Items",
+      "description": "The files to register, in the results bucket: `runs/<runId>/items.json`; empty when the batch is rejected.",
+      "type": "string"
+    },
+    "mapResultsPrefix": {
+      "title": "Map results",
+      "description": "Where the Distributed Map writes its results, for Finalize: `runs/<runId>/map` in the results bucket.",
+      "type": "string"
+    },
+    "itemCount": {
+      "title": "Item count",
+      "description": "How many files are listed for registering.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "rejected": {
+      "title": "Rejected",
+      "description": "Whether the batch is rejected: then no file is registered.",
+      "type": "boolean"
+    },
+    "busy": {
+      "title": "Busy",
+      "description": "Whether another execution holds the batch folder's lock: then this one ends at once, as `BatchBusy`, and does nothing else.",
+      "type": "boolean"
+    },
+    "traceparent": {
+      "title": "Trace parent",
+      "description": "The W3C traceparent of Prepare's span, a child of Invoke's, itself the child of the span in the traceparent header Synapse invoked the run with, so that each later state's span is its child. With tracing off, Synapse's traceparent as it came, or empty without one.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "runId",
+    "executionArn",
+    "startTime",
+    "taskId",
+    "taskRunId",
+    "bucket",
+    "prefix",
+    "sidecarKey",
+    "sidecarEntityId",
+    "sidecarEntityVersion",
+    "sourceId",
+    "contributorId",
+    "batchId",
+    "sidecarId",
+    "sidecarVersion",
+    "runAsPrincipalId",
+    "tokenRef",
+    "submitter",
+    "storage",
+    "notify",
+    "annotationKeys",
+    "receiptKey",
+    "itemsKey",
+    "mapResultsPrefix",
+    "itemCount",
+    "rejected",
+    "busy",
+    "traceparent"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,81 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Sync",
+  "description": "`SYNC`: how an intake run registers a batch's files.",
+  "type": "object",
+  "properties": {
+    "files_per_batch": {
+      "title": "Files per Map batch",
+      "description": "Files each sync Lambda invocation indexes, a batch of the Distributed Map; 1: one file per invocation. At most 100, so that a batch's items fit the Map's input to one invocation. Tune `files_per_batch` and `max_concurrency` together by measuring a large batch.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100,
+      "default": 25
+    },
+    "max_concurrency": {
+      "title": "Concurrent sync Lambdas",
+      "description": "Sync Lambdas running at once for one sidecar: the Distributed Map's `MaxConcurrency`. The Synapse API's rate is the limit.",
+      "type": "integer",
+      "minimum": 1,
+      "default": 20
+    },
+    "tolerated_failure_percentage": {
+      "title": "Tolerated failure percentage",
+      "description": "The percentage of the Map's files whose batches may fail before the Map stops starting the rest: the Distributed Map's `ToleratedFailurePercentage`. Any failed file still makes the run `FAILED`. 0: the first failed batch stops the Map.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100,
+      "default": 0
+    },
+    "prepare_memory_mb": {
+      "title": "Prepare memory",
+      "description": "Memory (MB) of the Prepare Lambda, which parses and validates the whole sidecar, within Lambda's range: about 4.4 KB for each file the sidecar lists, so 10240 holds about 2.3 million. A sidecar larger than a fifteenth of this memory, about 680 MiB at 10240, rejects its batch unread.",
+      "type": "integer",
+      "minimum": 128,
+      "maximum": 10240,
+      "default": 10240
+    },
+    "sync_memory_mb": {
+      "title": "Sync memory",
+      "description": "Memory (MB) of the sync Lambda, within Lambda's range. Each invocation indexes a batch of `files_per_batch` files.",
+      "type": "integer",
+      "minimum": 128,
+      "maximum": 10240,
+      "default": 1024
+    },
+    "finalize_memory_mb": {
+      "title": "Finalize memory",
+      "description": "Memory (MB) of the Finalize Lambda, which loads the whole receipt and builds the whole report, within Lambda's range.",
+      "type": "integer",
+      "minimum": 128,
+      "maximum": 10240,
+      "default": 10240
+    },
+    "run_timeout_hours": {
+      "title": "Run timeout",
+      "description": "Hours a run may take before the state machine times it out: at most 24, within the 25 hours that the run's access token lasts, since nothing refreshes it.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 24,
+      "default": 24
+    },
+    "runs_retention_days": {
+      "title": "Run files retention",
+      "description": "Days each run's files (`runs/<runId>/`: its receipt, items, Map results and outcome) are kept in the results bucket. The run's report, in Synapse, is kept for good.",
+      "type": "integer",
+      "minimum": 1,
+      "default": 365
+    }
+  },
+  "required": [
+    "files_per_batch",
+    "max_concurrency",
+    "tolerated_failure_percentage",
+    "prepare_memory_mb",
+    "sync_memory_mb",
+    "finalize_memory_mb",
+    "run_timeout_hours",
+    "runs_retention_days"
+  ],
+  "additionalProperties": false
+}

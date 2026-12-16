@@ -1,0 +1,132 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Run outcome",
+  "description": "Finalize's record of a run, `runs/<runId>/outcome.json` in the results bucket. Every run that reaches Finalize writes one, rejected and failed runs too, and it is kept for `SYNC.runs_retention_days`. The dashboard's run explorer reads it.",
+  "type": "object",
+  "properties": {
+    "runId": {
+      "title": "Run ID",
+      "description": "The Step Functions execution's name.",
+      "type": "string"
+    },
+    "bucket": {
+      "title": "Bucket",
+      "description": "The sidecar's bucket, a `BUCKETS` `bucket_name`.",
+      "type": "string"
+    },
+    "prefix": {
+      "title": "Batch folder",
+      "description": "The sidecar's folder, which is the batch, ending in `/`; empty for a sidecar at the bucket's root.",
+      "type": "string"
+    },
+    "sidecarKey": {
+      "title": "Sidecar key",
+      "description": "Where the sidecar would be in its folder: the folder, then the submitted sidecar file's name; the sidecar itself is only in Synapse. The row whose `relativePath` is this key relative to `prefix` is the sidecar's own row, not a data file's.",
+      "type": "string"
+    },
+    "batchId": {
+      "title": "Batch",
+      "description": "The name of the batch's report: the run context's `batchId`.",
+      "type": "string"
+    },
+    "outcome": {
+      "$ref": "#/definitions/Outcome",
+      "title": "Outcome",
+      "description": "The run's outcome, Finalize's `outcome`."
+    },
+    "cause": {
+      "title": "Cause",
+      "description": "Why a `FAILED` run failed, the Fail state's cause. The cause lists the caught step's error, the failed Map batches and the first one's error, the `ERROR` rows and their 3 most common messages, the failed files' 3 most common errors, and why the report was not published, each at most 300 characters. Null for any other outcome.",
+      "type": ["string", "null"]
+    },
+    "rejected": {
+      "title": "Rejected",
+      "description": "Whether Prepare's checks rejected the batch: then no file was registered, and the sidecar's row has every issue in `message`.",
+      "type": "boolean"
+    },
+    "submittedBy": {
+      "title": "Submitted by",
+      "description": "The Synapse user who uploaded the sidecar's version; null when it is unknown (`submitter` says why).",
+      "type": ["string", "null"]
+    },
+    "submitter": {
+      "title": "Uploader",
+      "description": "How `submittedBy` was decided.",
+      "oneOf": [
+        {
+          "const": "SYNAPSE_SUBMISSION",
+          "title": "Synapse submission",
+          "description": "`submittedBy` is the user who submitted the sidecar to the Upload Task, as Synapse records it (the run's `submittedBy`)."
+        },
+        {
+          "const": "NOT_CHECKED",
+          "title": "Not checked",
+          "description": "Prepare did not read the sidecar: a step before it failed."
+        }
+      ]
+    },
+    "activityId": {
+      "title": "Provenance activity",
+      "description": "The run's own provenance activity, which each file the run wrote is linked to. A file left `unchanged` keeps the provenance it had. Finalize deletes the activity when no file is linked to it. Null for a rejected batch, or for a run whose ResolveStorage failed.",
+      "type": ["string", "null"]
+    },
+    "published": {
+      "title": "Published",
+      "description": "What Finalize published to the project; null when publishing failed.",
+      "type": ["object", "null"],
+      "properties": {
+        "recordSetId": {
+          "title": "Report",
+          "description": "The batch's RecordSet, `intake-report <sourceId> <batchId>` in the project's `intake-reports` folder.",
+          "type": "string"
+        },
+        "recordSetVersion": {
+          "title": "Report version",
+          "description": "The RecordSet's version this run stored.",
+          "type": "integer"
+        },
+        "fileHandleId": {
+          "title": "Report file",
+          "description": "The file handle of the report's CSV, the run's `resultFileHandleId` in Synapse.",
+          "type": "string"
+        },
+        "batchFolderId": {
+          "title": "Synapse folder",
+          "description": "The Synapse folder at the batch's S3 folder, where its files are registered; null when there is none.",
+          "type": ["string", "null"]
+        }
+      },
+      "required": [
+        "recordSetId",
+        "recordSetVersion",
+        "fileHandleId",
+        "batchFolderId"
+      ],
+      "additionalProperties": false
+    },
+    "rows": {
+      "title": "Rows",
+      "description": "The report's rows as Finalize published them, each with its annotations in `annotations`, as in the receipt, and a failed file's `error`.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/OutcomeRow"
+      }
+    }
+  },
+  "required": [
+    "runId",
+    "bucket",
+    "prefix",
+    "sidecarKey",
+    "batchId",
+    "outcome",
+    "cause",
+    "rejected",
+    "submittedBy",
+    "submitter",
+    "activityId",
+    "published",
+    "rows"
+  ],
+  "additionalProperties": false
+}

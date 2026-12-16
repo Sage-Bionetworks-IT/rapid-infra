@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=../../schema/rapid-config.schema.json#/definitions/SynapseTemplate
+# Synapse resources of the executor proof of concept (see config/aws/poc.yaml). Private: no
+# project_acl, sts_acl or report_acl, so only the data manager, who creates the project, has
+# access; no notify lists, so no one is messaged
+# A placeholder until the developer stack has the project that holds the config tasks
+control_project_id: syn100000
+projects:
+  - name: RAPID executor PoC 2026-12-12
+    bucket: $ref.BucketName.rapid-poc-provider-111111111111
+    # A placeholder: the $id of the RDDC sidecar schema once it is registered in Synapse
+    sidecar_schema_id: example.org-Sidecar-1.0.0
+    # The tester, who also submits the batches. A placeholder, like every ID in config/aws/poc.yaml
+    assignee: "2000001"
+    # Each batch whose intake run SUCCEEDED is then QCed by the Cirro stand-in
+    next_task_template:
+      data_type: "qc:${sourceId}:${batchId}"
+      executor_id: cirro-qc-stub

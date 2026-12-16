@@ -1,20 +1,15 @@
 """
 The Synapse template, config/synapse/{env}.yaml: the Synapse resources of an environment, as the
-AWS config (config/aws/{env}.yaml) declares its AWS resources. Values may reference the
-CloudFormation outputs of a bucket's stack as $ref.<Output>.<bucket_name>, with the bucket's
-BUCKETS bucket_name; tools/setup_synapse_projects.py resolves them from the CDK outputs, the way
-a Terraform resource takes another's output.
+AWS config (config/aws/{env}.yaml) declares its AWS resources. A project names its bucket as
+$ref.BucketName.<bucket_name>, the BUCKETS entry with that bucket_name.
 
-    projects:
-      - name: RAPID dev provider a   # the Synapse project (names are global in Synapse)
-        bucket: $ref.BucketName.rapid-dev-provider-a  # a BUCKETS[].bucket_name's stack
-        sts_folder: sts              # optional: the project's STS shim folder (default "sts")
-        acl:                         # optional: the project's sharing settings, exactly
-          - principal_id: 3629180    # a Synapse team or user ID
-            permission: edit         # a PERMISSIONS level
-
-No CDK imports: the setup script loads this without the CDK app. The CDK app reads only the
-project names (project_names), for the pipeline.
+The template follows the SynapseTemplate schema (schema/src/, docs/reference/schemas.md);
+config/synapse/example.yaml is an annotated example. compile_projects() turns it into each
+bucket's synapseformation template, applied as the bucket's service account by CI
+(infra/projects.py). In the executor design, a data manager's bucket also gets what its
+executors need that a Synapse task does not hold: the contributor and notify lists of the intake
+executor's runs of the project's Upload Task, which the data manager saves
+(tools/data_manager.py), and the template that the apply executor applies as the data manager.
 """
 
 import re
@@ -23,15 +18,16 @@ from typing import Any, Dict, Iterator, NamedTuple, Optional, Tuple
 
 import yaml
 
-from src.utils import _BUCKET_NAME
+from src import config_schema
+from src.utils import run_as
 
-# Synapse entity names: letters, numbers, spaces, underscores, hyphens, periods, plus signs,
-# apostrophes and parentheses
-_SYNAPSE_NAME = re.compile(r"^[A-Za-z0-9 _.+'()-]{1,256}$")
-_SYNAPSE_PRINCIPAL = re.compile(r"^\d+$")
+# https://docs.aws.amazon.com/AmazonS3/latest/userguide/bucketnamingrules.html (the common subset),
+# without dots, the separator of $ref.BucketName.<bucket_name> (and AWS advises against them, as
+# they break virtual-hosted-style HTTPS)
+_BUCKET_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$")
 
-# $ref.<Output>.<bucket_name>: the output (a CloudFormation output's logical ID) of the stack of
-# the BUCKETS entry with that bucket_name (which has no dots)
+# $ref.<Output>.<bucket_name>: the output (BucketName) of the BUCKETS entry with that bucket_name
+# (which has no dots)
 _REF = re.compile(r"^\$ref\.(?P<output>[A-Za-z0-9]+)\.(?P<bucket>[^.]+)$")
 
 # The permission levels of Synapse's sharing settings dialog, as access types
@@ -51,6 +47,10 @@ PERMISSIONS = {
         "MODERATE",
     ],
 }
+# What Synapse checks when it stores a submitted sidecar as its submitter, in the submissions
+# folder: READ to find the sidecar's file by name and read it back, CREATE for the file's first
+# submission and UPDATE for each version after
+SUBMIT_ACCESS = ["READ", "CREATE", "UPDATE"]
 
 
 class Ref(NamedTuple):
@@ -59,7 +59,7 @@ class Ref(NamedTuple):
 
 
 def parse_ref(value: Any) -> Optional[Ref]:
-    """The reference a value is, or None if it is not one ($ref...)."""
+    """The Ref a value names, or None if the value is not a $ref... string."""
     if not isinstance(value, str) or not value.startswith("$ref"):
         return None
     match = _REF.match(value)
@@ -86,8 +86,14 @@ def find_refs(value: Any, where: str) -> Iterator[Tuple[str, Ref]]:
 
 
 # The STS "shim" folder in each provider's project: empty, it only vends read-write STS
-# credentials for the whole bucket. Files are indexed at the project root, mirroring S3.
+# credentials for the whole bucket. Files are registered in DATA_FOLDER, mirroring S3.
 DEFAULT_STS_FOLDER = "sts"
+DEFAULT_SUBMISSIONS_FOLDER = "submissions"
+DATA_FOLDER = "data"
+REPORT_FOLDER = "intake-reports"
+# Synapse's own S3 storage, where the submissions and intake-reports folders upload: Synapse
+# reads no file of the protected bucket as a sidecar, nor keeps one as a report's RecordSet
+SYNAPSE_STORAGE = 1
 
 
 def load_template(path) -> Dict[str, Any]:
@@ -100,64 +106,288 @@ def load_template(path) -> Dict[str, Any]:
 
 
 def validate_template(template: Dict[str, Any]) -> None:
-    projects = template.get("projects")
-    if not isinstance(projects, list):
-        raise ValueError("projects must be a list")
+    """
+    Raise ValueError unless the template follows the SynapseTemplate schema (schema/src/) and
+    passes what the schema cannot check: no two projects share a name or bucket; in a project,
+    each principal (principals()) is under one level of each acl, and is a team everywhere or a
+    user everywhere; and the notify lists hold at most MAX_RECIPIENTS principals.
+    """
+    config_schema.check("SynapseTemplate", template)
     seen = {"name": set(), "bucket": set()}
-    for i, project in enumerate(projects):
+    for i, project in enumerate(template["projects"]):
         where = f"projects[{i}]"
-        if not isinstance(project, dict):
-            raise ValueError(f"{where} must be a mapping")
-        refs = dict(find_refs(project, where))
-        name, bucket = project.get("name"), project.get("bucket")
-        if not isinstance(name, str) or not name.strip() or not _SYNAPSE_NAME.match(name):
-            raise ValueError(f"{where}.name '{name}' must match {_SYNAPSE_NAME.pattern}")
-        bucket_ref = refs.get(f"{where}.bucket")
-        if not bucket_ref or bucket_ref.output != "BucketName":
-            raise ValueError(
-                f"{where}.bucket '{bucket}' must be $ref.BucketName.<BUCKETS bucket_name>"
-            )
-        folder = project.get("sts_folder", DEFAULT_STS_FOLDER)
-        if not isinstance(folder, str) or not folder.strip() or not _SYNAPSE_NAME.match(folder):
-            raise ValueError(f"{where}.sts_folder must be a folder name, got '{folder}'")
-        for field, value in (("name", name), ("bucket", bucket_ref.bucket)):
+        for field, value in (
+            ("name", project["name"]),
+            ("bucket", parse_ref(project["bucket"]).bucket),
+        ):
             if value in seen[field]:
                 # One project per bucket: each provider's data indexes into its own project
                 raise ValueError(f"{where}.{field} '{value}' is used by another project")
             seen[field].add(value)
-        _validate_acl(where, project.get("acl", []))
+        _validate_principals(where, project)
 
 
-def _validate_acl(where: str, acl: Any) -> None:
-    if not isinstance(acl, list):
-        raise ValueError(f"{where}.acl must be a list")
-    principals = set()
-    for j, entry in enumerate(acl):
-        at = f"{where}.acl[{j}]"
-        if not isinstance(entry, dict):
-            raise ValueError(f"{at} must be a mapping")
-        principal, permission = entry.get("principal_id"), entry.get("permission")
-        if isinstance(principal, bool) or not _SYNAPSE_PRINCIPAL.match(str(principal)):
-            raise ValueError(f"{at}.principal_id '{principal}' must be a Synapse team or user ID")
-        if permission not in PERMISSIONS:
+# A project's sharing settings: each maps PERMISSIONS levels to Principals
+ACL_FIELDS = ("project_acl", "sts_acl", "report_acl")
+# A project's notify lists; each is a Principals
+NOTIFY_LISTS = ("contributors", "failure", "success")
+# The most recipients Synapse accepts on one message (MessageManagerImpl), counting a team as one
+# before it expands the team into its members. Each run sends one message.
+MAX_RECIPIENTS = 50
+
+
+def principals(project: Dict[str, Any]) -> Iterator[Tuple[str, str, int]]:
+    """
+    (where, kind, ID) of each principal in a project: where as project_acl.edit, kind team or
+    user.
+    """
+    for field in (*ACL_FIELDS, "notify"):
+        for name, value in (project.get(field) or {}).items():
+            for kind in ("team", "user"):
+                for principal in value.get(f"{kind}_ids", []):
+                    yield f"{field}.{name}", kind, principal
+
+
+def _validate_principals(where: str, project: Dict[str, Any]) -> None:
+    kinds, levels = {}, {}
+    for at, kind, principal in principals(project):
+        if principal in kinds and kinds[principal][0] != kind:
             raise ValueError(
-                f"{at}.permission '{permission}' must be one of {', '.join(PERMISSIONS)}"
+                f"{where}.{at}: {principal} is a {kind} here and a {kinds[principal][0]} in "
+                f"{kinds[principal][1]}: a Synapse ID is a team or a user, never both"
             )
-        if str(principal) in principals:
-            raise ValueError(f"{at}.principal_id '{principal}' is listed twice")
-        principals.add(str(principal))
+        kinds[principal] = (kind, at)
+        field, _, level = at.partition(".")
+        if field in ACL_FIELDS:
+            if (field, principal) in levels:
+                raise ValueError(
+                    f"{where}.{at}: {principal} is also under {field}.{levels[field, principal]}: "
+                    "a principal gets one level"
+                )
+            levels[field, principal] = level
+    recipients = {principal for at, _, principal in principals(project) if at.startswith("notify.")}
+    if len(recipients) > MAX_RECIPIENTS:
+        raise ValueError(
+            f"{where}.notify lists {len(recipients)} principals: a Synapse message goes to at "
+            f"most {MAX_RECIPIENTS}, a team counting as one"
+        )
 
 
-def project_names(template: Dict[str, Any], buckets: list) -> Dict[str, str]:
+def _notify(project: Dict[str, Any]) -> Dict[str, list]:
+    """Every notify list of a project, to its principals' IDs, as strings."""
+    notify = project.get("notify") or {}
+    return {field: [str(p) for p in ids(notify.get(field, {}))] for field in NOTIFY_LISTS}
+
+
+def ids(principals: Dict[str, list]) -> list:
+    """A Principals' IDs, its teams' then its users'."""
+    return principals.get("team_ids", []) + principals.get("user_ids", [])
+
+
+def compile_projects(template: Dict[str, Any], buckets: list) -> Dict[str, Dict[str, Any]]:
     """
-    {BUCKETS bucket_name: project name} for the CDK app, whose pipeline indexes each bucket's
-    sidecars into its project: every bucket must have one.
+    By bucket_name, its project's synapseformation template (synapseformation_template()), and:
+    - for a service account's bucket, serviceAccountId, the user CI applies the template as;
+    - for a data manager's bucket, what its executors need that Synapse's tasks do not hold:
+      contributorId, the bucket's contributor_id, notify (_notify()), and dataManagerId, the
+      bucket's data_manager_id, the only run-as user its intake and apply runs accept.
+    Every bucket must have a project.
     """
-    names = {parse_ref(p["bucket"]).bucket: p["name"] for p in template["projects"]}
-    missing = [b["bucket_name"] for b in buckets if b["bucket_name"] not in names]
+    projects = {parse_ref(p["bucket"]).bucket: p for p in template["projects"]}
+    missing = [b["bucket_name"] for b in buckets if b["bucket_name"] not in projects]
     if missing:
         raise ValueError(
             f"BUCKETS {', '.join(missing)} have no project in the Synapse template "
-            "(config/synapse/{env}.yaml): the pipeline would have nowhere to index them"
+            "(config/synapse/{env}.yaml): nothing would set up their storage in Synapse"
         )
-    return {b["bucket_name"]: names[b["bucket_name"]] for b in buckets}
+    by_name = {b["bucket_name"]: b for b in buckets}
+    compiled = {}
+    for bucket_name, project in projects.items():
+        if bucket_name not in by_name:
+            raise ValueError(f"Project '{project['name']}' names {bucket_name}, not in BUCKETS")
+        bucket = by_name[bucket_name]
+        owner = run_as(bucket)
+        # The user who sets the project up keeps the administrator access it created the project
+        # with; an exclusive ACL that also lists them would be refused at apply time
+        for at, _, principal in principals(project):
+            if at.split(".")[0] in ACL_FIELDS and str(principal) == owner:
+                raise ValueError(
+                    f"Project '{project['name']}': {at} lists {principal}, who sets the project "
+                    "up and administers it already"
+                )
+        executors = "data_manager_id" in bucket
+        compiled[bucket_name] = {
+            "template": synapseformation_template(project, bucket_name, owner, executors),
+            **(
+                {
+                    "contributorId": bucket["contributor_id"],
+                    "notify": _notify(project),
+                    "dataManagerId": owner,
+                }
+                if executors
+                else {"serviceAccountId": owner}
+            ),
+        }
+    return compiled
+
+
+def _grants(acl: Dict[str, Any]) -> list:
+    return [
+        {"principal": principal, "access_type": PERMISSIONS[level]}
+        for level, members in acl.items()
+        for principal in ids(members)
+    ]
+
+
+def synapseformation_template(
+    project: Dict[str, Any], bucket: str, owner: str, executors: bool
+) -> Dict[str, Any]:
+    """
+    The synapseformation template of a bucket's project, with every reference a !Ref
+    ({"Ref": name}) to a resource in it, never a Synapse ID, so the template cannot reach outside
+    its project. owner sets the project up: the bucket's service account, or with executors, its
+    data manager. Every bucket's project has:
+
+    - the project, and a non-STS location on the bucket as its only upload destination;
+    - the sts folder, with exactly sts_acl's sharing settings, then an STS location on the
+      bucket as its only upload destination: only sts_acl's principals get upload credentials;
+    - the project's sharing settings, exactly project_acl's.
+
+    With executors, the bucket is the executor design's, whose Synapse protects a location's
+    files and runs an Upload Task. Its project also has:
+
+    - on the non-STS location, require_entity_authorization: Synapse serves each of the bucket's
+      files only through its FileEntity, to the creator and administrators too, and protects the
+      STS location's files as the bucket's;
+    - the submissions folder, where Synapse stores each submitted sidecar as its submitter, with
+      Synapse's own storage as its upload destination, and its own sharing settings when the
+      assignee is not the data manager: SUBMIT_ACCESS for the assignee (_folder_grants());
+    - the data folder, where the intake executor registers each file at its S3 key;
+    - the intake-reports folder, with Synapse's own storage as its upload destination, and its
+      own sharing settings when there is a report_acl or an assignee who is not the data
+      manager: report_acl's, and download for that assignee, who reads its runs' reports there.
+
+    Every ACL is exclusive: a principal shared by hand is removed by the next apply. The owner,
+    who creates the project, keeps its own administrator access.
+    """
+
+    def ref(name):
+        return {"Ref": name}
+
+    def in_project(name):
+        return {
+            "type": "folder",
+            # Made after the project's upload destination, so nothing is uploaded to Synapse's
+            # default storage meanwhile
+            "depends_on": ["project_uploads"],
+            "properties": {"name": name, "parent": ref("project")},
+        }
+
+    location = {"bucket": bucket, **({"require_entity_authorization": True} if executors else {})}
+    resources = {
+        "project": {"type": "project", "properties": {"name": project["name"]}},
+        "bucket_location": {"type": "storage_location", "properties": location},
+        "project_uploads": {
+            "type": "upload_destination",
+            "properties": {"resource": ref("project"), "locations": [ref("bucket_location")]},
+        },
+        "sts_folder": {
+            "type": "folder",
+            "properties": {
+                "name": project.get("sts_folder", DEFAULT_STS_FOLDER),
+                "parent": ref("project"),
+            },
+        },
+        "sts_folder_acl": {
+            "type": "acl",
+            "properties": {
+                "resource": ref("sts_folder"),
+                "exclusive": True,
+                "grants": _grants(project.get("sts_acl") or {}),
+            },
+        },
+        "sts_location": {
+            "type": "storage_location",
+            "properties": {"bucket": bucket, "sts_enabled": True},
+        },
+        "sts_uploads": {
+            "type": "upload_destination",
+            "depends_on": ["sts_folder_acl"],
+            "properties": {"resource": ref("sts_folder"), "locations": [ref("sts_location")]},
+        },
+    }
+    if executors:
+        resources.update(
+            {
+                "submissions_folder": in_project(
+                    project.get("submissions_folder", DEFAULT_SUBMISSIONS_FOLDER)
+                ),
+                "data_folder": in_project(DATA_FOLDER),
+                "report_folder": in_project(REPORT_FOLDER),
+                "submissions_uploads": {
+                    "type": "upload_destination",
+                    "properties": {
+                        "resource": ref("submissions_folder"),
+                        "locations": [SYNAPSE_STORAGE],
+                    },
+                },
+                "report_uploads": {
+                    "type": "upload_destination",
+                    "properties": {
+                        "resource": ref("report_folder"),
+                        "locations": [SYNAPSE_STORAGE],
+                    },
+                },
+            }
+        )
+    resources["project_acl"] = {
+        "type": "acl",
+        "properties": {
+            "resource": ref("project"),
+            "exclusive": True,
+            "grants": _grants(project.get("project_acl") or {}),
+        },
+    }
+    if not executors:
+        return {"version": 1, "name": project["name"], "resources": resources}
+    assignee = project.get("assignee")
+    # The data manager administers every folder already
+    other = [] if not assignee or assignee == owner else [int(assignee)]
+    report_grants = _grants(project.get("report_acl") or {}) + [
+        {"principal": p, "access_type": PERMISSIONS["download"]} for p in other
+    ]
+    if report_grants:
+        resources["report_folder_acl"] = {
+            "type": "acl",
+            "properties": {
+                "resource": ref("report_folder"),
+                "exclusive": True,
+                "grants": _folder_grants(project, report_grants),
+            },
+        }
+    if other:
+        resources["submissions_folder_acl"] = {
+            "type": "acl",
+            "properties": {
+                "resource": ref("submissions_folder"),
+                "exclusive": True,
+                "grants": _folder_grants(
+                    project, [{"principal": p, "access_type": SUBMIT_ACCESS} for p in other]
+                ),
+            },
+        }
+    return {"version": 1, "name": project["name"], "resources": resources}
+
+
+def _folder_grants(project: Dict[str, Any], extra: list) -> list:
+    """
+    The grants of a folder with its own sharing settings: project_acl's, with each extra grant's
+    access added to whatever its principal has there, so that the folder's ACL takes no access
+    away from a principal the project shares with. PERMISSIONS's levels each extend the one
+    before, so a principal at two levels gets the higher.
+    """
+    access: Dict[int, list] = {}
+    for grant in _grants(project.get("project_acl") or {}) + extra:
+        held = access.setdefault(grant["principal"], [])
+        held += [a for a in grant["access_type"] if a not in held]
+    return [{"principal": p, "access_type": a} for p, a in access.items()]

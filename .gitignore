@@ -6,6 +6,9 @@ __pycache__/
 # C extensions
 *.so
 
+# The GitHub Pages site that zensical build writes (mkdocs.yml)
+site/
+
 # Distribution / packaging
 .Python
 build/
@@ -171,8 +174,14 @@ temp/
 # npm
 node_modules/
 
-# AWS CDK
-cdk.out
+# The Pulumi program's environment and Lambda bundles (infra/)
+infra/.venv/
+infra/.build/
+# The poc stack's settings, which infra/deploy.sh makes: its encrypted secrets stay out of this
+# public repo
+infra/Pulumi.poc.yaml
 
-# cdk deploy --outputs-file (the Synapse setup input)
-cdk-outputs.json
+# The local environment, written by tools/local_stack.py for this machine (docs/develop/local.md)
+config/aws/local.yaml
+config/synapse/local.yaml
+.local/

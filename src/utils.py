@@ -1,3 +1,4 @@
+import functools
 import json
 import re
 from pathlib import Path
@@ -5,16 +6,33 @@ from typing import Any, Dict
 
 import yaml
 
-# sandbox: a personal test account, deployed from a laptop (config/aws/sandbox.yaml); never by CI
-VALID_ENVS = {"dev", "prod", "sandbox"}
+from src import config_schema, rddc_sidecar
 
-# https://docs.aws.amazon.com/AmazonS3/latest/userguide/bucketnamingrules.html (the common subset),
-# without dots: the bucket name is in its stack's name, where dots are not allowed (and AWS
-# advises against them, as they break virtual-hosted-style HTTPS)
-_BUCKET_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$")
-_SYNAPSE_PRINCIPAL = re.compile(r"^\d+$")
+# sandbox and poc: personal test environments, deployed from a laptop; never by CI
+VALID_ENVS = {"dev", "local", "poc", "prod", "sandbox"}
 
-_BUCKET_LIST_FIELDS = ("synapse_owner_ids", "s3_user_arns", "s3_admin_arns", "deny_delete_arns")
+
+@functools.cache
+def _sidecar_ids() -> dict:
+    """
+    Each bucket ID field's pattern. The sidecar's sourceId and contributorId must equal a
+    bucket's source_id and contributor_id, so the bucket's fields must match the pinned RDDC
+    schema's patterns for them. The schema is read on first use, so importing this module
+    fetches nothing.
+    """
+    properties = rddc_sidecar.schema()["properties"]
+    return {
+        field: re.compile(properties[sidecar_field]["pattern"])
+        for field, sidecar_field in (("source_id", "sourceId"), ("contributor_id", "contributorId"))
+    }
+
+
+def run_as(bucket: Dict[str, Any]) -> str:
+    """
+    The Synapse user a bucket's project is set up as, who creates its storage locations: its
+    service account, or its data manager in the executor design.
+    """
+    return bucket.get("service_account_id") or bucket["data_manager_id"]
 
 
 def _deep_merge(base: dict, override: dict) -> dict:
@@ -30,18 +48,19 @@ def _deep_merge(base: dict, override: dict) -> dict:
 
 def load_context_config(env_name: str, config_dir: str = "config/aws") -> Dict[str, Any]:
     """
-    Load AWS CDK context configuration from a YAML or JSON file.
+    Load the Pulumi program's AWS config from a YAML or JSON file.
 
     Supports:
-      - .yaml/.yml OR .json (but not both)
-      - base.yaml deep-merged with the environment config (env wins; nested dicts are
-        merged key by key, lists and scalars are replaced)
-      - Only the environments in VALID_ENVS
+
+    - .yaml/.yml OR .json (but not both)
+    - base.yaml deep-merged with the environment config (env wins; nested dicts are
+      merged key by key, lists and scalars are replaced)
+    - Only the environments in VALID_ENVS
 
     Raises:
-      - ValueError if the environment is invalid, multiple config files exist, or the merged
-        config is invalid
-      - FileNotFoundError if the expected config file is not found
+        ValueError: if the environment is invalid, multiple config files exist, or the merged
+            config is invalid
+        FileNotFoundError: if the expected config file is not found
     """
     if env_name not in VALID_ENVS:
         raise ValueError(
@@ -84,46 +103,41 @@ def _read_file(path: Path) -> Dict[str, Any]:
 
 
 def validate_config(config: Dict[str, Any]) -> None:
-    """Fail synth early, with the offending key, instead of at deploy time."""
-    for key in ("PROJECT_NAME", "SYNAPSE", "SYNC"):
-        if key not in config:
-            raise ValueError(f"Missing config key {key}")
-
-    service_account = str(config["SYNAPSE"].get("service_account_id", ""))
-    if not _SYNAPSE_PRINCIPAL.match(service_account):
-        raise ValueError(
-            f"SYNAPSE.service_account_id must be a numeric Synapse user ID, got '{service_account}'"
-        )
-
-    account = config.get("AWS_ACCOUNT")
-    if account is not None and not re.fullmatch(r"\d{12}", str(account)):
-        raise ValueError(f"AWS_ACCOUNT must be a 12-digit AWS account ID, got '{account}'")
-
-    sidecar = config["SYNC"].get("sidecar_filename", "")
-    if not sidecar or "/" in sidecar:
-        raise ValueError(f"SYNC.sidecar_filename must be a file name, got '{sidecar}'")
-
+    """
+    Fail the Pulumi program early, naming the offending key, instead of at deploy time: the config
+    must follow the AwsConfig schema (schema/src/), and no two buckets may have the same
+    bucket_name. Each bucket names a service_account_id or a data_manager_id. A data manager's
+    bucket is the executor design's: it needs SYNAPSE.executors, and a source_id and
+    contributor_id that match the pinned RDDC schema's patterns.
+    """
+    config_schema.check("AwsConfig", config)
+    # api_url receives the client secrets and run tokens: plain HTTP only on a local stack
+    synapse = config["SYNAPSE"]
+    if synapse.get("api_url", "").startswith("http://") and not synapse["endpoint"].startswith(
+        "http://localhost"
+    ):
+        raise ValueError("SYNAPSE.api_url may be http:// only with an http://localhost endpoint")
     seen = set()
     for i, bucket in enumerate(config.get("BUCKETS") or []):
         where = f"BUCKETS[{i}]"
-        _validate_bucket(where, bucket)
         if bucket["bucket_name"] in seen:
             raise ValueError(
                 f"{where}.bucket_name '{bucket['bucket_name']}' is used by another bucket"
             )
         seen.add(bucket["bucket_name"])
-
-
-def _validate_bucket(where: str, bucket: Dict[str, Any]) -> None:
-    if not bucket.get("bucket_name"):
-        raise ValueError(f"{where}.bucket_name is required")
-    if not _BUCKET_NAME.match(bucket["bucket_name"]):
-        raise ValueError(
-            f"{where}.bucket_name '{bucket['bucket_name']}' must match {_BUCKET_NAME.pattern}"
-        )
-    for field in _BUCKET_LIST_FIELDS:
-        if not isinstance(bucket.get(field, []), list):
-            raise ValueError(f"{where}.{field} must be a list")
-    for owner in bucket.get("synapse_owner_ids", []):
-        if not _SYNAPSE_PRINCIPAL.match(str(owner)):
-            raise ValueError(f"{where}.synapse_owner_ids: '{owner}' is not a numeric Synapse ID")
+        if ("service_account_id" in bucket) == ("data_manager_id" in bucket):
+            raise ValueError(f"{where} names one of service_account_id and data_manager_id")
+        if "service_account_id" in bucket:
+            continue
+        if not synapse.get("executors"):
+            raise ValueError(
+                f"{where}.data_manager_id needs SYNAPSE.executors: production Synapse runs no "
+                "executor, so name a service_account_id"
+            )
+        for field, pattern in _sidecar_ids().items():
+            if field not in bucket:
+                raise ValueError(f"{where}.{field} is required with a data_manager_id")
+            if not pattern.fullmatch(bucket[field]):
+                raise ValueError(
+                    f"{where}.{field} must match {pattern.pattern}, got '{bucket[field]}'"
+                )

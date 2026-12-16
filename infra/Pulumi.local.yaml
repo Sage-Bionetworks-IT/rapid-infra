@@ -1,0 +1,13 @@
+encryptionsalt: v1:hH4kEf6w4Pg=:v1:/kbNtv3xHRZt/WUx:R7gd5gaD/97WoTQ7DR67PWTsOc+9sQ==
+config:
+  aws:region: us-east-1
+  aws:accessKey: test
+  aws:secretKey: test
+  aws:skipMetadataApiCheck: "true"
+  aws:s3UsePathStyle: "true"
+  # synapse-in-a-box's LocalStack (./sandbox.sh lambda on) for Lambda; AWS_ENDPOINT_URL, its AWS
+  # emulator, for every other service
+  aws:endpoints:
+    - lambda: http://localhost:4567
+  rapid:architecture: x86_64
+  rapid:localstack: "true"

@@ -1,0 +1,1438 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "RAPID intake",
+    "version": "1.0.0",
+    "description": "The config files of rapid-infra (AwsConfig, SynapseTemplate) and the objects its pipeline writes. Each object is in definitions, by name. Written by tools/make_schema_docs.py from schema/src/: edit the files there, then run it."
+  },
+  "components": {
+    "schemas": {
+      "Acl": {
+        "title": "Sharing settings",
+        "description": "Synapse sharing settings, by permission level: the levels of Synapse's sharing dialog, each with the principals that get it. The apply executor makes the project's or `sts` folder's own sharing settings match these exactly (an exclusive ACL). Each principal gets exactly its level's access types. Every other principal, such as anyone shared by hand or public access, is removed, except the data manager, who keeps the administrator access it created the project with. A principal is under one level only, and the data manager under none.",
+        "type": "object",
+        "properties": {
+          "view": {
+            "$ref": "#/components/schemas/Principals",
+            "title": "Can view",
+            "description": "Access types: READ."
+          },
+          "download": {
+            "$ref": "#/components/schemas/Principals",
+            "title": "Can download",
+            "description": "Access types: READ, DOWNLOAD."
+          },
+          "edit": {
+            "$ref": "#/components/schemas/Principals",
+            "title": "Can edit",
+            "description": "Access types: READ, DOWNLOAD, CREATE, UPDATE."
+          },
+          "edit_delete": {
+            "$ref": "#/components/schemas/Principals",
+            "title": "Can edit and delete",
+            "description": "Access types: READ, DOWNLOAD, CREATE, UPDATE, DELETE."
+          },
+          "admin": {
+            "$ref": "#/components/schemas/Principals",
+            "title": "Administrator",
+            "description": "Access types: READ, DOWNLOAD, CREATE, UPDATE, DELETE, CHANGE_PERMISSIONS, CHANGE_SETTINGS, MODERATE."
+          }
+        },
+        "additionalProperties": false,
+        "examples": [
+          {
+            "edit": {
+              "team_ids": [
+                1000001
+              ]
+            },
+            "edit_delete": {
+              "team_ids": [
+                1000007
+              ]
+            }
+          }
+        ]
+      },
+      "Audit": {
+        "title": "Audit",
+        "description": "`AUDIT`: the audit trail of the buckets that hold controlled data. CloudTrail records every read and write of the objects of the provider buckets and the results bucket, their S3 data events, in the stack's audit bucket, which S3 Object Lock keeps from any change or delete for `retention_days`. The audit bucket is a stand-in: delivering these events to log-central is IT's decision (IT-5276, PSI-258 REQ-06).",
+        "type": "object",
+        "properties": {
+          "object_lock_mode": {
+            "title": "Object Lock mode",
+            "description": "The audit bucket's default Object Lock mode, for each log file CloudTrail writes.",
+            "oneOf": [
+              {
+                "const": "GOVERNANCE",
+                "title": "Governance",
+                "description": "No one can change or delete a log file before its retention ends without `s3:BypassGovernanceRetention`, which the audit bucket's policy denies to everyone: only a principal who may first change that policy can."
+              },
+              {
+                "const": "COMPLIANCE",
+                "title": "Compliance",
+                "description": "No one, the account's root user included, can change or delete a log file, or shorten its retention, before its retention ends. A log file written in this mode cannot be taken back."
+              }
+            ],
+            "default": "GOVERNANCE"
+          },
+          "retention_days": {
+            "title": "Retention",
+            "description": "Days each log file is locked, then kept until it expires: at least 90, the least that Synapse's System Security Plan keeps audit records (AU-11), and at most 36500, the longest default retention S3 allows.",
+            "type": "integer",
+            "minimum": 90,
+            "maximum": 36500,
+            "default": 365
+          }
+        },
+        "required": [
+          "object_lock_mode",
+          "retention_days"
+        ],
+        "additionalProperties": false
+      },
+      "AwsConfig": {
+        "title": "AWS config",
+        "description": "The Pulumi program's config (`infra/`): `config/aws/base.yaml` deep-merged with `config/aws/{env}.yaml`. The env file wins, nested mappings merge key by key, and lists are replaced. The program validates the merged config. Each default is the value in `base.yaml`.",
+        "type": "object",
+        "properties": {
+          "AWS_ACCOUNT": {
+            "title": "AWS account",
+            "description": "The AWS account ID the environment deploys to: a deploy with credentials for any other account fails. Unset, the deploy's credentials choose the account.",
+            "type": "string",
+            "pattern": "^[0-9]{12}$",
+            "examples": [
+              "123456789012"
+            ]
+          },
+          "TAGS": {
+            "title": "Tags",
+            "description": "Tags added to every resource.",
+            "type": "object",
+            "additionalProperties": {
+              "title": "Tag value",
+              "description": "A tag's value, by its key.",
+              "type": "string",
+              "maxLength": 256
+            },
+            "default": {
+              "CostCenter": "RAPID - ARPA-H - BP01 / 126500"
+            }
+          },
+          "DATA_STORE_TAGS": {
+            "title": "Data store tags",
+            "description": "Tags added to every bucket the stack makes, and to the audit trail: the provider buckets hold contributed data, and the results bucket's receipts and the audit trail's log files list its file paths. The compliance tool Vanta reads them to classify the data.",
+            "type": "object",
+            "additionalProperties": {
+              "title": "Tag value",
+              "description": "A tag's value, by its key. S3 tag values may only use letters, digits, spaces and `+ - = . _ : / @`.",
+              "type": "string",
+              "pattern": "^[A-Za-z0-9 +=._:/@-]*$",
+              "maxLength": 256
+            },
+            "default": {
+              "VantaContainsUserData": "true",
+              "VantaUserDataStored": "Data provider contributions that can contain controlled access data"
+            }
+          },
+          "SYNAPSE": {
+            "title": "Synapse",
+            "description": "The Synapse stack the executors work with: its endpoint, its AWS accounts and the executors' OAuth clients.",
+            "type": "object",
+            "properties": {
+              "endpoint": {
+                "title": "Endpoint",
+                "description": "The Synapse stack's base URL, whose run tokens the executors accept: its REST API is at `/repo/v1`. A local stack's, such as a synapse-in-a-box sandbox's, may be `http://localhost` with a port and a path.",
+                "type": "string",
+                "pattern": "^(https://[^/?#]+|http://localhost(:[0-9]+)?(/[^?#]*[^/?#])?)$",
+                "default": "https://repo-prod.prod.sagebase.org",
+                "examples": [
+                  "https://repo-prod.dev.sagebase.org"
+                ]
+              },
+              "api_url": {
+                "title": "API URL",
+                "description": "Where the executors call Synapse, when they reach it at another address than `endpoint`: a local stack's functions reach its backend on their Docker network. The executors still accept only the run tokens of the Synapse stack at `endpoint`. Plain `http://` only with an `http://localhost` `endpoint`. None: `endpoint`.",
+                "type": "string",
+                "pattern": "^https?://[^?#]+[^/?#]$",
+                "examples": [
+                  "http://backend:8080/services-repository-develop-SNAPSHOT"
+                ]
+              },
+              "web_url": {
+                "title": "Web URL",
+                "description": "The Synapse stack's web client, where a run's message and the run explorer link each Synapse entity, as `<web_url>/Synapse:<id>`.",
+                "type": "string",
+                "pattern": "^https?://[^?#]+[^/?#]$",
+                "default": "https://www.synapse.org",
+                "examples": [
+                  "http://localhost:8888"
+                ]
+              },
+              "aws_account_ids": {
+                "title": "Synapse's AWS accounts",
+                "description": "The AWS account IDs of the Synapse stacks that read and write the provider buckets for Synapse uploads and downloads: https://help.synapse.org/docs/Custom-Storage-Locations.2048327803.html",
+                "type": "array",
+                "items": {
+                  "title": "AWS account",
+                  "description": "A Synapse stack's AWS account ID.",
+                  "type": "string",
+                  "pattern": "^[0-9]{12}$"
+                },
+                "minItems": 1,
+                "uniqueItems": true,
+                "default": [
+                  "325565585839"
+                ]
+              },
+              "executors": {
+                "title": "Executors",
+                "description": "The OAuth client of each executor this environment runs, by its `executorId` in Synapse. Invoke accepts a run only for `rapid-intake` or `rapid-infra-apply` when listed, and `cirro-qc-stub` is deployed only when listed. None: no executor, so the environment deploys only the provider buckets and the audit trail, as against production Synapse, which runs no executor.",
+                "type": "object",
+                "properties": {
+                  "rapid-intake": {
+                    "$ref": "#/components/schemas/Executor",
+                    "title": "rapid-intake",
+                    "description": "The intake executor, which registers each batch submitted to an Upload Task."
+                  },
+                  "rapid-infra-apply": {
+                    "$ref": "#/components/schemas/Executor",
+                    "title": "rapid-infra-apply",
+                    "description": "The apply executor, which sets up a provider's project."
+                  },
+                  "cirro-qc-stub": {
+                    "$ref": "#/components/schemas/Executor",
+                    "title": "cirro-qc-stub",
+                    "description": "A stand-in for a Cirro QC pipeline, run on each batch whose intake run succeeded when the Upload Task's `next_task_template` names it."
+                  }
+                },
+                "additionalProperties": false,
+                "default": {}
+              }
+            },
+            "required": [
+              "endpoint",
+              "aws_account_ids"
+            ],
+            "additionalProperties": false
+          },
+          "SYNC": {
+            "$ref": "#/components/schemas/Sync",
+            "title": "Sync",
+            "description": "How an intake run registers a batch's files."
+          },
+          "ALARM_EMAIL": {
+            "title": "Alarm email",
+            "description": "The address every alarm emails. SNS first sends the address a subscription confirmation, and emails no alarm until it is confirmed. Empty: no email.",
+            "type": "string",
+            "pattern": "^([^@\\s]+@[^@\\s]+)?$",
+            "default": "",
+            "examples": [
+              "rapid-alarms@example.org"
+            ]
+          },
+          "LAMBDA_ERROR_ALARMS": {
+            "title": "Lambda error alarms",
+            "description": "The `Errors` alarm every Lambda function gets, which emails `ALARM_EMAIL`.",
+            "type": "object",
+            "properties": {
+              "errors_per_5_minutes": {
+                "title": "Errors per 5 minutes",
+                "description": "The number of errors in 5 minutes at which a function's alarm fires.",
+                "type": "integer",
+                "minimum": 1,
+                "default": 1
+              }
+            },
+            "additionalProperties": false
+          },
+          "TELEMETRY": {
+            "$ref": "#/components/schemas/Telemetry",
+            "title": "Telemetry",
+            "description": "The pipeline's traces. None: off."
+          },
+          "AUDIT": {
+            "$ref": "#/components/schemas/Audit",
+            "title": "Audit",
+            "description": "The audit trail of the buckets that hold controlled data."
+          },
+          "BUCKETS": {
+            "title": "Buckets",
+            "description": "The Synapse-connected provider buckets.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Bucket"
+            },
+            "default": []
+          }
+        },
+        "required": [
+          "SYNAPSE",
+          "SYNC",
+          "AUDIT"
+        ],
+        "additionalProperties": false
+      },
+      "Bucket": {
+        "title": "Bucket",
+        "description": "A `BUCKETS` entry: a provider's S3 bucket, created by the Pulumi program (`infra/`). The bucket's Synapse project is in `config/synapse/{env}.yaml`.",
+        "type": "object",
+        "properties": {
+          "bucket_name": {
+            "title": "Bucket name",
+            "description": "The S3 bucket's name, unique across S3, following S3's naming rules without dots. `config/synapse/{env}.yaml` refers to the bucket by this name.",
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$",
+            "examples": [
+              "rapid-dev-provider-example"
+            ]
+          },
+          "service_account_id": {
+            "title": "Service account",
+            "description": "The Synapse user ID of the service account that sets up the bucket's project, written to `owner.txt`. After each deploy, CI applies the project's template with this account's token, from the environment's `SYNAPSE_SERVICE_ACCOUNT_TOKENS` secret (`infra/projects.py`). The account creates the bucket's storage locations, so only it can register file handles in them. A bucket names either a service account or a data manager (`data_manager_id`).",
+            "type": "string",
+            "pattern": "^[0-9]+$",
+            "examples": [
+              "3631461"
+            ]
+          },
+          "data_manager_id": {
+            "title": "Data manager",
+            "description": "In the executor design, the Synapse user ID of the bucket's data manager, who takes the service account's place. It is written to `owner.txt`. The data manager creates the bucket's storage locations, so only they can register file handles in them. The apply executor sets up the bucket's project only with a run of this user. The data manager then saves the project's Upload Task as its `runAsPrincipalId`, with their own credentials (`tools/data_manager.py`). The intake executor acts as this user too, and accepts a run only when its Upload Task's `runAsPrincipalId` is this user. A data manager's bucket needs `SYNAPSE.executors`, `source_id` and `contributor_id`.",
+            "type": "string",
+            "pattern": "^[0-9]+$",
+            "examples": [
+              "2000003"
+            ]
+          },
+          "source_id": {
+            "title": "Source",
+            "description": "A data manager's bucket only: the source the bucket is registered for. Every sidecar's `sourceId` must equal it. The Pulumi program checks the ID matches the pinned RDDC sidecar schema's `sourceId` pattern. The source ID labels every file, and names each batch's report. A batch's `batchId` is unique within its source.",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9 _.+'()-]{1,256}$",
+            "examples": [
+              "example-source-dev"
+            ]
+          },
+          "contributor_id": {
+            "title": "Contributor",
+            "description": "A data manager's bucket only: the contributor the bucket is registered for. Every sidecar's `contributorId` must equal it. The Pulumi program checks the ID matches the pinned RDDC sidecar schema's `contributorId` pattern. The contributor ID labels every file.",
+            "type": "string",
+            "examples": [
+              "example-contributor-dev"
+            ]
+          },
+          "synapse_owners": {
+            "$ref": "#/components/schemas/Principals",
+            "title": "owner.txt",
+            "description": "The principals in the bucket's `owner.txt`, who may create a Synapse storage location on the bucket. The service account or data manager is always added. Synapse matches a user, or any team the user is in."
+          }
+        },
+        "required": [
+          "bucket_name"
+        ],
+        "additionalProperties": false
+      },
+      "Executor": {
+        "title": "Executor",
+        "description": "An executor's OAuth client, verified by ACT and registered with Synapse. Its client secret is the Secrets Manager secret `rapid-{env}/executor/<executorId>`, created by hand and never in config.",
+        "type": "object",
+        "properties": {
+          "client_id": {
+            "title": "Client ID",
+            "description": "The executor's OAuth client ID in Synapse.",
+            "type": "string",
+            "pattern": "^[0-9]+$",
+            "examples": [
+              "100001"
+            ]
+          }
+        },
+        "required": [
+          "client_id"
+        ],
+        "additionalProperties": false
+      },
+      "FileAnnotations": {
+        "title": "File annotations",
+        "description": "The Synapse annotations the pipeline sets on each file it registers, the same as the file's row's `annotations` in the receipt. Besides the keys below, each field of the file's class in the pinned sidecar schema that holds a string, number, boolean or list of strings is an annotation of the same name. The class fields that are not annotations are `description`, `subjectIds` and the fields the file's Synapse file handle holds, such as `contentSize` and `md5`. Each `additionalProperty` extension `ext:<namespace>:<key>` is the annotation `ext.<namespace>.<key>`, a list when the file gives it more than once. A key with no value is left out. Only the pipeline's keys are compared and replaced: the run context's `annotationKeys`, the run's attribution annotations `sourceId` to `submittedBy`, and every key that starts with `ext.`. Any other annotation on a file, added in Synapse, is kept. A file's Synapse file handle also gets `contentType`, the file's `encodingFormat`.",
+        "type": "object",
+        "properties": {
+          "modality": {
+            "title": "Modality",
+            "description": "The file's class's modality, from `rddc_classes.json` (not a sidecar field).",
+            "type": "string"
+          },
+          "resourceType": {
+            "title": "Resource type",
+            "description": "The sidecar's `resourceType`, for a `FhirNdjsonFile` or `FhirResourceFile`.",
+            "type": "string"
+          },
+          "recordCount": {
+            "title": "Record count",
+            "description": "The sidecar's `recordCount`, when given.",
+            "type": "integer"
+          },
+          "rddcFileId": {
+            "title": "RDDC file",
+            "description": "The file's `@id` in the sidecar.",
+            "type": "string"
+          },
+          "rddcClass": {
+            "title": "RDDC class",
+            "description": "The file's `additionalType`, without `rddc:`.",
+            "type": "string"
+          },
+          "fileSetId": {
+            "title": "File set",
+            "description": "The `@id` of each file set the file is a member of (its `hasPart` lists the file, or its `includes` globs match the file's `contentUrl` and no `excludes` glob does); a list when several.",
+            "type": [
+              "string",
+              "array"
+            ],
+            "items": {
+              "title": "File set",
+              "description": "A file set's `@id`.",
+              "type": "string"
+            }
+          },
+          "conformsTo": {
+            "title": "Conforms to",
+            "description": "The `conformsTo` of each file set the file is a member of (see `fileSetId`); a list when several.",
+            "type": [
+              "string",
+              "array"
+            ],
+            "items": {
+              "title": "Standard",
+              "description": "A file set's `conformsTo`.",
+              "type": "string"
+            }
+          },
+          "directIdentifiersRemoved": {
+            "title": "Direct identifiers removed",
+            "description": "Sensitivity flag: the value the file's class fixes, else the file's own, else the batch's, else the class's default, else `false`.",
+            "type": "boolean"
+          },
+          "synthetic": {
+            "title": "Synthetic",
+            "description": "Sensitivity flag: the value the file's class fixes, else the file's own, else the batch's, else the class's default, else `false`.",
+            "type": "boolean"
+          },
+          "containsDates": {
+            "title": "Contains dates",
+            "description": "Sensitivity flag: the value the file's class fixes, else the file's own, else the batch's, else the class's default, else `true`.",
+            "type": "boolean"
+          },
+          "containsSubStateGeography": {
+            "title": "Contains sub-state geography",
+            "description": "Sensitivity flag: the value the file's class fixes, else the file's own, else the batch's, else the class's default, else `true`.",
+            "type": "boolean"
+          },
+          "containsFreeText": {
+            "title": "Contains free text",
+            "description": "Sensitivity flag: the value the file's class fixes, else the file's own, else the batch's, else the class's default, else `true`.",
+            "type": "boolean"
+          },
+          "containsBiometricIdentifiers": {
+            "title": "Contains biometric identifiers",
+            "description": "Sensitivity flag: the value the file's class fixes, else the file's own, else the batch's, else the class's default, else `true`.",
+            "type": "boolean"
+          },
+          "sourceId": {
+            "title": "Source",
+            "description": "The batch's `sourceId`.",
+            "type": "string"
+          },
+          "batchId": {
+            "title": "Batch",
+            "description": "The batch's `batchId`.",
+            "type": "string"
+          },
+          "contributorId": {
+            "title": "Contributor",
+            "description": "The batch's `contributorId`.",
+            "type": "string"
+          },
+          "sidecarId": {
+            "title": "Sidecar",
+            "description": "The sidecar's `@id`.",
+            "type": "string"
+          },
+          "sidecarVersion": {
+            "title": "Sidecar version",
+            "description": "The pinned RDDC sidecar schema's version.",
+            "type": "string"
+          },
+          "submittedBy": {
+            "title": "Submitted by",
+            "description": "The Synapse user who uploaded the sidecar's version to the project's submissions folder, as Synapse records it (the version's `modifiedBy`). A file keeps the first `submittedBy` it gets, so whoever sends the same sidecar again does not replace it.",
+            "type": "string"
+          }
+        }
+      },
+      "FileStatus": {
+        "title": "File status",
+        "description": "A report row's `status`: what its file is after the run.",
+        "oneOf": [
+          {
+            "const": null,
+            "title": "Qualifies",
+            "description": "In the receipt only: the file has no finding, so it is listed for registering."
+          },
+          {
+            "const": "REGISTERED",
+            "title": "Registered",
+            "description": "The file is in Synapse: `message` is `created`, `new version`, `metadata updated`, `annotations updated`, `provenance linked` or `unchanged`."
+          },
+          {
+            "const": "MISSING",
+            "title": "Missing",
+            "description": "The file is in the sidecar, not in S3. Not registered."
+          },
+          {
+            "const": "SIZE_MISMATCH",
+            "title": "Size mismatch",
+            "description": "The file has an S3 size other than its `contentSize`, or a `contentSize` that is not `<n> B`. Not registered."
+          },
+          {
+            "const": "CHECKSUM_MISSING",
+            "title": "Checksum missing",
+            "description": "The file has no `md5`, or one that is not 32 lowercase hex digits. Not registered."
+          },
+          {
+            "const": "UNEXPECTED",
+            "title": "Unexpected",
+            "description": "The file is in S3, not in the sidecar, or is another sidecar. Not registered."
+          },
+          {
+            "const": "ERROR",
+            "title": "Error",
+            "description": "A row of a rejected batch, or a file the run failed to register. The sidecar's row of a rejected batch has every issue in `message`, and each file of the batch is not registered. A file that failed has the message `indexing failed`, and one that got no result because its Map batch, or the whole Map, never ran has `not processed`."
+          },
+          {
+            "const": "ORPHANED",
+            "title": "Orphaned",
+            "description": "A file under the batch's Synapse folder that is in neither the sidecar nor S3. It is not deleted."
+          }
+        ]
+      },
+      "Notify": {
+        "title": "Run notifications",
+        "description": "Who is messaged after each run, by outcome. A run sends one Synapse message (`POST /message`), which Synapse delivers by email, with a notice, the report's link and the run ID, never a path or a finding. Each principal gets the message once, and so does each member of a team. A message goes to at most 50 recipients, counted before a team is expanded, so the lists hold at most 50 distinct IDs together. No message is sent when the lists are empty.",
+        "type": "object",
+        "properties": {
+          "contributors": {
+            "$ref": "#/components/schemas/Principals",
+            "title": "Contributors",
+            "description": "Messaged about a batch with findings (`SUCCEEDED_WITH_FINDINGS`), a rejected batch included."
+          },
+          "failure": {
+            "$ref": "#/components/schemas/Principals",
+            "title": "Failure",
+            "description": "Messaged about a failed run (`FAILED`), and a batch with findings. Its first principal, teams first, is also the Upload Task's `onErrorNotifyPrincipalId`, whom Synapse messages, as the data manager, about a run that needs attention and has lost its tokens."
+          },
+          "success": {
+            "$ref": "#/components/schemas/Principals",
+            "title": "Success",
+            "description": "Messaged about a run that registered every file (`SUCCEEDED`), and a batch with findings."
+          }
+        },
+        "additionalProperties": false,
+        "examples": [
+          {
+            "contributors": {
+              "user_ids": [
+                2000001
+              ]
+            },
+            "failure": {
+              "team_ids": [
+                1000005
+              ]
+            }
+          }
+        ]
+      },
+      "Outcome": {
+        "title": "Outcome",
+        "description": "A run's outcome, Finalize's `outcome`.",
+        "oneOf": [
+          {
+            "const": "SUCCEEDED",
+            "title": "Succeeded",
+            "description": "Every row qualified or is `REGISTERED`."
+          },
+          {
+            "const": "SUCCEEDED_WITH_FINDINGS",
+            "title": "Succeeded with findings",
+            "description": "The batch was rejected, or a row's status is neither `REGISTERED` nor null (qualified). The execution succeeds."
+          },
+          {
+            "const": "FAILED",
+            "title": "Failed",
+            "description": "A step failed, a file is `ERROR` in a batch that was not rejected, or the report could not be published. The execution fails, which emails `ALARM_EMAIL`."
+          }
+        ]
+      },
+      "OutcomeRow": {
+        "title": "Outcome row",
+        "description": "One of a run outcome's `rows`: a report row (ReportRow), with its annotations in `annotations`, and `error`, which the report leaves out.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ReportRow"
+          }
+        ],
+        "properties": {
+          "error": {
+            "title": "Error",
+            "description": "A failed file's exception, its type and message, at most 500 characters, as Sync's `file_sync` line logs it. The file's row is `ERROR`, with the message `indexing failed (<type>)`. The report, which every principal with `download` on it can read, leaves the error out. Null for any other row, and for each file of a failed Map batch, whose error is the run's `cause`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
+      "Principals": {
+        "title": "Principals",
+        "description": "Synapse principals, by kind: teams and users. Team IDs and user IDs share one ID space, so each ID's kind is stated. The Pulumi program rejects an ID that a project lists as a team in one place and as a user in another, and Synapse's public groups (273948 all signed-in users, 273949 the public): RAPID data is never shared with them. Either list may be left out.",
+        "type": "object",
+        "properties": {
+          "team_ids": {
+            "title": "Team IDs",
+            "description": "Synapse team IDs: every member of a team gets what the team is given.",
+            "type": "array",
+            "items": {
+              "title": "Team ID",
+              "description": "A Synapse team's ID.",
+              "type": "integer",
+              "minimum": 1,
+              "not": {
+                "enum": [
+                  273948,
+                  273949
+                ]
+              }
+            },
+            "uniqueItems": true,
+            "default": [],
+            "examples": [
+              [
+                1000001
+              ]
+            ]
+          },
+          "user_ids": {
+            "title": "User IDs",
+            "description": "Synapse user IDs.",
+            "type": "array",
+            "items": {
+              "title": "User ID",
+              "description": "A Synapse user's ID.",
+              "type": "integer",
+              "minimum": 1,
+              "not": {
+                "enum": [
+                  273948,
+                  273949
+                ]
+              }
+            },
+            "uniqueItems": true,
+            "default": [],
+            "examples": [
+              [
+                2000001
+              ]
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "examples": [
+          {
+            "team_ids": [
+              1000001
+            ],
+            "user_ids": [
+              2000001
+            ]
+          }
+        ]
+      },
+      "Project": {
+        "title": "Project",
+        "description": "A provider's Synapse project, whose only upload destination is its bucket. synapseformation sets the project up as the bucket's service account, applied by CI after each deploy (`infra/projects.py`). In the executor design, the apply executor (`rapid-infra-apply`) applies it instead, acting as the bucket's data manager with the token of one run. A project made by hand stores uploads in Synapse's default storage until an apply runs, and the executor refuses a project its data manager did not create.",
+        "type": "object",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "description": "The Synapse project's name, unique in the template. A new name renames the project in place. Project names are global in Synapse, so the apply fails when another project already has the name.",
+            "type": "string",
+            "pattern": "^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$",
+            "examples": [
+              "RAPID dev provider example"
+            ]
+          },
+          "bucket": {
+            "title": "Bucket",
+            "description": "The project's bucket, `$ref.BucketName.<bucket_name>`: the environment's `BUCKETS` entry with that `bucket_name`. A bucket has one project.",
+            "type": "string",
+            "pattern": "^\\$ref\\.BucketName\\.[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$",
+            "examples": [
+              "$ref.BucketName.rapid-dev-provider-example"
+            ]
+          },
+          "sts_folder": {
+            "title": "STS folder",
+            "description": "The name of the folder that issues upload credentials. The folder is empty, at the project's root, with an STS storage location on the whole bucket. The principals that `sts_acl` gives `edit_delete` get read-write STS (temporary AWS) credentials from the folder. Files are registered in the project's `data` folder, mirroring S3.",
+            "type": "string",
+            "pattern": "^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$",
+            "default": "sts"
+          },
+          "submissions_folder": {
+            "title": "Submissions folder",
+            "description": "A data manager's bucket only. The name of the folder, at the project's root, that a batch's sidecar is uploaded to through Synapse: the Upload Task's `submissionsFolderId`. The intake executor reads the sidecar from there with the run's token, never from the bucket, and refuses a sidecar in any other folder. With an `assignee` other than the data manager, the folder has its own sharing settings: the project's `project_acl`, and READ, CREATE and UPDATE added to whatever the assignee has there, which Synapse checks when it stores a sidecar as its submitter. The data manager keeps its administrator access, which the run's token reads the sidecar with. Otherwise the folder has the project's sharing settings.",
+            "type": "string",
+            "pattern": "^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$",
+            "default": "submissions"
+          },
+          "sidecar_schema_id": {
+            "title": "Sidecar schema",
+            "description": "A data manager's bucket only. The `$id` of the JSON schema registered in Synapse that every submitted sidecar must validate against: the Upload Task's `sidecarSchemaId`. Synapse refuses a submission whose sidecar does not.",
+            "type": "string",
+            "examples": [
+              "example.org-Sidecar-1.0.0"
+            ]
+          },
+          "assignee": {
+            "title": "Assignee",
+            "description": "A data manager's bucket only. The Synapse user or team ID that submits batches: the Upload Task's assignee. Synapse accepts a submission only from the assignee, or from a member of the assignee team, and stores its sidecar in the `submissions_folder` as the submitter. An assignee other than the data manager gets that access in the `submissions_folder` and `download` in the `intake-reports` folder, to read its runs' reports, and nothing elsewhere in the project. Synapse shows a task's runs only to a principal that can read the project, which `project_acl` `view` gives. None: no one can submit.",
+            "type": "string",
+            "pattern": "^[0-9]+$",
+            "not": {
+              "enum": [
+                "273948",
+                "273949"
+              ]
+            },
+            "examples": [
+              "2000001"
+            ]
+          },
+          "attestation_text_version": {
+            "title": "Attestation text version",
+            "description": "A data manager's bucket only. The version of the attestation text that the project's contributors accept with each submission, as `contribute.py`'s `--attest`: the Upload Task's `attestationTextVersion`. Synapse refuses a submission that does not accept this version, and records it on the submission's run. None: Synapse accepts any version.",
+            "type": "string",
+            "pattern": "^\\S+$",
+            "examples": [
+              "intake-attestation-v1"
+            ]
+          },
+          "next_task_template": {
+            "title": "Next task",
+            "description": "A data manager's bucket only. The task Synapse creates and runs, as the data manager, each time an intake run completes `SUCCEEDED`: the Upload Task's `nextTaskTemplate`. A run with findings, or one that failed, starts none, so the chain stops until the batch is submitted again and its run succeeds. None: no next task.",
+            "type": "object",
+            "properties": {
+              "data_type": {
+                "title": "Data type",
+                "description": "The next task's `dataType`, unique in the project: Synapse replaces `${sourceId}` with the bucket's source and `${batchId}` with the run's batch.",
+                "type": "string",
+                "examples": [
+                  "qc:${sourceId}:${batchId}"
+                ]
+              },
+              "executor_id": {
+                "title": "Executor",
+                "description": "The `executorId` of the executor that runs the next task.",
+                "type": "string",
+                "examples": [
+                  "cirro-qc-stub"
+                ]
+              },
+              "assignee": {
+                "title": "Assignee",
+                "description": "The Synapse user or team ID the next task is assigned to. None: unassigned.",
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              }
+            },
+            "required": [
+              "data_type",
+              "executor_id"
+            ],
+            "additionalProperties": false
+          },
+          "project_acl": {
+            "$ref": "#/components/schemas/Acl",
+            "title": "Project sharing settings",
+            "description": "The project's sharing settings, which each apply makes Synapse match exactly (an exclusive ACL). `view` lets a principal see the files' metadata. None: only the data manager has access."
+          },
+          "sts_acl": {
+            "$ref": "#/components/schemas/Acl",
+            "title": "STS folder sharing settings",
+            "description": "The `sts` folder's own sharing settings, which each apply makes Synapse match exactly before it sets the folder's STS location. Only the principals in `sts_acl` get upload (read-write STS) credentials, which Synapse issues only with `edit_delete`. None: only the data manager can upload."
+          },
+          "report_acl": {
+            "$ref": "#/components/schemas/Acl",
+            "title": "Report folder sharing settings",
+            "description": "Principals who get access to the `intake-reports` folder (its reports) and not to the files a run registers. A data manager's bucket only. The apply executor gives the folder its own sharing settings, which hold the project's `project_acl` and `report_acl` together, with `download` for an `assignee` other than the data manager: a principal in both gets the higher level. Opening and downloading a report takes `download`. None, and no such assignee: the folder has the project's sharing settings."
+          },
+          "notify": {
+            "$ref": "#/components/schemas/Notify",
+            "title": "Run notifications",
+            "description": "A data manager's bucket only. Who is messaged after each run. None: no one."
+          }
+        },
+        "required": [
+          "name",
+          "bucket"
+        ],
+        "additionalProperties": false
+      },
+      "ReportRow": {
+        "title": "Report row",
+        "description": "One row of a run's report, keyed by `batchId` and `relativePath`. The report is the batch's RecordSet, `intake-report <sourceId> <batchId>` in the project's `intake-reports` folder, and each of its rows is also in the receipt's `rows`. The report has one row per file in the sidecar, in S3 or under the batch's Synapse folder, plus the sidecar's own row when the batch is rejected. The report's columns are the fields below, in order, then one column per annotation key a row has (FileAnnotations), sorted. In the RecordSet's CSV, a list is JSON, a boolean `true` or `false`, and a missing value an empty cell.",
+        "type": "object",
+        "properties": {
+          "batchId": {
+            "title": "Batch",
+            "description": "The run context's `batchId`.",
+            "type": "string"
+          },
+          "relativePath": {
+            "title": "Relative path",
+            "description": "The file's path, relative to the batch folder.",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/FileStatus",
+            "title": "Status",
+            "description": "What the file is after the run."
+          },
+          "expectedSize": {
+            "title": "Expected size",
+            "description": "The sidecar's `contentSize`, in bytes.",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "observedSize": {
+            "title": "Observed size",
+            "description": "The size S3 lists, in bytes.",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "expectedMd5": {
+            "title": "Expected MD5",
+            "description": "The sidecar's `md5`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "checksumVerification": {
+            "title": "Checksum verification",
+            "description": "Always `UNVERIFIED`: no MD5 is ever verified.",
+            "const": "UNVERIFIED"
+          },
+          "s3VersionId": {
+            "title": "S3 version",
+            "description": "The S3 version ID of the file's latest version.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fileHandleId": {
+            "title": "File handle",
+            "description": "The file's Synapse file handle ID.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "entityId": {
+            "title": "Entity",
+            "description": "The file's Synapse entity and version, `syn<id>.<version>`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "message": {
+            "title": "Message",
+            "description": "Why the file has its status: every finding, or every issue on a rejected sidecar's row.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "batchId",
+          "relativePath",
+          "status",
+          "expectedSize",
+          "observedSize",
+          "expectedMd5",
+          "checksumVerification",
+          "s3VersionId",
+          "fileHandleId",
+          "entityId",
+          "message"
+        ],
+        "additionalProperties": {
+          "title": "Annotation",
+          "description": "One column per annotation key a row has (FileAnnotations); in the receipt, the row's `annotations`."
+        }
+      },
+      "RunContext": {
+        "title": "Run context",
+        "description": "Prepare's output, the only input the run's later states read. The run context is also the `runContext` of the run's receipt, `runs/<runId>/receipt.json` in the results bucket. The project, bucket and IDs come from the run's Upload Task in Synapse, never from the sidecar or the invocation.",
+        "type": "object",
+        "properties": {
+          "runId": {
+            "title": "Run ID",
+            "description": "The Step Functions execution's name.",
+            "type": "string"
+          },
+          "executionArn": {
+            "title": "Execution ARN",
+            "description": "The Step Functions execution's ARN.",
+            "type": "string"
+          },
+          "startTime": {
+            "title": "Start time",
+            "description": "When the execution started (ISO 8601), for Finalize's run duration.",
+            "type": "string",
+            "format": "date-time"
+          },
+          "taskId": {
+            "title": "Task",
+            "description": "The ID of the Upload Task in Synapse whose run this is, and whose properties the run uses.",
+            "type": "integer"
+          },
+          "taskRunId": {
+            "title": "Task run",
+            "description": "The ID of the Synapse task run that invoked the executor, which the run reports its progress and outcome to.",
+            "type": "integer"
+          },
+          "bucket": {
+            "title": "Bucket",
+            "description": "The bucket of the Upload Task's storage location, a `BUCKETS` `bucket_name`.",
+            "type": "string"
+          },
+          "prefix": {
+            "title": "Batch folder",
+            "description": "The sidecar's folder, which is the batch, ending in `/`; empty for a sidecar at the bucket's root, which is rejected.",
+            "type": "string"
+          },
+          "sidecarKey": {
+            "title": "Sidecar key",
+            "description": "Where the sidecar would be in its folder: the folder, then the submitted sidecar file's name. The sidecar itself is only in Synapse.",
+            "type": "string"
+          },
+          "sidecarEntityId": {
+            "title": "Sidecar entity",
+            "description": "The run's `submissionEntityId`: the file in the Upload Task's submissions folder that Synapse stored the submitted sidecar as.",
+            "type": "string"
+          },
+          "sidecarEntityVersion": {
+            "title": "Sidecar entity version",
+            "description": "The run's `submissionVersionNumber`: the version of that file the run read, which the run's provenance activity used.",
+            "type": "integer"
+          },
+          "sourceId": {
+            "title": "Source",
+            "description": "The Upload Task's `sourceId`.",
+            "type": "string"
+          },
+          "contributorId": {
+            "title": "Contributor",
+            "description": "The bucket's `contributor_id`.",
+            "type": "string"
+          },
+          "batchId": {
+            "title": "Batch",
+            "description": "The name of the batch's report: the sidecar's `batchId`, or, for a rejected sidecar, a name made from its folder (`_root` for the bucket's root).",
+            "type": "string"
+          },
+          "sidecarId": {
+            "title": "Sidecar",
+            "description": "The sidecar's `@id`, which every file the run indexes is annotated with; null for a rejected batch.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sidecarVersion": {
+            "title": "Sidecar version",
+            "description": "The sidecar's RDDC version, which every file the run indexes is annotated with; null for a rejected batch.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "runAsPrincipalId": {
+            "title": "Data manager",
+            "description": "The Upload Task's `runAsPrincipalId`, the user every Synapse call is made as.",
+            "type": "string"
+          },
+          "tokenRef": {
+            "title": "Token reference",
+            "description": "The ARN of the run's own Secrets Manager secret, which holds the token the run acts with. The executor's Invoke function writes it; the cleanup function deletes it when the execution stops. Never the token itself.",
+            "type": "string"
+          },
+          "submitter": {
+            "title": "Submitter",
+            "description": "Who submitted the sidecar: the run's `submittedBy` in Synapse.",
+            "type": "object",
+            "properties": {
+              "submittedBy": {
+                "title": "Submitted by",
+                "description": "The Synapse user ID of who submitted the sidecar the run read.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "submittedBy"
+            ],
+            "additionalProperties": false
+          },
+          "storage": {
+            "title": "Storage",
+            "description": "Where the run registers the batch and its report: the Upload Task's project, storage location and folders, then the run's provenance activity, which ResolveStorage adds.",
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "title": "Project",
+                "description": "The Upload Task's project, which the data manager created.",
+                "type": "string"
+              },
+              "dataStorageLocationId": {
+                "title": "Storage location",
+                "description": "The Upload Task's `dataStorageLocationId`: the data manager's storage location on the bucket, without STS, in which each file handle is created.",
+                "type": "integer"
+              },
+              "dataFolderId": {
+                "title": "Data folder",
+                "description": "The Upload Task's `dataFolderId`: the folder under which each file is registered at its S3 key.",
+                "type": "string"
+              },
+              "reportFolderId": {
+                "title": "Report folder",
+                "description": "The Upload Task's `reportFolderId`: the folder that receives the batch's report.",
+                "type": "string"
+              },
+              "activityId": {
+                "title": "Provenance activity",
+                "description": "The run's own provenance activity, which used the sidecar's version; null for a rejected batch. Set by ResolveStorage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "projectId",
+              "dataStorageLocationId",
+              "dataFolderId",
+              "reportFolderId"
+            ],
+            "additionalProperties": false
+          },
+          "notify": {
+            "title": "Notify",
+            "description": "The project's `notify`, every list with its principals' IDs, teams and users alike.",
+            "type": "object",
+            "additionalProperties": {
+              "title": "Principal IDs",
+              "description": "A list's Synapse team and user IDs.",
+              "type": "array",
+              "items": {
+                "title": "Principal ID",
+                "description": "A Synapse team or user ID.",
+                "type": "string"
+              }
+            }
+          },
+          "annotationKeys": {
+            "title": "Annotation keys",
+            "description": "The file annotations (FileAnnotations) the run owns, sorted: every one that `receipt.file_metadata` can set from a file's sidecar entry and class. Sync compares and replaces only these keys, the keys under `ext.` and the run's own attribution annotations.",
+            "type": "array",
+            "items": {
+              "title": "Annotation key",
+              "description": "An annotation's name.",
+              "type": "string"
+            }
+          },
+          "receiptKey": {
+            "title": "Receipt",
+            "description": "The run's receipt in the results bucket: `runs/<runId>/receipt.json`, with the run context, the issues and the report rows.",
+            "type": "string"
+          },
+          "itemsKey": {
+            "title": "Items",
+            "description": "The files to register, in the results bucket: `runs/<runId>/items.json`; empty when the batch is rejected.",
+            "type": "string"
+          },
+          "mapResultsPrefix": {
+            "title": "Map results",
+            "description": "Where the Distributed Map writes its results, for Finalize: `runs/<runId>/map` in the results bucket.",
+            "type": "string"
+          },
+          "itemCount": {
+            "title": "Item count",
+            "description": "How many files are listed for registering.",
+            "type": "integer",
+            "minimum": 0
+          },
+          "rejected": {
+            "title": "Rejected",
+            "description": "Whether the batch is rejected: then no file is registered.",
+            "type": "boolean"
+          },
+          "busy": {
+            "title": "Busy",
+            "description": "Whether another execution holds the batch folder's lock: then this one ends at once, as `BatchBusy`, and does nothing else.",
+            "type": "boolean"
+          },
+          "traceparent": {
+            "title": "Trace parent",
+            "description": "The W3C traceparent of Prepare's span, a child of Invoke's, itself the child of the span in the traceparent header Synapse invoked the run with, so that each later state's span is its child. With tracing off, Synapse's traceparent as it came, or empty without one.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "runId",
+          "executionArn",
+          "startTime",
+          "taskId",
+          "taskRunId",
+          "bucket",
+          "prefix",
+          "sidecarKey",
+          "sidecarEntityId",
+          "sidecarEntityVersion",
+          "sourceId",
+          "contributorId",
+          "batchId",
+          "sidecarId",
+          "sidecarVersion",
+          "runAsPrincipalId",
+          "tokenRef",
+          "submitter",
+          "storage",
+          "notify",
+          "annotationKeys",
+          "receiptKey",
+          "itemsKey",
+          "mapResultsPrefix",
+          "itemCount",
+          "rejected",
+          "busy",
+          "traceparent"
+        ],
+        "additionalProperties": false
+      },
+      "RunOutcome": {
+        "title": "Run outcome",
+        "description": "Finalize's record of a run, `runs/<runId>/outcome.json` in the results bucket. Every run that reaches Finalize writes one, rejected and failed runs too, and it is kept for `SYNC.runs_retention_days`. The dashboard's run explorer reads it.",
+        "type": "object",
+        "properties": {
+          "runId": {
+            "title": "Run ID",
+            "description": "The Step Functions execution's name.",
+            "type": "string"
+          },
+          "bucket": {
+            "title": "Bucket",
+            "description": "The sidecar's bucket, a `BUCKETS` `bucket_name`.",
+            "type": "string"
+          },
+          "prefix": {
+            "title": "Batch folder",
+            "description": "The sidecar's folder, which is the batch, ending in `/`; empty for a sidecar at the bucket's root.",
+            "type": "string"
+          },
+          "sidecarKey": {
+            "title": "Sidecar key",
+            "description": "Where the sidecar would be in its folder: the folder, then the submitted sidecar file's name; the sidecar itself is only in Synapse. The row whose `relativePath` is this key relative to `prefix` is the sidecar's own row, not a data file's.",
+            "type": "string"
+          },
+          "batchId": {
+            "title": "Batch",
+            "description": "The name of the batch's report: the run context's `batchId`.",
+            "type": "string"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/Outcome",
+            "title": "Outcome",
+            "description": "The run's outcome, Finalize's `outcome`."
+          },
+          "cause": {
+            "title": "Cause",
+            "description": "Why a `FAILED` run failed, the Fail state's cause. The cause lists the caught step's error, the failed Map batches and the first one's error, the `ERROR` rows and their 3 most common messages, the failed files' 3 most common errors, and why the report was not published, each at most 300 characters. Null for any other outcome.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rejected": {
+            "title": "Rejected",
+            "description": "Whether Prepare's checks rejected the batch: then no file was registered, and the sidecar's row has every issue in `message`.",
+            "type": "boolean"
+          },
+          "submittedBy": {
+            "title": "Submitted by",
+            "description": "The Synapse user who uploaded the sidecar's version; null when it is unknown (`submitter` says why).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "submitter": {
+            "title": "Uploader",
+            "description": "How `submittedBy` was decided.",
+            "oneOf": [
+              {
+                "const": "SYNAPSE_SUBMISSION",
+                "title": "Synapse submission",
+                "description": "`submittedBy` is the user who submitted the sidecar to the Upload Task, as Synapse records it (the run's `submittedBy`)."
+              },
+              {
+                "const": "NOT_CHECKED",
+                "title": "Not checked",
+                "description": "Prepare did not read the sidecar: a step before it failed."
+              }
+            ]
+          },
+          "activityId": {
+            "title": "Provenance activity",
+            "description": "The run's own provenance activity, which each file the run wrote is linked to. A file left `unchanged` keeps the provenance it had. Finalize deletes the activity when no file is linked to it. Null for a rejected batch, or for a run whose ResolveStorage failed.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "published": {
+            "title": "Published",
+            "description": "What Finalize published to the project; null when publishing failed.",
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "recordSetId": {
+                "title": "Report",
+                "description": "The batch's RecordSet, `intake-report <sourceId> <batchId>` in the project's `intake-reports` folder.",
+                "type": "string"
+              },
+              "recordSetVersion": {
+                "title": "Report version",
+                "description": "The RecordSet's version this run stored.",
+                "type": "integer"
+              },
+              "fileHandleId": {
+                "title": "Report file",
+                "description": "The file handle of the report's CSV, the run's `resultFileHandleId` in Synapse.",
+                "type": "string"
+              },
+              "batchFolderId": {
+                "title": "Synapse folder",
+                "description": "The Synapse folder at the batch's S3 folder, where its files are registered; null when there is none.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "recordSetId",
+              "recordSetVersion",
+              "fileHandleId",
+              "batchFolderId"
+            ],
+            "additionalProperties": false
+          },
+          "rows": {
+            "title": "Rows",
+            "description": "The report's rows as Finalize published them, each with its annotations in `annotations`, as in the receipt, and a failed file's `error`.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OutcomeRow"
+            }
+          }
+        },
+        "required": [
+          "runId",
+          "bucket",
+          "prefix",
+          "sidecarKey",
+          "batchId",
+          "outcome",
+          "cause",
+          "rejected",
+          "submittedBy",
+          "submitter",
+          "activityId",
+          "published",
+          "rows"
+        ],
+        "additionalProperties": false
+      },
+      "SynapseTemplate": {
+        "title": "Synapse template",
+        "description": "`config/synapse/{env}.yaml`: the Synapse resources of an environment, as `config/aws/{env}.yaml` declares its AWS resources. CI sets up each project after each deploy, as its bucket's service account (`infra/projects.py`); in the executor design, the apply executor sets it up instead, acting as its bucket's data manager. An empty file has no projects.",
+        "type": "object",
+        "properties": {
+          "control_project_id": {
+            "title": "Control project",
+            "description": "The Synapse ID of the project that holds each bucket's config task, an External Execution task of `rapid-infra-apply` whose `dataType` is `config:<bucket_name>`: a run of it applies the bucket's project. A project's own task cannot exist before the project. `tools/data_manager.py` saves the task and starts its run, as the bucket's data manager.",
+            "type": "string",
+            "pattern": "^syn[0-9]+$",
+            "examples": [
+              "syn1000007"
+            ]
+          },
+          "projects": {
+            "title": "Projects",
+            "description": "One project per `BUCKETS` entry of the AWS config: the Pulumi program fails for a bucket with none.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Project"
+            },
+            "default": []
+          }
+        },
+        "required": [
+          "projects"
+        ],
+        "additionalProperties": false
+      },
+      "Sync": {
+        "title": "Sync",
+        "description": "`SYNC`: how an intake run registers a batch's files.",
+        "type": "object",
+        "properties": {
+          "files_per_batch": {
+            "title": "Files per Map batch",
+            "description": "Files each sync Lambda invocation indexes, a batch of the Distributed Map; 1: one file per invocation. At most 100, so that a batch's items fit the Map's input to one invocation. Tune `files_per_batch` and `max_concurrency` together by measuring a large batch.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 25
+          },
+          "max_concurrency": {
+            "title": "Concurrent sync Lambdas",
+            "description": "Sync Lambdas running at once for one sidecar: the Distributed Map's `MaxConcurrency`. The Synapse API's rate is the limit.",
+            "type": "integer",
+            "minimum": 1,
+            "default": 20
+          },
+          "tolerated_failure_percentage": {
+            "title": "Tolerated failure percentage",
+            "description": "The percentage of the Map's files whose batches may fail before the Map stops starting the rest: the Distributed Map's `ToleratedFailurePercentage`. Any failed file still makes the run `FAILED`. 0: the first failed batch stops the Map.",
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100,
+            "default": 0
+          },
+          "prepare_memory_mb": {
+            "title": "Prepare memory",
+            "description": "Memory (MB) of the Prepare Lambda, which parses and validates the whole sidecar, within Lambda's range: about 4.4 KB for each file the sidecar lists, so 10240 holds about 2.3 million. A sidecar larger than a fifteenth of this memory, about 680 MiB at 10240, rejects its batch unread.",
+            "type": "integer",
+            "minimum": 128,
+            "maximum": 10240,
+            "default": 10240
+          },
+          "sync_memory_mb": {
+            "title": "Sync memory",
+            "description": "Memory (MB) of the sync Lambda, within Lambda's range. Each invocation indexes a batch of `files_per_batch` files.",
+            "type": "integer",
+            "minimum": 128,
+            "maximum": 10240,
+            "default": 1024
+          },
+          "finalize_memory_mb": {
+            "title": "Finalize memory",
+            "description": "Memory (MB) of the Finalize Lambda, which loads the whole receipt and builds the whole report, within Lambda's range.",
+            "type": "integer",
+            "minimum": 128,
+            "maximum": 10240,
+            "default": 10240
+          },
+          "run_timeout_hours": {
+            "title": "Run timeout",
+            "description": "Hours a run may take before the state machine times it out: at most 24, within the 25 hours that the run's access token lasts, since nothing refreshes it.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 24,
+            "default": 24
+          },
+          "runs_retention_days": {
+            "title": "Run files retention",
+            "description": "Days each run's files (`runs/<runId>/`: its receipt, items, Map results and outcome) are kept in the results bucket. The run's report, in Synapse, is kept for good.",
+            "type": "integer",
+            "minimum": 1,
+            "default": 365
+          }
+        },
+        "required": [
+          "files_per_batch",
+          "max_concurrency",
+          "tolerated_failure_percentage",
+          "prepare_memory_mb",
+          "sync_memory_mb",
+          "finalize_memory_mb",
+          "run_timeout_hours",
+          "runs_retention_days"
+        ],
+        "additionalProperties": false
+      },
+      "Telemetry": {
+        "title": "Telemetry",
+        "description": "`TELEMETRY`: OpenTelemetry traces of every pipeline Lambda, exported to CloudWatch through X-Ray Transaction Search, a setting of the whole account and region that `infra/deploy.sh` checks is on.",
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "description": "Whether the pipeline's Lambdas export traces.",
+            "type": "boolean",
+            "default": false
+          },
+          "redact_attributes": {
+            "title": "Redacted attributes",
+            "description": "Span and event attributes whose values are replaced with `[REDACTED]` before export. The pipeline's attributes that can identify someone are `rapid.file.path`, `rapid.file.name`, `rapid.sidecar.key` and `exception.message`. Listing `span.name` cuts every span name at its first `: `.",
+            "type": "array",
+            "items": {
+              "title": "Attribute",
+              "description": "An attribute's name. The Lambdas get the names comma-separated, so a name has no comma.",
+              "type": "string",
+              "pattern": "^[^,]+$"
+            },
+            "default": [],
+            "examples": [
+              [
+                "rapid.file.path",
+                "rapid.file.name",
+                "rapid.sidecar.key"
+              ]
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  }
+}

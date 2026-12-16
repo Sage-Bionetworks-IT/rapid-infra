@@ -1,5 +1,8 @@
 ci:
   autoupdate_schedule: monthly
+  # pre-commit.ci has no network, which cfn-lint needs for the resource schemas; the test
+  # workflow's pre-commit runs it
+  skip: [cfn-python-lint]
 
 default_language_version:
   python: python3.13
@@ -9,6 +12,8 @@ repos:
     rev: v6.0.0
     hooks:
       - id: end-of-file-fixer
+        # Skips a byte-for-byte copy: Synapse's logo (tools/copy_synapse_theme.py)
+        exclude: ^src/web/icons/.*$
       - id: mixed-line-ending
       - id: trailing-whitespace
       - id: check-json

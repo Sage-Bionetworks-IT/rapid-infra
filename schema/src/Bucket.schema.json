@@ -1,0 +1,49 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Bucket",
+  "description": "A `BUCKETS` entry: a provider's S3 bucket, created by the Pulumi program (`infra/`). The bucket's Synapse project is in `config/synapse/{env}.yaml`.",
+  "type": "object",
+  "properties": {
+    "bucket_name": {
+      "title": "Bucket name",
+      "description": "The S3 bucket's name, unique across S3, following S3's naming rules without dots. `config/synapse/{env}.yaml` refers to the bucket by this name.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$",
+      "examples": ["rapid-dev-provider-example"]
+    },
+    "service_account_id": {
+      "title": "Service account",
+      "description": "The Synapse user ID of the service account that sets up the bucket's project, written to `owner.txt`. After each deploy, CI applies the project's template with this account's token, from the environment's `SYNAPSE_SERVICE_ACCOUNT_TOKENS` secret (`infra/projects.py`). The account creates the bucket's storage locations, so only it can register file handles in them. A bucket names either a service account or a data manager (`data_manager_id`).",
+      "type": "string",
+      "pattern": "^[0-9]+$",
+      "examples": ["3631461"]
+    },
+    "data_manager_id": {
+      "title": "Data manager",
+      "description": "In the executor design, the Synapse user ID of the bucket's data manager, who takes the service account's place. It is written to `owner.txt`. The data manager creates the bucket's storage locations, so only they can register file handles in them. The apply executor sets up the bucket's project only with a run of this user. The data manager then saves the project's Upload Task as its `runAsPrincipalId`, with their own credentials (`tools/data_manager.py`). The intake executor acts as this user too, and accepts a run only when its Upload Task's `runAsPrincipalId` is this user. A data manager's bucket needs `SYNAPSE.executors`, `source_id` and `contributor_id`.",
+      "type": "string",
+      "pattern": "^[0-9]+$",
+      "examples": ["2000003"]
+    },
+    "source_id": {
+      "title": "Source",
+      "description": "A data manager's bucket only: the source the bucket is registered for. Every sidecar's `sourceId` must equal it. The Pulumi program checks the ID matches the pinned RDDC sidecar schema's `sourceId` pattern. The source ID labels every file, and names each batch's report. A batch's `batchId` is unique within its source.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9 _.+'()-]{1,256}$",
+      "examples": ["example-source-dev"]
+    },
+    "contributor_id": {
+      "title": "Contributor",
+      "description": "A data manager's bucket only: the contributor the bucket is registered for. Every sidecar's `contributorId` must equal it. The Pulumi program checks the ID matches the pinned RDDC sidecar schema's `contributorId` pattern. The contributor ID labels every file.",
+      "type": "string",
+      "examples": ["example-contributor-dev"]
+    },
+    "synapse_owners": {
+      "$ref": "#/definitions/Principals",
+      "title": "owner.txt",
+      "description": "The principals in the bucket's `owner.txt`, who may create a Synapse storage location on the bucket. The service account or data manager is always added. Synapse matches a user, or any team the user is in."
+    }
+  },
+  "required": ["bucket_name"],
+  "additionalProperties": false
+}
