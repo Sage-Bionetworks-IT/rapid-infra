@@ -1,10 +1,11 @@
 """
 Set up the Synapse projects of a Synapse template (config/synapse/{env}.yaml) on the buckets the
-CDK app deployed. CI runs this after every deploy (aws-deploy.yaml), with the deploy's outputs:
-each $ref.<Output>.<bucket_name> in the template is that output of the stack of the bucket with
-that BUCKETS bucket_name (the stack whose BucketName output it is), as a Terraform resource would
-take another's output. A project's bucket, $ref.BucketName.<bucket_name>, also names the stack
-that gives the service account.
+AWS root module (infra/aws) deployed. CI runs this after every deploy (aws-deploy.yaml), with the
+root's outputs (`tofu output -json`, which infra/deploy.sh writes to build/<env>/outputs.json):
+each $ref.<Output>.<bucket_name> in the template is that output of the provider bucket with that
+BUCKETS bucket_name: BucketName, BucketArn or SynapseServiceAccountId (bucket_outputs()). A
+project's bucket, $ref.BucketName.<bucket_name>, also names the bucket that gives the service
+account.
 
 Never create a provider's project by hand: until its upload destination is set, a new project
 stores uploads in Synapse's default S3 bucket, where RAPID data must not go. For each project,
@@ -24,12 +25,12 @@ idempotently, as the sync service account:
    (anyone shared by hand, public access) is removed, except the service account.
 5. apply_project_template(): placeholder for the rest of the project setup.
 
-It must run as the service account in the bucket stack's SynapseServiceAccountId output: only a
-storage location's creator may create file handles in it, which is what the sync does.
+It must run as the bucket's service account (its SynapseServiceAccountId): only a storage
+location's creator may create file handles in it, which is what the sync does.
 
-    cdk deploy --context env=dev --all --outputs-file cdk-outputs.json
+    infra/deploy.sh plan dev && infra/deploy.sh apply dev
     SYNAPSE_AUTH_TOKEN=<service account PAT> python tools/setup_synapse_projects.py \\
-        --template config/synapse/dev.yaml --cdk-outputs cdk-outputs.json [--project NAME]
+        --template config/synapse/dev.yaml --tofu-outputs build/dev/outputs.json [--project NAME]
 """
 
 import argparse
@@ -70,7 +71,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--template", required=True, help="config/synapse/{env}.yaml")
     parser.add_argument(
-        "--cdk-outputs", required=True, help="the JSON of cdk deploy --outputs-file"
+        "--tofu-outputs", required=True, help="the JSON of tofu output -json, of infra/aws"
     )
     parser.add_argument("--project", help="Only this project (its name in the template)")
     args = parser.parse_args(argv)
@@ -80,7 +81,7 @@ def main(argv=None) -> int:
     ]
     if args.project and not projects:
         sys.exit(f"No project '{args.project}' in {args.template}")
-    outputs = json.loads(Path(args.cdk_outputs).read_text())
+    outputs = json.loads(Path(args.tofu_outputs).read_text())
     token = os.environ.get("SYNAPSE_AUTH_TOKEN")
     if not token:
         sys.exit("Set SYNAPSE_AUTH_TOKEN to the service account's Synapse PAT")
@@ -104,18 +105,25 @@ def main(argv=None) -> int:
 
 
 def bucket_outputs(outputs: dict, bucket: str) -> dict:
-    """The outputs of the stack that deployed the bucket (its BucketName output)."""
-    stacks = [name for name, out in outputs.items() if out.get("BucketName") == bucket]
-    if len(stacks) != 1:
+    """
+    The outputs of a provider bucket, from the root's provider_buckets output: BucketName,
+    BucketArn and SynapseServiceAccountId.
+    """
+    deployed = (outputs.get("provider_buckets") or {}).get("value") or {}
+    if bucket not in deployed:
         raise SetupError(
-            f"Expected one deployed stack for bucket '{bucket}' in the CDK outputs, found "
-            f"{stacks or 'none'}: is it a BUCKETS bucket_name, and was its stack deployed?"
+            f"No provider bucket '{bucket}' in the deploy's outputs, which have "
+            f"{', '.join(sorted(deployed)) or 'none'}: is it a BUCKETS bucket_name?"
         )
-    return outputs[stacks[0]]
+    return {
+        "BucketName": bucket,
+        "BucketArn": deployed[bucket]["arn"],
+        "SynapseServiceAccountId": deployed[bucket]["service_account_id"],
+    }
 
 
 def resolve_refs(value, outputs: dict):
-    """The value with every $ref.<Output>.<bucket_name> in it replaced by that stack output."""
+    """The value with every $ref.<Output>.<bucket_name> in it replaced by that bucket's output."""
     if isinstance(value, dict):
         return {key: resolve_refs(item, outputs) for key, item in value.items()}
     if isinstance(value, list):
@@ -123,13 +131,13 @@ def resolve_refs(value, outputs: dict):
     ref = parse_ref(value)
     if ref is None:
         return value
-    stack = bucket_outputs(outputs, ref.bucket)
-    if ref.output not in stack:
+    bucket = bucket_outputs(outputs, ref.bucket)
+    if ref.output not in bucket:
         raise SetupError(
-            f"{value}: the stack of bucket '{ref.bucket}' has no output '{ref.output}' "
-            f"(it has {', '.join(sorted(stack))})"
+            f"{value}: bucket '{ref.bucket}' has no output '{ref.output}' "
+            f"(it has {', '.join(sorted(bucket))})"
         )
-    return stack[ref.output]
+    return bucket[ref.output]
 
 
 def setup_project(syn, current_user: str, project: dict, bucket: dict) -> dict:

@@ -1,35 +1,30 @@
-# AWS resources (the CDK app). Loaded for every environment, then deep-merged with
-# config/aws/{env}.yaml: env wins, nested mappings merge key by key (an env file only lists the
-# keys it changes), lists are replaced. Synapse resources are in config/synapse/{env}.yaml.
+# AWS resources (the OpenTofu root module infra/aws). This file is loaded for every environment,
+# then deep-merged with config/aws/{env}.yaml: the env file wins, nested mappings merge key by
+# key (an env file only lists the keys it changes), and lists are replaced. Synapse resources are
+# in config/synapse/{env}.yaml. schema/src/AwsConfig.schema.json describes every key.
 
-# Stack names are {PROJECT_NAME}-{env}-pipeline and {PROJECT_NAME}-{env}-bucket-{bucket_name}
-PROJECT_NAME: rapid
-
+# Tags added to every resource
 TAGS:
   CostCenter: RAPID - ARPA-H - BP01 / 126500
 
-# Tags added to the provider buckets only (where contributed data is stored). Vanta reads
-# these to classify the data. S3 tag values may only use letters, digits, spaces and + - = . _ : / @
+# Tags added to every bucket, which holds contributed data or the file paths that describe it,
+# and to the audit trail. Vanta reads these to classify the data. S3 tag values may only use
+# letters, digits, spaces and + - = . _ : / @
 DATA_STORE_TAGS:
   VantaContainsUserData: "true"
   VantaUserDataStored: Data provider contributions that can contain controlled access data
 
 SYNAPSE:
-  # Synapse's AWS account; it reads/writes the bucket for Synapse uploads and downloads.
-  # https://help.synapse.org/docs/Custom-Storage-Locations.2048327803.html
-  aws_account_id: "325565585839"
-  # The Synapse user the sync Lambda logs in as (its PAT is in the pipeline stack's secret). It
-  # is added to every bucket's owner.txt, since it must create the storage locations, and each
-  # bucket stack outputs it for tools/setup_synapse_projects.py, which must run as this user
-  # (its PAT is also the SYNAPSE_AUTH_TOKEN GitHub secret).
-  service_account_id: ""
+  # The Synapse stacks' AWS accounts, which read/write the buckets for Synapse uploads and
+  # downloads. https://help.synapse.org/docs/Custom-Storage-Locations.2048327803.html
+  aws_account_ids: ["325565585839"]
 
 SYNC:
-  # The completion sentinel: uploading {folder}/sidecar.json syncs everything under {folder}/
+  # The completion sentinel: uploading {folder}/sidecar.json indexes everything under {folder}/
   sidecar_filename: sidecar.json
   # Per-file sync Lambdas running at once for one sidecar (Synapse API rate is the limit)
   max_concurrency: 10
-  # Percentage of a folder's files allowed to fail before the execution fails (0: any failure)
+  # Percentage of a folder's files allowed to fail before the run fails (0: any failure)
   tolerated_failure_percentage: 0
   # Days the per-run result files are kept in the results bucket
   results_retention_days: 90
@@ -38,11 +33,19 @@ SYNC:
 # subscription email once. Leave empty for no email.
 ALARM_EMAIL: ""
 
-# Every Lambda function gets an Errors alarm (required by Vanta). It emails ALARM_EMAIL
-# when a function has at least this many errors in 5 minutes.
+# Every Lambda function gets an Errors alarm (required by Vanta). It emails ALARM_EMAIL when a
+# function has at least this many errors in 5 minutes.
 LAMBDA_ERROR_ALARMS:
   errors_per_5_minutes: 1
 
-# Synapse-connected buckets. One stack per entry; see config/aws/dev.yaml for the fields. Each
-# one's Synapse project is in config/synapse/{env}.yaml.
+# The provider buckets' audit trail: CloudTrail's record of every read and write of their
+# objects, in an Object Lock bucket
+AUDIT:
+  # GOVERNANCE, or COMPLIANCE, which no one can undo
+  object_lock_mode: GOVERNANCE
+  # Days each log file is locked and kept: 90 to 36500
+  retention_days: 365
+
+# Synapse-connected buckets; config/aws/example.yaml explains the fields. Each one's Synapse
+# project is in config/synapse/{env}.yaml.
 BUCKETS: []

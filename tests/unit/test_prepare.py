@@ -24,6 +24,7 @@ class FakeS3:
 def env(monkeypatch):
     monkeypatch.setenv("SIDECAR_FILENAME", "sidecar.json")
     monkeypatch.setenv("BUCKET_PROJECTS", json.dumps({"provider-a": "RAPID A"}))
+    monkeypatch.setenv("BUCKET_PAT_SECRETS", json.dumps({"provider-a": "rapid-test-synapse-pat-3"}))
 
 
 def _event(key, bucket="provider-a"):
@@ -37,13 +38,18 @@ def test_valid_sidecar(monkeypatch):
         "prefix": "batch1/",
         "sidecar_key": "batch1/sidecar.json",
         "project_name": "RAPID A",
+        "pat_secret": "rapid-test-synapse-pat-3",
     }
 
 
-def test_project_comes_from_config_not_sidecar(monkeypatch):
-    body = json.dumps({"synapse_project_name": "Someone else's project"}).encode()
+def test_project_and_service_account_come_from_config_not_sidecar(monkeypatch):
+    body = json.dumps(
+        {"synapse_project_name": "Someone else's project", "pat_secret": "another account's"}
+    ).encode()
     monkeypatch.setattr(prepare, "s3", FakeS3({("provider-a", "b/sidecar.json"): body}))
-    assert prepare.handler(_event("b/sidecar.json"), None)["project_name"] == "RAPID A"
+    result = prepare.handler(_event("b/sidecar.json"), None)
+    assert result["project_name"] == "RAPID A"
+    assert result["pat_secret"] == "rapid-test-synapse-pat-3"
 
 
 def test_url_encoded_key_falls_back_to_decoded(monkeypatch):

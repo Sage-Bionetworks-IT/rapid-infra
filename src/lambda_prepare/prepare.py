@@ -1,13 +1,13 @@
 """
 First step of a sync execution: turn a sidecar's S3 "Object Created" event into the folder to
-sync and its Synapse project.
+sync, its Synapse project and the secret of the token of the bucket's service account.
 
 Input (the EventBridge event's detail):  {"bucket": {"name": ...}, "object": {"key": ...}, ...}
-Output: {"bucket", "prefix", "sidecar_key", "project_name"}
+Output: {"bucket", "prefix", "sidecar_key", "project_name", "pat_secret"}
 
-The project comes from config (BUCKET_PROJECTS: bucket → project name), never from the
-sidecar: anyone who can write to the bucket could otherwise point the service account at any
-project it can edit.
+The project and the secret come from config (BUCKET_PROJECTS: bucket → project name;
+BUCKET_PAT_SECRETS: bucket → secret name), never from the sidecar: anyone who can write to the
+bucket could otherwise point a service account at any project it can edit.
 """
 
 import json
@@ -32,6 +32,7 @@ def handler(event, _context):
     key = event["object"]["key"]
     sidecar_name = os.environ["SIDECAR_FILENAME"]
     projects = json.loads(os.environ["BUCKET_PROJECTS"])
+    pat_secrets = json.loads(os.environ["BUCKET_PAT_SECRETS"])
 
     if bucket not in projects:
         raise InvalidSidecarError(f"Bucket '{bucket}' has no Synapse project configured")
@@ -55,6 +56,7 @@ def handler(event, _context):
         "prefix": key.rpartition("/")[0] + "/",
         "sidecar_key": key,
         "project_name": projects[bucket],
+        "pat_secret": pat_secrets[bucket],
     }
     logger.info(json.dumps({"event": "sync_prepared", **result}))
     return result

@@ -4,15 +4,23 @@ import json
 import pytest
 import yaml
 
-from src.utils import _deep_merge, load_context_config, validate_config
+from src.utils import VALID_ENVS, _deep_merge, load_context_config, validate_config
 
 VALID = {
-    "PROJECT_NAME": "rapid",
-    "SYNAPSE": {"aws_account_id": "325565585839", "service_account_id": "1234567"},
-    "SYNC": {"sidecar_filename": "sidecar.json"},
+    "AWS_ACCOUNT": "111111111111",
+    "SYNAPSE": {"aws_account_ids": ["325565585839"]},
+    "SYNC": {
+        "sidecar_filename": "sidecar.json",
+        "max_concurrency": 10,
+        "tolerated_failure_percentage": 0,
+        "results_retention_days": 90,
+    },
+    "ALARM_EMAIL": "",
+    "LAMBDA_ERROR_ALARMS": {"errors_per_5_minutes": 1},
+    "AUDIT": {"object_lock_mode": "GOVERNANCE", "retention_days": 365},
     "BUCKETS": [
-        {"bucket_name": "rapid-test-a"},
-        {"bucket_name": "rapid-test-b"},
+        {"bucket_name": "rapid-test-a", "service_account_id": "3000001"},
+        {"bucket_name": "rapid-test-b", "service_account_id": "3000001"},
     ],
 }
 
@@ -61,7 +69,7 @@ class TestLoadContextConfig:
     @pytest.mark.parametrize("env", ["dev", "prod", "sandbox"])
     def test_repo_configs_load(self, env):
         config = load_context_config(env)
-        assert config["PROJECT_NAME"] == "rapid"
+        assert config["TAGS"]["CostCenter"]
 
     @pytest.mark.parametrize("invalid_env", ["stage", "production", "development", ""])
     def test_invalid_environment_rejected(self, invalid_env):
@@ -88,15 +96,15 @@ class TestLoadContextConfig:
         assert load_context_config("dev", str(tmp_path)) == data
 
     def test_base_config_deep_merging(self, tmp_path):
+        _write(tmp_path / "base.yaml", {**VALID, "ALARM_EMAIL": "base@example.org"})
         _write(
-            tmp_path / "base.yaml",
-            {**VALID, "SHARED": "from_base", "NESTED": {"concurrency": 10, "retention": 90}},
+            tmp_path / "dev.yaml",
+            {"ALARM_EMAIL": "dev@example.org", "SYNC": {"max_concurrency": 5}},
         )
-        _write(tmp_path / "dev.yaml", {"SHARED": "from_env", "NESTED": {"concurrency": 5}})
         assert load_context_config("dev", str(tmp_path)) == {
             **VALID,
-            "SHARED": "from_env",
-            "NESTED": {"concurrency": 5, "retention": 90},
+            "ALARM_EMAIL": "dev@example.org",
+            "SYNC": {**VALID["SYNC"], "max_concurrency": 5},
         }
 
     def test_no_base_config(self, tmp_path):
@@ -122,7 +130,7 @@ class TestLoadContextConfig:
 
     def test_merged_config_is_validated(self, tmp_path):
         _write(tmp_path / "dev.yaml", {"TAGS": {}})
-        with pytest.raises(ValueError, match="Missing config key PROJECT_NAME"):
+        with pytest.raises(ValueError, match="'AWS_ACCOUNT' is a required property"):
             load_context_config("dev", str(tmp_path))
 
 
@@ -130,22 +138,18 @@ def test_valid_config_passes():
     validate_config(copy.deepcopy(VALID))
 
 
-def test_missing_project_name_rejected():
-    with pytest.raises(ValueError, match="Missing config key PROJECT_NAME"):
-        validate_config({})
-
-
 @pytest.mark.parametrize(
     "changes, message",
     [
         ({"BUCKETS__1__bucket_name": "rapid-test-a"}, "used by another bucket"),
-        ({"BUCKETS__0__bucket_name": "Not_A_Bucket"}, "must match"),
-        ({"BUCKETS__0__bucket_name": "rapid.test.a"}, "must match"),  # dots break stack names
-        ({"BUCKETS__0__synapse_owner_ids": ["jdoe"]}, "not a numeric Synapse ID"),
-        ({"BUCKETS__0__s3_user_arns": "arn:aws:iam::1:root"}, "must be a list"),
-        ({"SYNAPSE__service_account_id": "TODO"}, "service_account_id"),
-        ({"SYNC__sidecar_filename": "a/sidecar.json"}, "sidecar_filename"),
-        ({"AWS_ACCOUNT": "dnt-dev"}, "12-digit"),
+        ({"BUCKETS__0__bucket_name": "Not_A_Bucket"}, "does not match"),
+        # A dot is $ref.BucketName.<bucket_name>'s separator
+        ({"BUCKETS__0__bucket_name": "rapid.test.a"}, "does not match"),
+        ({"BUCKETS__0__service_account_id": "TODO"}, "does not match"),
+        ({"BUCKETS__0__synapse_owners": {"team_ids": ["jdoe"]}}, "is not of type 'integer'"),
+        ({"SYNC__sidecar_filename": "a/sidecar.json"}, "does not match"),
+        ({"AWS_ACCOUNT": "dnt-dev"}, "does not match"),
+        ({"BUCKETS__0__versioned": False}, "'versioned' was unexpected"),
     ],
 )
 def test_invalid_config_rejected(changes, message):
@@ -153,8 +157,10 @@ def test_invalid_config_rejected(changes, message):
         validate_config(_with(**changes))
 
 
-def test_missing_bucket_field_rejected():
-    config = copy.deepcopy(VALID)
-    del config["BUCKETS"][0]["bucket_name"]
-    with pytest.raises(ValueError, match=r"BUCKETS\[0\].bucket_name is required"):
-        validate_config(config)
+def test_no_service_account_serves_two_environments():
+    # One account may serve many buckets, all of one environment
+    envs = {}
+    for env in sorted(VALID_ENVS):
+        for bucket in load_context_config(env)["BUCKETS"]:
+            envs.setdefault(bucket["service_account_id"], set()).add(env)
+    assert {account: e for account, e in envs.items() if len(e) > 1} == {}

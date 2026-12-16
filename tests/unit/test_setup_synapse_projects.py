@@ -167,17 +167,32 @@ def syn(monkeypatch):
 
 # As in the template
 PROJECT = {"name": "RAPID A", "bucket": "$ref.BucketName.rapid-test-a"}
-# The bucket stacks' outputs
-BUCKET = {"BucketName": "rapid-test-a", "SynapseServiceAccountId": SERVICE_ACCOUNT}
-BUCKET_B = {**BUCKET, "BucketName": "rapid-test-b"}
+# A provider bucket's outputs (bucket_outputs())
+BUCKET = {
+    "BucketName": "rapid-test-a",
+    "BucketArn": "arn:aws:s3:::rapid-test-a",
+    "SynapseServiceAccountId": SERVICE_ACCOUNT,
+}
+BUCKET_B = {**BUCKET, "BucketName": "rapid-test-b", "BucketArn": "arn:aws:s3:::rapid-test-b"}
+
+
+def _outputs(*buckets):
+    """The AWS root's outputs, as tofu output -json writes them, of these buckets."""
+    value = {
+        b["BucketName"]: {"arn": b["BucketArn"], "service_account_id": b["SynapseServiceAccountId"]}
+        for b in buckets
+    }
+    return {"provider_buckets": {"sensitive": False, "type": "object", "value": value}}
+
+
 PROJECT_B = {"name": "RAPID B", "bucket": "$ref.BucketName.rapid-test-b"}
 
 
 def _files(tmp_path, projects, outputs):
-    template, cdk_outputs = tmp_path / "synapse.yaml", tmp_path / "cdk-outputs.json"
+    template, tofu_outputs = tmp_path / "synapse.yaml", tmp_path / "outputs.json"
     template.write_text(yaml.safe_dump({"projects": projects}))
-    cdk_outputs.write_text(json.dumps(outputs))
-    return ["--template", str(template), "--cdk-outputs", str(cdk_outputs)]
+    tofu_outputs.write_text(json.dumps(outputs))
+    return ["--template", str(template), "--tofu-outputs", str(tofu_outputs)]
 
 
 def test_creates_the_project_on_the_deployed_bucket_with_the_sts_shim(syn):
@@ -296,35 +311,23 @@ def test_name_taken_by_an_invisible_project(syn):
     assert syn.projects == {}
 
 
-def test_must_run_as_the_bucket_stacks_service_account(syn):
+def test_must_run_as_the_buckets_service_account(syn):
     with pytest.raises(setup.SetupError, match="not the service account 1234567"):
         setup.setup_project(syn, "7654321", PROJECT, BUCKET)
     assert syn.projects == {}
 
 
-@pytest.mark.parametrize(
-    "outputs",
-    [
-        {},  # not deployed
-        {"rapid-dev-bucket-rapid-test-b": BUCKET_B},  # another bucket
-        {"rapid-dev-bucket-rapid-test-a": BUCKET, "other": BUCKET},  # ambiguous
-    ],
-)
-def test_bucket_outputs_need_exactly_one_bucket_stack(outputs):
-    with pytest.raises(setup.SetupError, match="one deployed stack for bucket 'rapid-test-a'"):
+@pytest.mark.parametrize("outputs", [{}, _outputs(), _outputs(BUCKET_B)])
+def test_bucket_outputs_need_the_bucket_deployed(outputs):
+    with pytest.raises(setup.SetupError, match="No provider bucket 'rapid-test-a'"):
         setup.bucket_outputs(outputs, "rapid-test-a")
 
 
-def test_bucket_outputs_ignore_other_stacks():
-    outputs = {
-        "rapid-dev-bucket-rapid-test-a": BUCKET,
-        "rapid-dev-bucket-rapid-test-b": BUCKET_B,
-        "rapid-dev-pipeline": {},  # no BucketName
-    }
-    assert setup.bucket_outputs(outputs, "rapid-test-a") == BUCKET
+def test_bucket_outputs_of_one_bucket_among_several():
+    assert setup.bucket_outputs(_outputs(BUCKET, BUCKET_B), "rapid-test-a") == BUCKET
 
 
-OUTPUTS = {"rapid-dev-bucket-rapid-test-a": BUCKET, "rapid-dev-bucket-rapid-test-b": BUCKET_B}
+OUTPUTS = _outputs(BUCKET, BUCKET_B)
 
 
 def test_resolve_refs_anywhere():
@@ -342,12 +345,12 @@ def test_resolve_refs_anywhere():
 
 
 def test_resolve_refs_unknown_output():
-    with pytest.raises(setup.SetupError, match="no output 'BucketArn'"):
-        setup.resolve_refs("$ref.BucketArn.rapid-test-a", OUTPUTS)
+    with pytest.raises(setup.SetupError, match="no output 'QueueUrl'"):
+        setup.resolve_refs("$ref.QueueUrl.rapid-test-a", OUTPUTS)
 
 
 def test_resolve_refs_undeployed_bucket():
-    with pytest.raises(setup.SetupError, match="one deployed stack for bucket 'rapid-test-c'"):
+    with pytest.raises(setup.SetupError, match="No provider bucket 'rapid-test-c'"):
         setup.resolve_refs("$ref.BucketName.rapid-test-c", OUTPUTS)
 
 
@@ -357,7 +360,7 @@ def test_main_sets_up_every_project_and_writes_the_job_summary(syn, monkeypatch,
     args = _files(
         tmp_path,
         [PROJECT, PROJECT_B],
-        {"rapid-dev-bucket-rapid-test-a": BUCKET, "rapid-dev-bucket-rapid-test-b": BUCKET_B},
+        _outputs(BUCKET, BUCKET_B),
     )
 
     assert setup.main(args) == 0
@@ -372,18 +375,14 @@ def test_main_sets_up_every_project_and_writes_the_job_summary(syn, monkeypatch,
 
 
 def test_main_continues_past_a_failing_project_and_fails(syn, tmp_path):
-    # RAPID A's bucket stack was not deployed
-    args = _files(
-        tmp_path,
-        [PROJECT, PROJECT_B],
-        {"rapid-dev-bucket-rapid-test-b": BUCKET_B},
-    )
+    # RAPID A's bucket was not deployed
+    args = _files(tmp_path, [PROJECT, PROJECT_B], _outputs(BUCKET_B))
 
     assert setup.main(args) == 1
     assert set(syn.projects) == {"RAPID B"}
 
 
 def test_main_project_filter(syn, tmp_path):
-    args = _files(tmp_path, [PROJECT], {"rapid-dev-bucket-rapid-test-a": BUCKET})
+    args = _files(tmp_path, [PROJECT], _outputs(BUCKET))
     with pytest.raises(SystemExit, match="No project 'RAPID Z'"):
         setup.main(args + ["--project", "RAPID Z"])

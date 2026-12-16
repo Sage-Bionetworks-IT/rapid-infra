@@ -1,7 +1,7 @@
 # rapid-infra
 
 This is the RAPID infra repo, where we deploy the AWS resources needed for RAPID at scale, with
-the AWS CDK (Python).
+[OpenTofu](https://opentofu.org/) (`infra/aws`).
 
 RAPID data ingestion into Synapse is one of the resources deployed here. Each data provider gets
 its own S3 bucket, connected to its own Synapse project. Providers upload a folder of files,
@@ -19,31 +19,37 @@ provider (contribute.py, STS credentials from <project>/sts)
   uploads        s3://<provider-bucket>/<folder>/...files...
   then writes    s3://<provider-bucket>/<folder>/sidecar.json   ← written LAST
   → S3 "Object Created" → EventBridge rule (*/sidecar.json, configured buckets only)
-    → Step Functions  rapid-{env}-pipeline
-        Prepare         validate the sidecar, take the bucket's Synapse project (from config)
-        ResolveStorage  look up the project and its (non-STS) storage location on the bucket
-                        (set up after each deploy by tools/setup_synapse_projects.py, never here)
+    → Step Functions  rapid-{env}-sync
+        Prepare         validate the sidecar, take the bucket's Synapse project and its service
+                        account's token secret (from config)
+        ResolveStorage  look up the project and its (non-STS) storage location on the bucket,
+                        as the service account (set up after each deploy by
+                        tools/setup_synapse_projects.py, never here)
         SyncFiles       Distributed Map over every object under <folder>/
-                          → sync Lambda per object: Synapse folders for the key's path,
-                            then an external S3 file handle + File entity, at
+                          → sync Lambda per object, as the service account: Synapse folders for
+                            the key's path, then an external S3 file handle + File entity, at
                             <project>/<folder>/... (the same path as in S3)
-    → per-file results in the results bucket; a failed execution emails ALARM_EMAIL
+    → per-file results in the results bucket; a failed run emails ALARM_EMAIL
 ```
 
 The skeleton follows Sage IT's
 [aws-cdk-ecs-infra-template](https://github.com/Sage-Bionetworks-IT/aws-cdk-ecs-infra-template)
 (config loading, CI workflows, pre-commit, dev container), without its ECS stacks.
 
-AWS CDK projects need each account
-[bootstrapped](https://docs.aws.amazon.com/cdk/v2/guide/getting_started.html#getting_started_bootstrap)
-before deployment; Sage IT bootstraps every account in the AWS Organization when creating it.
+## What it deploys
 
-## Stacks
+`infra/aws` is one OpenTofu root module, applied once per environment. Its state is in the
+environment's state bucket, encrypted with the environment's state key (`infra/state.yaml`).
 
-| Stack | Purpose |
+| Resources | Purpose |
 |---|---|
-| `rapid-{env}-bucket-{bucket_name}` | One per `BUCKETS` entry: the provider's bucket, with Synapse's AWS account and the provider's ARNs in its bucket policy, `owner.txt`, CORS, EventBridge notifications and `DATA_STORE_TAGS`. Retained on stack deletion. Its Synapse project is set up after the deploy (below) |
-| `rapid-{env}-pipeline` | The sidecar rule, state machine, Prepare and Sync Lambdas, Synapse PAT secret, results bucket and alarms. Shared by all buckets |
+| Each `BUCKETS` entry's bucket (`main.tf`, `modules/hardened-bucket`) | The provider's bucket: Block Public Access, owner-enforced objects, SSE-S3, versioning and TLS only, with Synapse's AWS accounts in its bucket policy, the STS session limits, `owner.txt`, CORS and `DATA_STORE_TAGS`. Its Synapse project is set up after the deploy (below) |
+| The audit trail (`audit.tf`) | The CloudTrail trail `rapid-{env}-audit` of every read and write of the provider buckets' objects, in the Object Lock bucket `rapid-{env}-audit-{account}` |
+| The sync pipeline (`pipeline.tf`, `modules/sync-pipeline`) | The sidecar rule and its DLQ, the state machine, the Prepare, ResolveStorage and Sync Lambdas, each service account's token secret, the results bucket and the alarms. Shared by all buckets |
+
+Every resource is kept in AWS when config drops it (`lifecycle { destroy = false }`): a retired
+provider's bucket keeps its data, hardening and `owner.txt`. Adding a bucket back after that
+needs an `import` block, as `infra/aws/imports.tf` has for dev's bucket.
 
 Adding a provider is a config change: a `BUCKETS` entry in `config/aws/{env}.yaml` and its
 project in `config/synapse/{env}.yaml`.
@@ -51,24 +57,24 @@ project in `config/synapse/{env}.yaml`.
 ### The provider's Synapse project
 
 Never create a provider's Synapse project by hand: until its upload destination is set, a new
-project stores uploads in Synapse's default S3 bucket, where RAPID data must not go. The CDK app
+project stores uploads in Synapse's default S3 bucket, where RAPID data must not go. OpenTofu
 deploys the AWS resources; the Synapse resources are declared separately, in
-`config/synapse/{env}.yaml`, and set up from the deploy's outputs, the way a Terraform resource
-would take another's output:
+`config/synapse/{env}.yaml`, and set up from the deploy's outputs:
 
 ```
 config/aws/dev.yaml           BUCKETS: [{bucket_name: rapid-dev-provider-example, ...}]
-  → cdk deploy --all --outputs-file cdk-outputs.json
-      {"rapid-dev-bucket-rapid-dev-provider-example":
-        {"BucketName": "rapid-dev-provider-example", "SynapseServiceAccountId": "..."}}
+  → infra/deploy.sh apply dev   (writes build/dev/outputs.json, tofu output -json)
+      {"provider_buckets": {"value": {"rapid-dev-provider-example":
+        {"arn": "arn:aws:s3:::rapid-dev-provider-example", "service_account_id": "..."}}}}
 config/synapse/dev.yaml       projects: [{name: RAPID dev provider example,
                                             bucket: $ref.BucketName.rapid-dev-provider-example}]
-  → tools/setup_synapse_projects.py --template config/synapse/dev.yaml --cdk-outputs cdk-outputs.json
+  → tools/setup_synapse_projects.py --template config/synapse/dev.yaml \
+      --tofu-outputs build/dev/outputs.json
 ```
 
-After every deploy, CI's `synapse-setup` job (`aws-deploy.yaml`) runs the script with the deploy
-job's outputs (an artifact; the job needs no AWS credentials). For each project, idempotently,
-as the service account (the bucket stack's `SynapseServiceAccountId` output):
+After every deploy, CI's `apply` job (`aws-deploy.yaml`) runs the script with the deploy's
+outputs. For each project, idempotently, as the bucket's service account (its
+`service_account_id`, the `SynapseServiceAccountId` output):
 
 1. Finds the project by name, or creates it. Renaming it in the template makes a new project,
    so rename it in Synapse first.
@@ -90,7 +96,7 @@ as the service account (the bucket stack's `SynapseServiceAccountId` output):
 
 The job summary lists each project's ID, bucket, upload location and STS folder; the log also
 has each project's `contribute.py` command for its provider. A project that fails (say,
-its bucket stack is missing from the outputs) does not stop the others; fix it and use "Re-run
+its bucket is missing from the outputs) does not stop the others; fix it and use "Re-run
 failed jobs".
 
 ### Alarms
@@ -106,60 +112,59 @@ Every alarm emails `ALARM_EMAIL` (set in config; confirm the SNS subscription em
 
 Things to know when changing them:
 
-- **Lambda alarms are automatic.** `LambdaErrorAlarms` (`src/alarms.py`, applied in `app.py`)
-  adds one to every Lambda function in every stack, including functions CDK creates for you. A
-  new function needs no code change.
+- **Each Lambda function has its alarm** (`aws_cloudwatch_metric_alarm.function_errors`,
+  `infra/aws/modules/sync-pipeline`). A new function needs one too.
 - **A threshold of 1 is noisy on purpose.** A Sync error emails even if Step Functions retries
   it and the retry succeeds.
-- **New SQS queue? Add an age alarm.** Call `dlq_age_alarm()` (`src/alarms.py`). Vanta wants
-  every queue to have an `ApproximateAgeOfOldestMessage` alarm at 5000 s or less.
-- **Don't add a `label` to an alarm's metric.** CDK then writes it as a math alarm, and Vanta
-  doesn't recognize it.
-- The SNS topic lives in the pipeline stack. Bucket stacks import it, but the pipeline doesn't
-  depend on them, so bucket stacks can still be added and removed freely.
+- **New SQS queue? Add an age alarm.** Vanta wants every queue to have an
+  `ApproximateAgeOfOldestMessage` alarm at 5000 s or less, as `sidecar_dlq_age` is.
+- **Keep each alarm a plain metric alarm** (a top-level metric name and dimensions): Vanta
+  doesn't recognize a metric math alarm.
 
 ### Data classification tags
 
-`DATA_STORE_TAGS` (`config/aws/base.yaml`) are added to each provider bucket, and nothing else.
-Vanta reads them to know the bucket holds user data. S3 tag values may only use letters, digits,
-spaces and `+ - = . _ : / @`.
+`DATA_STORE_TAGS` (`config/aws/base.yaml`) are added to every bucket, each of which holds
+contributed data or the file paths that describe it, and to the audit trail. Vanta reads them to
+know the bucket holds user data. S3 tag values may only use letters, digits, spaces and
+`+ - = . _ : / @`.
 
 ## Configuration
 
 Config is split by the system it configures:
 
-- `config/aws/` (the CDK app): `base.yaml` is always loaded, then deep-merged with the
+- `config/aws/` (`infra/aws`): `base.yaml` is always loaded, then deep-merged with the
   environment's `config/aws/{env}.yaml` (`.yml` or `.json` also work, one file per env): the env
   file wins, nested mappings merge key by key so an env file only lists the keys it changes, and
-  lists are replaced. Synth validates the result, and fails on bad IDs or duplicate bucket names.
+  lists are replaced. `src/tfvars.py` validates the result against the JSON Schema
+  `schema/src/AwsConfig.schema.json`, which describes every key, and renders it as the root
+  module's variables. `config/aws/example.yaml` annotates a bucket's keys.
 - `config/synapse/{env}.yaml` (`tools/setup_synapse_projects.py`): one project per bucket,
-  referring to its bucket's stack. `$ref.<Output>.<bucket_name>` is a CloudFormation output
-  (`BucketName`, `BucketArn`, `SynapseServiceAccountId`) of the stack of that `BUCKETS`
+  referring to its bucket. `$ref.<Output>.<bucket_name>` is an output (`BucketName`,
+  `BucketArn`, `SynapseServiceAccountId`) of the provider bucket with that `BUCKETS`
   `bucket_name`, resolved from the deploy's outputs. A project's `bucket` must be
   `$ref.BucketName.<bucket_name>`. A unit test checks every reference names a bucket in the AWS
   config.
 
 ```yaml
 # config/aws/dev.yaml
+AWS_ACCOUNT: "576802370683"          # a deploy with credentials for any other account fails
 BUCKETS:
-  - bucket_name: rapid-dev-provider-example  # globally unique; also the stack name suffix
-    synapse_owner_ids: []            # owner.txt; the service account is always added
-    s3_user_arns: []                 # optional: IAM principals with read/write (not needed with STS)
-    s3_admin_arns: []
-    deny_delete_arns: []
-    versioned: false
+  - bucket_name: rapid-dev-provider-example  # globally unique
+    service_account_id: "3631461"    # sets up the project; the sync pipeline signs in as it
+    synapse_owners:                  # owner.txt; the service account is always added
+      team_ids: [3627882]
 
 # config/synapse/dev.yaml
 projects:
   - name: RAPID dev provider example # Synapse project names are global
-    bucket: $ref.BucketName.rapid-dev-provider-example  # the BucketName output of its stack
+    bucket: $ref.BucketName.rapid-dev-provider-example  # the BUCKETS entry with this bucket_name
     sts_folder: sts                  # optional: the STS shim folder's name in the project
     acl:                             # optional: the project's sharing settings, exactly
       - principal_id: 3629180        # a Synapse team or user ID
         permission: edit             # view, download, edit, edit_delete or admin
 ```
 
-`owner.txt` (`synapse_owner_ids`) lists who may register a storage location on the bucket, the
+`owner.txt` (`synapse_owners`) lists who may register a storage location on the bucket, the
 service account always among them. Providers do not need to be in it: they only use the service
 account's locations (Synapse uploads, STS credentials), which takes permission on the project,
 not ownership of the bucket.
@@ -195,9 +200,11 @@ note:
   `acl = bucket-owner-full-control`). Synapse's STS policy requires it; it is a no-op on our
   buckets, which own every object (`BucketOwnerEnforced`), but writes without it are denied.
   No bucket setting can supply it.
-- Credentials last 12 hours and cover the **whole bucket**: anywhere can be written, and an
-  overwrite or delete of an already-indexed file leaves Synapse pointing at changed or missing
-  data.
+- **Every write that creates an object needs `If-None-Match: *`** (`aws s3api put-object
+  --if-none-match '*'`, boto3 `IfNoneMatch="*"`; for a multipart upload, on its completion). The
+  bucket refuses a write without it, so no upload replaces an object, and S3 answers 412 where
+  the key exists. Upload credentials cannot read or delete an object either.
+- Credentials last 12 hours and cover the **whole bucket**: any new key can be written.
 - Write the sidecar last.
 - Do not upload through the Synapse website into the `sts` folder: those files would land at
   keys Synapse chooses and live in the shim, not the index.
@@ -221,8 +228,9 @@ every file in the folder is uploaded.
   from config, never from the sidecar, so a provider cannot index into another project.
 - Everything under `<folder>/` is synced, including subfolders. Sidecars and folder markers are
   skipped.
-- Re-uploading the sidecar re-runs the folder. Files with an unchanged MD5 are left alone; a
-  changed file becomes a new version of its Synapse entity.
+- A folder is indexed once, when its sidecar arrives: the bucket refuses an upload that would
+  replace an object, the sidecar included. A file with an unchanged MD5 is left alone; a changed
+  file (written by another route) becomes a new version of its Synapse entity.
 - Deleting from S3 does **not** delete from Synapse.
 
 ## Indexing code
@@ -237,105 +245,127 @@ module docstring lists what changed.
 
 ## Development
 
-The repo has a [dev container](https://containers.dev/) (`.devcontainer/`) with Python, Node,
-the AWS CLI and the CDK CLI; open the folder in it from VS Code ("Dev Containers: Open Folder in
-Container...") or in a GitHub Codespace. Outside it, `./tools/setup.sh` installs the CDK CLI,
-creates `.venv` and installs the pre-commit hooks, or by hand:
+The repo has a [dev container](https://containers.dev/) (`.devcontainer/`) with Python and the
+AWS CLI; its `./tools/setup.sh` installs OpenTofu (`.opentofu-version`) and tflint, each checked
+against a pinned SHA-256, creates `.venv` and installs the pre-commit hooks. Open the folder in it
+from VS Code ("Dev Containers: Open Folder in Container...") or in a GitHub Codespace. Outside it,
+run `./tools/setup.sh`, or by hand:
 
 ```console
 uv venv --python 3.13 .venv && source .venv/bin/activate   # or python3.13 -m venv .venv
 pip install -r requirements.txt -r requirements-dev.txt
-pre-commit install
+pre-commit install                       # needs tofu and tflint on PATH, and tflint --init
 
+tofu -chdir=infra/aws init -backend=false -lockfile=readonly
+tofu -chdir=infra/aws test               # the root module's tests, with a mock AWS provider
 python -m pytest tests/ -v               # unit tests, no Docker or AWS needed
-cdk synth --context env=dev              # needs Docker: bundles the sync Lambda for arm64
 pre-commit run --all-files
 ```
 
-The CDK CLI must be at least as new as `aws-cdk-lib` in `requirements.txt`
-(`npx aws-cdk@latest synth ...` works if a global install is older).
+The OpenTofu version is pinned (`infra/aws/versions.tf`, `.opentofu-version`), as are the aws
+provider and its hashes (`infra/aws/.terraform.lock.hcl`). Upgrading the provider means
+`tofu -chdir=infra/aws init -upgrade` with a new version in `versions.tf`, and committing the
+lock file it writes.
 
 ## Deployment
 
 Each environment has its own AWS account and a branch of the same name; CI deploys the branch
-to its account, and nobody deploys from a laptop.
+to its account.
 
 ```
 feature branch ──PR──▶ dev ──PR──▶ prod
                        │           │
-              deploy-dev.yaml   deploy-prod.yaml     (cdk deploy --all)
+              deploy-dev.yaml   deploy-prod.yaml     (aws-deploy.yaml: plan, approve, apply)
 ```
 
-- Branch from `dev`, open a PR into `dev`: `pr-check.yaml` runs tests, pre-commit and a synth
-  of the dev environment. Merging deploys the dev account.
-- Promote with a `dev` → `prod` PR; merging deploys the prod account (`deploy-prod.yaml`
-  runs the tests and a prod synth before deploying).
-- Each account's OIDC deploy role comes from organizations-infra and trusts only that account's
-  branch (`dev` or `prod`). Each account must be CDK-bootstrapped.
-- Since every stack deploys at once, ordering constraints between stacks need separate PRs,
-  each deployed before the next merges.
+- Branch from `dev`, open a PR into `dev`: `pr-check.yaml` runs pre-commit (`tofu fmt` and
+  tflint among it), `tofu validate`, `tofu test` and the unit tests, with no AWS credentials.
+  Merging deploys the dev account.
+- Promote with a `dev` → `prod` PR; merging deploys the prod account.
+- A deploy plans first: the `plan` job (GitHub environment `<env>-plan`) runs
+  `infra/deploy.sh plan <env>` and writes the plan to the job summary. The `apply` job (GitHub
+  environment `<env>`) waits for one of the environment's required reviewers to approve it
+  ("Review deployments"), then applies exactly that plan, puts each service account's token into
+  its secret and sets up the Synapse projects. A plan that the state has moved past is refused;
+  re-run the deploy.
+- Nothing deploys until the repository variable `TOFU_DEPLOY_ENABLED` is `true`.
+- Each account's OIDC deploy role comes from organizations-infra and trusts the account's GitHub
+  environments.
+
+The same two steps deploy from a laptop:
+
+```console
+export AWS_PROFILE=<profile> SYNAPSE_SERVICE_ACCOUNT_TOKENS='{"<user ID>": "<token>"}'
+infra/deploy.sh plan <env>          # review the plan it shows
+infra/deploy.sh apply <env>
+SYNAPSE_AUTH_TOKEN=<PAT> python tools/setup_synapse_projects.py \
+  --template config/synapse/<env>.yaml --tofu-outputs build/<env>/outputs.json
+```
 
 ### Sandbox
 
-`config/aws/sandbox.yaml` is a personal test environment (`rapid-sandbox-*` stacks) in the DNT dev
-account, not RAPID's dev. It is the one environment deployed from a laptop, never by CI, and
-its `AWS_ACCOUNT` pins it so credentials for any other account fail the deploy:
-
-```console
-cdk deploy --context env=sandbox --all --profile dnt-dev-admin --outputs-file cdk-outputs.json
-SYNAPSE_AUTH_TOKEN=<PAT> python tools/setup_synapse_projects.py \
-  --template config/synapse/sandbox.yaml --cdk-outputs cdk-outputs.json
-aws --profile dnt-dev-admin secretsmanager put-secret-value \
-  --secret-id rapid-sandbox-pipeline/synapse-pat --secret-string '<PAT>'
-```
+`config/aws/sandbox.yaml` is a personal test environment (`rapid-sandbox-*` resources) in the
+DNT dev account, not RAPID's dev. It is the one environment deployed from a laptop, never by CI,
+with `AWS_PROFILE=dnt-dev-admin` and the commands above; its `AWS_ACCOUNT` makes credentials for
+any other account fail the deploy.
 
 ### Adding a staging environment
 
 For a dev → stage → prod flow, e.g. to try real provider data before prod:
 
 1. A stage AWS account and its GitHub OIDC deploy role (Sage IT)
-2. `config/aws/stage.yaml` with its own `BUCKETS` (bucket names are global, so new names) and
-   `config/synapse/stage.yaml` with their projects
+2. `config/aws/stage.yaml` with its own `AWS_ACCOUNT` and `BUCKETS` (bucket names are global,
+   so new names) and `config/synapse/stage.yaml` with their projects
 3. `"stage"` in `VALID_ENVS` (`src/utils.py`)
-4. `.github/workflows/deploy-stage.yaml` (a copy of `deploy-dev.yaml`) and a `stage` branch
-5. Promote `dev` → `stage` → `prod`
+4. The one-time setup below for `stage`
+5. `.github/workflows/deploy-stage.yaml` (a copy of `deploy-dev.yaml`) and a `stage` branch
+6. Promote `dev` → `stage` → `prod`
 
 ### One-time setup per environment
 
-1. **Synapse service account.** Set its user ID in `SYNAPSE.service_account_id`
-   (`config/aws/`). It is written to every bucket's `owner.txt`, so it can create the bucket's
-   Synapse storage location, and output by every bucket stack for the Synapse setup.
-2. **Its PAT** (view, download and modify scopes), as the `SYNAPSE_AUTH_TOKEN` secret of the
-   environment's GitHub environment (`dev`, `prod`). The `synapse-setup` job logs in with it,
-   and every deploy copies it into the pipeline's secret for the sync Lambdas
-   (`<stack prefix>-pipeline/synapse-pat`) when it differs. To rotate it, update the GitHub
-   secret and redeploy.
-3. **Alarm email.** Set `ALARM_EMAIL` and confirm the SNS subscription email.
+1. **The state bucket and key.** A maintainer deploys `infra/state.yaml` once per account, with
+   that account's credentials, and again whenever the file changes; CI never deploys it:
+   ```console
+   aws cloudformation deploy --region us-east-1 --stack-name rapid-<env>-tofu-state \
+     --template-file infra/state.yaml --parameter-overrides Environment=<env>
+   ```
+2. **GitHub environments.** `<env>-plan`, with the environment's branch as its only branch, and
+   `<env>`, with the same branch and required reviewers (with "Prevent self-review").
+3. **Synapse service accounts.** Each bucket's `service_account_id` (`config/aws/`). It is
+   written to the bucket's `owner.txt`, so it can create the bucket's Synapse storage locations,
+   and the sync pipeline signs in as it.
+4. **Their tokens** (view, download and modify scopes), as the `SYNAPSE_SERVICE_ACCOUNT_TOKENS`
+   secret of both GitHub environments: a JSON object of each token by its account's user ID. The
+   `plan` job checks each token is its account's before it plans; the `apply` job puts each into
+   the account's sync pipeline secret (`rapid-<env>-synapse-pat-<user ID>`) when it differs. To
+   rotate one, update the GitHub secret and redeploy.
+5. **The setup script's token**, the PAT of the buckets' service account, as the
+   `SYNAPSE_AUTH_TOKEN` secret of the `<env>` GitHub environment.
+6. **Alarm email.** Set `ALARM_EMAIL` and confirm the SNS subscription email.
 
 ### Per provider bucket
 
 1. Add the `BUCKETS` entry (`config/aws/{env}.yaml`) and its project
    (`config/synapse/{env}.yaml`), with a name not used anywhere in Synapse, and merge; CI deploys
-   the bucket stack, then sets up its Synapse project, including the empty `sts` shim folder.
+   the bucket, then sets up its Synapse project, including the empty `sts` shim folder.
 2. Share the project with the provider only (until `apply_project_template()` does it):
    `edit_delete` access, or at least edit and delete access to its `sts` folder (Synapse refuses
    read-write STS credentials without DELETE).
-3. Send the provider the `contribute.py` command the setup job prints in its log, with the
-   `sts` folder's ID (also in the job summary).
+3. Send the provider the `contribute.py` command the setup prints in its log, with the `sts`
+   folder's ID (also in the job summary).
 
-The pipeline never creates a project or storage location: each execution's `ResolveStorage`
-step looks up the bucket's project by name and its non-STS storage location on the bucket. If
-either is missing (the setup job failed, or has not run yet), the execution fails without
-retrying and emails `ALARM_EMAIL`; rerun the setup job, then re-upload the sidecar.
+The pipeline never creates a project or storage location: each run's `ResolveStorage` step looks
+up the bucket's project by name and its non-STS storage location on the bucket. If either is
+missing (the setup failed, or has not run yet), the run fails without retrying and emails
+`ALARM_EMAIL`; rerun the setup, then upload the batch again under a new location.
 
 ### Watching a sync
 
 ```console
 aws --profile <profile> stepfunctions list-executions --state-machine-arn \
-  $(aws --profile <profile> cloudformation describe-stacks --stack-name rapid-dev-pipeline \
-    --query "Stacks[0].Outputs[?OutputKey=='SyncStateMachineArn'].OutputValue" --output text)
+  arn:aws:states:us-east-1:<account>:stateMachine:rapid-<env>-sync
 ```
 
 Per-file results (`created` / `updated` / `unchanged` / `skipped`, or the error) are under
-`runs/` in the `ResultsBucketName` output bucket. Lambda logs carry one
+`runs/` in the bucket `rapid-<env>-sync-results-<account>`. Lambda logs carry one
 `{"event": "file_sync", ...}` line per file.

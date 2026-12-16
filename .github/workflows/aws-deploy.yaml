@@ -1,5 +1,15 @@
-# Reusable: deploy every stack of one environment to its AWS account, then set up each
-# bucket's Synapse project
+# Reusable: deploy one environment to its AWS account with OpenTofu (infra/deploy.sh), then set up
+# each bucket's Synapse project. It deploys nothing until the repository variable
+# TOFU_DEPLOY_ENABLED is true.
+#
+# - plan: plans the environment's AWS resources and writes the plan to the job summary. It runs
+#   in the GitHub environment <env>-plan, whose branch policy is the environment's branch
+# - apply: applies exactly that plan, then sets up the Synapse projects. It runs in the GitHub
+#   environment <env>, whose required reviewers approve it first ("Review deployments")
+#
+# Both jobs assume the environment's deploy role through GitHub's OIDC token: its subject is
+# repo:<org>/<repo>:environment:<GitHub environment>, which the role trusts (Sage IT's
+# github-oidc-provider template trusts environment:*). Every action is pinned by commit.
 name: aws-deploy
 
 on:
@@ -27,92 +37,86 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  plan:
+    if: vars.TOFU_DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
-    # In the GitHub environment for its SYNAPSE_AUTH_TOKEN secret (the callers' secrets: inherit
-    # makes it visible here). The OIDC subject becomes repo:<org>/<repo>:environment:<env>, which
-    # the AWS role trusts (Sage IT's github-oidc-provider template trusts environment:*).
-    environment: ${{ inputs.environment }}
+    environment: ${{ inputs.environment }}-plan
     permissions:
       id-token: write
       contents: read
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
-          ref: ${{ inputs.environment }}
-      - uses: actions/setup-python@v6
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
         with:
           python-version: "3.13"
-      - uses: actions/setup-node@v6
-      - run: npm install -g aws-cdk
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4  # v2.0.2
+        with:
+          tofu_version_file: .opentofu-version
+          tofu_wrapper: false
       - run: pip install -r requirements.txt
-      - uses: aws-actions/configure-aws-credentials@v5
+      - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708  # v5.1.1
         with:
           aws-region: ${{ inputs.aws-region }}
           role-to-assume: ${{ inputs.role-to-assume }}
           role-session-name: ${{ inputs.role-session-name }}
           role-duration-seconds: ${{ inputs.role-duration-seconds }}
-      - uses: docker/setup-qemu-action@v3
-        with:
-          platforms: arm64
-      # The outputs (every stack's, changed or not) are the Synapse setup's input
-      - run: >-
-          cdk deploy --context env=${{ inputs.environment }} --all --concurrency 5
-          --require-approval never --outputs-file cdk-outputs.json
-      # The sync Lambdas' PAT: the environment's SYNAPSE_AUTH_TOKEN, so rotating it is "update
-      # the GitHub secret, redeploy". Put only when it changed, so a deploy adds no version.
-      - name: Set the pipeline's Synapse PAT
+      - run: infra/deploy.sh plan ${{ inputs.environment }}
         env:
-          SYNAPSE_AUTH_TOKEN: ${{ secrets.SYNAPSE_AUTH_TOKEN }}
-        run: |
-          arn=$(jq -r '[.[].SynapsePatSecretArn // empty][0] // empty' cdk-outputs.json)
-          if [ -z "$arn" ]; then
-            echo "No pipeline stack (no buckets), so no PAT secret to set"
-            exit 0
-          fi
-          if [ -z "$SYNAPSE_AUTH_TOKEN" ]; then
-            echo "::error::Set the ${{ inputs.environment }} environment's SYNAPSE_AUTH_TOKEN"
-            exit 1
-          fi
-          current=$(aws secretsmanager get-secret-value --secret-id "$arn" \
-            --query SecretString --output text)
-          if [ "$current" != "$SYNAPSE_AUTH_TOKEN" ]; then
-            aws secretsmanager put-secret-value --secret-id "$arn" \
-              --secret-string "$SYNAPSE_AUTH_TOKEN" > /dev/null
-            echo "Updated $arn"
-          else
-            echo "$arn is up to date"
-          fi
-      - uses: actions/upload-artifact@v4
+          OPENTOFU_ENFORCE_GPG_VALIDATION: "true"
+          SYNAPSE_SERVICE_ACCOUNT_TOKENS: ${{ secrets.SYNAPSE_SERVICE_ACCOUNT_TOKENS }}
+      # The plan file is encrypted with the environment's state key; the repo is public, so it is
+      # kept for a day only
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
-          name: cdk-outputs
-          path: cdk-outputs.json
+          name: plan-${{ inputs.environment }}
+          path: build/${{ inputs.environment }}/
+          retention-days: 1
 
-  # The Synapse template's projects, on the buckets the deploy just output (so every bucket and
-  # its owner.txt exist). Idempotent, so it runs every time (a failed run is fixed by "Re-run
-  # failed jobs"). No AWS credentials: it reads the deploy's outputs and only calls Synapse.
-  synapse-setup:
-    needs: deploy
+  # Runs after every plan: the Synapse setup has no plan, so it applies at every deploy, and a
+  # maintainer approves each one
+  apply:
+    needs: plan
     runs-on: ubuntu-latest
-    # Runs in the GitHub environment for its SYNAPSE_AUTH_TOKEN secret (the PAT of
-    # SYNAPSE.service_account_id); the callers' secrets: inherit makes it visible here.
     environment: ${{ inputs.environment }}
     permissions:
+      id-token: write
       contents: read
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
-          ref: ${{ inputs.environment }}
-      - uses: actions/setup-python@v6
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
         with:
           python-version: "3.13"
-      - uses: actions/download-artifact@v4
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4  # v2.0.2
         with:
-          name: cdk-outputs
-      - run: pip install -r tools/requirements.txt
+          tofu_version_file: .opentofu-version
+          tofu_wrapper: false
+      - run: pip install -r requirements.txt -r tools/requirements.txt
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: plan-${{ inputs.environment }}
+          path: build/${{ inputs.environment }}/
+      - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708  # v5.1.1
+        with:
+          aws-region: ${{ inputs.aws-region }}
+          role-to-assume: ${{ inputs.role-to-assume }}
+          role-session-name: ${{ inputs.role-session-name }}
+          role-duration-seconds: ${{ inputs.role-duration-seconds }}
+      - run: infra/deploy.sh apply ${{ inputs.environment }}
+        env:
+          OPENTOFU_ENFORCE_GPG_VALIDATION: "true"
+          SYNAPSE_SERVICE_ACCOUNT_TOKENS: ${{ secrets.SYNAPSE_SERVICE_ACCOUNT_TOKENS }}
+      # The Synapse template's projects, on the buckets the apply just made or kept (so every
+      # bucket and its owner.txt exist). Idempotent, so a failed run is fixed by "Re-run failed
+      # jobs". SYNAPSE_AUTH_TOKEN is the PAT of the buckets' service account
       - run: >-
           python tools/setup_synapse_projects.py
           --template config/synapse/${{ inputs.environment }}.yaml
-          --cdk-outputs cdk-outputs.json
+          --tofu-outputs build/${{ inputs.environment }}/outputs.json
         env:
           SYNAPSE_AUTH_TOKEN: ${{ secrets.SYNAPSE_AUTH_TOKEN }}

@@ -1,9 +1,5 @@
-SYNAPSE:
-  # The Synapse user the sync Lambda logs in as (its PAT is in the pipeline stack's secret). It
-  # is added to every bucket's owner.txt, since it must create the storage locations, and each
-  # bucket stack outputs it for tools/setup_synapse_projects.py, which must run as this user
-  # (its PAT is also the SYNAPSE_AUTH_TOKEN GitHub secret).
-  service_account_id: "3631461"  # rapid-dev-infra-service
+# Deploys with credentials for any other account fail
+AWS_ACCOUNT: "576802370683"
 
 ALARM_EMAIL: "aws-rapid-dev@sagebase.org"
 
@@ -14,16 +10,14 @@ SYNC:
   results_retention_days: 30
 
 BUCKETS:
-  # Globally unique S3 bucket name (lowercase, digits, dashes). Also names the stack
-  # (rapid-dev-bucket-rapid-dev-provider-example) and is how config/synapse/dev.yaml refers to it
+  # Globally unique S3 bucket name (lowercase, digits, dashes), and how config/synapse/dev.yaml
+  # refers to it
   - bucket_name: rapid-dev-provider-example
-    # Synapse user or team IDs written to owner.txt (the service account is added for you)
-    synapse_owner_ids: [3627882] # "RAPID Test" team
-    # Optional. IAM principals (ARNs) with read/write on the objects; not needed with STS
-    s3_user_arns: []
-    # Optional. IAM principals (ARNs) with full access to the bucket
-    s3_admin_arns: []
-    # Optional. IAM principals (ARNs) denied every s3:*Delete* on the objects
-    deny_delete_arns: []
-    # Optional, default false
-    versioned: false
+    # The bucket's service account: the certified Synapse user that sets up the bucket's project
+    # and that the sync pipeline signs in as. It is added to owner.txt, and creates the bucket's
+    # storage locations, since only a storage location's creator can register files in it. One
+    # account can serve many buckets, all of one environment
+    service_account_id: "3631461"  # rapid-dev-infra-service
+    # Synapse teams and users written to owner.txt (the service account is added for you)
+    synapse_owners:
+      team_ids: [3627882]  # "RAPID Test" team
