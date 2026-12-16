@@ -88,6 +88,10 @@ Merging runs [`infra/deploy.sh`](https://github.com/Sage-Bionetworks-IT/rapid-in
 | `<env>` | The bucket's place in the audit trail `rapid-<env>-audit`, which records every read and write of its objects ([The audit trail](../how-it-works/access.md#the-audit-trail)). | [`audit_trail`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/storage.py) |
 | `<env>-<bucket_name>` | The project, its `sts` folder, both storage locations, their upload destinations and both ACLs ([What connects the provider to Synapse](#what-connects-the-provider-to-synapse)). | [`synapseformation_template`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/synapse_template.py) |
 
+Removing a provider's entries leaves its bucket, the bucket's policy, settings and [`owner.txt`](../reference/glossary.md#owner-txt), and its Synapse project as they are, and no later deploy changes them.
+Synapse can still read and write the bucket through the project's storage locations.
+The next deploy takes the bucket out of the audit trail, unless it is the environment's last bucket: the trail then stays as it is, and keeps recording it.
+
 ## What connects the provider to Synapse { #what-connects-the-provider-to-synapse }
 
 Each Synapse object below is one resource of the project's template, which [`infra/projects.py`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/projects.py) applies as the bucket's service account.

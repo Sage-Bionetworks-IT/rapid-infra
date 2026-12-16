@@ -108,4 +108,4 @@ Each event names the object, the action, the time, and the principal with its ac
   [`COMPLIANCE`](../reference/schemas.md#audit.object_lock_mode.compliance) mode would stop even the account's root user, and cannot be undone for a file written in it, so every environment keeps `GOVERNANCE` ([Deploying](../develop/deploy.md#the-audit-trail)).
 - **Validated.** CloudTrail writes a digest file each hour, so [`aws cloudtrail validate-logs`](https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-log-file-validation-cli.html) shows whether any log file was changed or deleted.
 - **Data events only.** The trail records no management events, such as a change to a bucket's policy: the AWS organization's own trail is assumed to record those for every account.
-- **Kept when the stack drops it.** The trail and its bucket are kept, not deleted, when the stack drops them or is destroyed.
+- **Kept when the stack drops it.** The trail, its bucket, and the bucket's policy, lock and lifecycle are kept, not deleted, when the stack drops them or is destroyed.

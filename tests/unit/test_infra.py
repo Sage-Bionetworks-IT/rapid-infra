@@ -364,6 +364,21 @@ def test_provider_bucket_policy(resources):
     ]
 
 
+def test_every_resource_is_kept_in_aws_when_config_drops_it(monkeypatch):
+    # A retired provider's bucket still holds its data: its hardening and the audit bucket's stay
+    kept = {}
+    init = pulumi.CustomResource.__init__
+
+    def record(self, t, name, props=None, opts=None, *args, **kwargs):
+        kept[t, name] = bool(opts and opts.retain_on_delete)
+        init(self, t, name, props, opts, *args, **kwargs)
+
+    monkeypatch.setattr(pulumi.CustomResource, "__init__", record)
+    _test(Mocks(), "dev", lambda: runpy.run_path(str(ROOT / "infra/__main__.py")))
+    assert kept
+    assert [resource for resource, retained in kept.items() if not retained] == []
+
+
 def test_no_role_may_read_a_provider_bucket_object(roles):
     readers = _allowed_roles(roles, "s3:GetObject", f"arn:aws:s3:::{PROVIDER}/a/b.csv")
     assert readers == set()

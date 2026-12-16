@@ -27,6 +27,10 @@ audit_trail() is the audit trail of the buckets that hold controlled data: a Clo
 every read and write of their objects (S3 data events), kept in a hardened Object Lock bucket.
 The bucket's policy lets only the trail write, and lets no one bypass or change a log file's
 retention.
+
+Every resource is kept in AWS when config drops it (retain_on_delete): a retired provider's
+bucket still holds its data, so it keeps its hardening, CORS and owner.txt, and the audit bucket
+keeps its policy, lock and lifecycle.
 """
 
 import pulumi
@@ -63,11 +67,13 @@ def _harden(label: str, bucket: aws.s3.Bucket, statements: list):
         block_public_policy=True,
         ignore_public_acls=True,
         restrict_public_buckets=True,
+        opts=pulumi.ResourceOptions(retain_on_delete=True),
     )
     aws.s3.BucketOwnershipControls(
         f"{label}-ownership",
         bucket=bucket.id,
         rule={"object_ownership": "BucketOwnerEnforced"},
+        opts=pulumi.ResourceOptions(retain_on_delete=True),
     )
     # SSE-S3, not SSE-KMS: Synapse's account signs the uploads and downloads of a provider bucket
     # and has no grant on this account's keys (docs/how-it-works/access.md#encryption-and-transport)
@@ -75,17 +81,19 @@ def _harden(label: str, bucket: aws.s3.Bucket, statements: list):
         f"{label}-encryption",
         bucket=bucket.id,
         rules=[{"apply_server_side_encryption_by_default": {"sse_algorithm": "AES256"}}],
+        opts=pulumi.ResourceOptions(retain_on_delete=True),
     )
     versioning = aws.s3.BucketVersioning(
         f"{label}-versioning",
         bucket=bucket.id,
         versioning_configuration={"status": "Enabled"},
+        opts=pulumi.ResourceOptions(retain_on_delete=True),
     )
     policy = aws.s3.BucketPolicy(
         f"{label}-policy",
         bucket=bucket.id,
         policy=policy_document([_tls_only(bucket.arn), *statements]),
-        opts=pulumi.ResourceOptions(depends_on=[access]),
+        opts=pulumi.ResourceOptions(depends_on=[access], retain_on_delete=True),
     )
     return versioning, policy
 
@@ -96,11 +104,10 @@ def secure_bucket(
     *,
     tags: dict,
     statements=lambda arn: [],
-    retain=False,
 ):
     """A bucket hardened by _harden()."""
     bucket = aws.s3.Bucket(
-        label, bucket=bucket_name, tags=tags, opts=pulumi.ResourceOptions(retain_on_delete=retain)
+        label, bucket=bucket_name, tags=tags, opts=pulumi.ResourceOptions(retain_on_delete=True)
     )
     _, policy = _harden(label, bucket, statements(bucket.arn))
     return bucket, policy
@@ -189,7 +196,6 @@ def provider_bucket(
         bucket_name,
         tags=tags,
         statements=statements,
-        retain=True,
     )
     aws.s3.BucketCorsConfiguration(
         f"{label}-cors",
@@ -203,6 +209,7 @@ def provider_bucket(
                 "max_age_seconds": 3000,
             }
         ],
+        opts=pulumi.ResourceOptions(retain_on_delete=True),
     )
     # After the bucket policy, which keeps Synapse's account from writing it
     aws.s3.BucketObjectv2(
@@ -211,7 +218,7 @@ def provider_bucket(
         key="owner.txt",
         content=",".join(owners),
         content_type="text/plain",
-        opts=pulumi.ResourceOptions(depends_on=[policy]),
+        opts=pulumi.ResourceOptions(depends_on=[policy], retain_on_delete=True),
     )
     return bucket
 
@@ -293,7 +300,7 @@ def audit_trail(
         "audit-object-lock",
         bucket=bucket.id,
         rule={"default_retention": {"mode": object_lock_mode, "days": retention_days}},
-        opts=pulumi.ResourceOptions(depends_on=[versioning]),
+        opts=pulumi.ResourceOptions(depends_on=[versioning], retain_on_delete=True),
     )
     # A log file's version becomes noncurrent when it expires, its lock already over: it goes the
     # next day
@@ -309,7 +316,7 @@ def audit_trail(
                 "noncurrent_version_expiration": {"noncurrent_days": 1},
             }
         ],
-        opts=pulumi.ResourceOptions(depends_on=[versioning]),
+        opts=pulumi.ResourceOptions(depends_on=[versioning], retain_on_delete=True),
     )
     # Data events only: the account's management events are the organization trail's
     aws.cloudtrail.Trail(
