@@ -10,9 +10,9 @@
 # Needs git and Go. GOOS and GOARCH build it for another platform, as the lock file's hashes need.
 set -euo pipefail
 repository=https://github.com/Sage-Bionetworks/terraform-provider-synapse
-commit=6ae13b1dec2ed0e3fee47352d78e1c5ca36141c6
+commit=6d6a1bfe9de941fcdc93efcef330bb584a28ca11
 # The version infra/versions.tf requires: a pre-release, so no registry version matches
-version=0.2.0-alpha.3
+version=0.2.0-alpha.4
 export GOTOOLCHAIN=go1.25.8
 mirror=$(mkdir -p "${1:?usage: infra/synapse-provider.sh <mirror directory>}" && cd "$1" && pwd)
 platform="$(go env GOOS)_$(go env GOARCH)"

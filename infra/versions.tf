@@ -11,7 +11,7 @@ terraform {
       # Built from its repository at a pinned commit (infra/synapse-provider.sh), whose hashes the
       # lock file pins
       source  = "Sage-Bionetworks/synapse"
-      version = "= 0.2.0-alpha.3"
+      version = "= 0.2.0-alpha.4"
     }
     archive = {
       source  = "hashicorp/archive"

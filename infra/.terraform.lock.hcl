@@ -76,12 +76,12 @@ provider "registry.opentofu.org/hashicorp/aws" {
 }
 
 provider "registry.opentofu.org/sage-bionetworks/synapse" {
-  version     = "0.2.0-alpha.3"
-  constraints = "0.2.0-alpha.3"
+  version     = "0.2.0-alpha.4"
+  constraints = "0.2.0-alpha.4"
   hashes = [
-    "h1:RHhrPYcFm1DQZ6m2dPBJmZr24GW6CYYuyyR++CLaTeQ=",
-    "h1:WYwbut18lQ0qLBLARpQ7as1f+tZXcXfjfOHwu8b/e44=",
-    "h1:ikBrHd6O+oXEDTCHVssmZEQbicr7rMRnXgdxHVhknt0=",
-    "h1:sQGos3SmiUWqaK8Pa7ZYUztLNVJDoMNzwtMGH74QB70=",
+    "h1:OuYMn6DzuGv0V4L8GgOABP/G+fa+ZCRucflURjoOPPg=",
+    "h1:gSVo0GAiSzseevypIPefgIbPsozcQDs9D+o6pvZroyI=",
+    "h1:gsKqh+dPcW7ifEFdAU3qe+qtwhMhbsj3Kujm+TK5ot8=",
+    "h1:q8le/2GAPSqBIEKiklCZZARcGJhjqibD0ciDFvs7/N0=",
   ]
 }
