@@ -432,9 +432,6 @@
           "default": []
         }
       },
-      "required": [
-        "projects"
-      ],
       "additionalProperties": false
     },
     "AwsEnvConfig": {

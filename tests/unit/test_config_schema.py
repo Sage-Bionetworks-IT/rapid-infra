@@ -190,6 +190,11 @@ def test_each_environment_merged_with_base_follows_aws_config():
         assert not list(validator.iter_errors(config)), path
 
 
+def test_an_empty_synapse_template_has_no_projects():
+    # An empty or comment-only file, which the config-file test reads as {} and modules/config as null
+    assert _validator("SynapseTemplate").is_valid({})
+
+
 def test_no_service_account_serves_two_environments():
     # One account may serve many buckets, all of one environment
     envs = {}

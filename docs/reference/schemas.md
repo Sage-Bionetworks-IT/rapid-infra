@@ -150,7 +150,7 @@ user_ids: [2000001]
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| <a id="synapsetemplate.projects"></a>`projects` (required) | array of [Project](#project) | `[]` | **Projects.** One project per [`BUCKETS`](#awsconfig.buckets) entry of the AWS config: the deploy fails for a bucket with none. |
+| <a id="synapsetemplate.projects"></a>`projects` | array of [Project](#project) | `[]` | **Projects.** One project per [`BUCKETS`](#awsconfig.buckets) entry of the AWS config: the deploy fails for a bucket with none. |
 
 ### Project
 
