@@ -165,7 +165,7 @@ To add a `stage` environment, for a `dev` → `stage` → `prod` flow:
 ### Every resource is kept when config drops it { #every-resource-is-kept-when-config-drops-it }
 
 Every resource block of [`infra/`][infra] has `lifecycle { destroy = false }`: when config drops the resource, OpenTofu forgets it, and AWS or Synapse keeps it as it is.
-Each bucket's sidecar rule, its target and its parameter ([`modules/sync-pipeline`][sync-pipeline]) are exceptions: a dropped bucket destroys them, so its sidecars start no run.
+Each bucket's sidecar rules, their targets and its parameter ([`modules/sync-pipeline`][sync-pipeline]) are exceptions: a dropped bucket destroys them, so its sidecars start no run.
 The alarm email's subscription is the other: a changed or cleared `ALARM_EMAIL` destroys it, so the address it replaces gets no more alarms.
 [`tests/unit/test_tofu.py`][test_tofu.py] fails on any other resource block without it, and checks that the plan of a dropped bucket destroys only those three.
 
@@ -187,14 +187,14 @@ tofu -chdir=infra state rm 'module.provider_bucket["<bucket_name>"]'
 ```
 
 [`tofu state rm`](https://opentofu.org/docs/cli/commands/state/rm/) forgets every resource of the bucket's module, and AWS and Synapse keep each one as it is.
-The deploy then destroys the bucket's sidecar rule, target and parameter, as for any dropped bucket.
+The deploy then destroys the bucket's sidecar rules, targets and parameter, as for any dropped bucket.
 
 ### Add a retained resource back { #add-a-retained-resource-back }
 
 A plan that adds back a resource that OpenTofu forgot plans to make it again, and the apply fails while AWS still holds it.
 An [`import` block](https://opentofu.org/docs/language/import/) adopts the resource that AWS holds into the state, and does nothing once the resource is in the state.
 
-- **A retired bucket and its Synapse project** need an `import` block for each resource of `module.provider_bucket["<bucket_name>"]` that AWS or Synapse still holds. The plan lists each resource that it would make. The deploy makes the bucket's sidecar rule, target and parameter again.
+- **A retired bucket and its Synapse project** need an `import` block for each resource of `module.provider_bucket["<bucket_name>"]` that AWS or Synapse still holds. The plan lists each resource that it would make. The deploy makes the bucket's sidecar rules, targets and parameter again.
 - **A bucket made outside this repository.** Add the bucket's name to the list of the `import` block in [`infra/buckets.tf`][buckets.tf], which imports `module.provider_bucket["<bucket_name>"].module.provider_bucket.aws_s3_bucket.this`, as it does for dev's bucket, `rapid-dev-provider-example`. The apply sets the bucket's other settings again.
 - **The audit trail and the sync pipeline, after the environment's last bucket was dropped.** Both are retained with fixed names, so adding a bucket back also needs an `import` block for each resource of `aws_cloudtrail.audit`, `module.audit_bucket`, the audit bucket's lock and lifecycle, and `module.sync_pipeline`. The plan lists each resource that it would make.
 

@@ -1,6 +1,6 @@
 """
 The OpenTofu root module, infra/, through the plans its tofu tests make: every resource but a
-bucket's sidecar rule, target and parameter, and the alarm email's subscription, is kept when config
+bucket's sidecar rules, targets and parameter, and the alarm email's subscription, is kept when config
 drops it, the bucket policies,
 the order AWS and Synapse need, the Synapse ACLs and providers, and the pins of the Synapse
 provider and of the state's encryption.
@@ -21,17 +21,19 @@ import pytest
 from tests.conftest import ROOT
 
 INFRA = ROOT / "infra"
-# Each bucket's sidecar rule, its target and its parameter: a bucket that config drops starts no
-# run, and adding it back makes them again
+# Each bucket's sidecar rules, their targets and its parameter: a bucket that config drops starts
+# no run, and adding it back makes them again
 DESTROYED_WITH_THEIR_BUCKET = {
     f"infra/modules/sync-pipeline/main.tf: {r}"
     for r in (
         "aws_cloudwatch_event_rule.sidecar_created",
         "aws_cloudwatch_event_target.sidecar_created",
+        "aws_cloudwatch_event_rule.sidecar_uploaded",
+        "aws_cloudwatch_event_target.sidecar_uploaded",
         "aws_ssm_parameter.bucket",
     )
 }
-# Destroyed when config drops them: the sidecar wiring above, and the alarm email's subscription,
+# Destroyed when config drops them: the sidecar rules, targets and parameter above, and the alarm email's subscription,
 # so an address that ALARM_EMAIL no longer names gets no alarm
 DESTROYED_WHEN_CONFIG_DROPS = DESTROYED_WITH_THEIR_BUCKET | {
     "infra/modules/sync-pipeline/main.tf: aws_sns_topic_subscription.alarm_email"
@@ -125,13 +127,11 @@ def _destroyed_with_their_bucket(address: str) -> bool:
     return any(f".{r.split(': ')[1]}[" in address for r in DESTROYED_WITH_THEIR_BUCKET)
 
 
-def test_a_dropped_bucket_destroys_only_its_sidecar_rule_target_and_parameter(plans):
+def test_a_dropped_bucket_destroys_only_its_sidecar_rules_targets_and_parameter(plans):
     actions = _actions(plans["bucket_b_dropped"])
     deleted = {address for address, act in actions.items() if "delete" in act}
-    assert {a.split(".")[-2] for a in deleted} == {
-        "aws_cloudwatch_event_rule",
-        "aws_cloudwatch_event_target",
-        "aws_ssm_parameter",
+    assert {a.rsplit("[", 1)[0] for a in deleted} == {
+        f"module.sync_pipeline[0].{r.split(': ')[1]}" for r in DESTROYED_WITH_THEIR_BUCKET
     }
     assert all('"rapid-test-b"' in a and actions[a] == ["delete"] for a in deleted)
     # Its bucket, policy, owner.txt and project are kept in AWS and Synapse

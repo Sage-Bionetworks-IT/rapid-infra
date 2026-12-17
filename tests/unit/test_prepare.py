@@ -81,7 +81,7 @@ def aws(monkeypatch, validator, batch):
 
 
 def _run(key=SIDECAR, bucket="provider-a"):
-    event = {"bucket": {"name": bucket}, "object": {"key": key}}
+    event = {"bucket": {"name": bucket}, "object": {"key": key}, "request-id": "REQ1"}
     return prepare.handler({"detail": event, "run_id": "run-1", "execution_arn": RUN}, None)
 
 
@@ -104,6 +104,7 @@ def test_a_valid_batch_registers_every_file_it_lists(aws):
         "bucket": "provider-a",
         "prefix": PREFIX,
         "sidecar_key": SIDECAR,
+        "sidecar_request_id": "REQ1",
         "batch_id": "b01",
         "receipt_key": "runs/run-1/receipt.json",
         "items_key": "runs/run-1/items.json",
@@ -113,12 +114,38 @@ def test_a_valid_batch_registers_every_file_it_lists(aws):
         # The project, the secret, the source and the contributor come from config
         **CONFIG,
     }
+    sidecar = s3.json("provider-a", SIDECAR)
+    file_ids = [f["@id"] for f in sidecar["distribution"]]
+    # Each file's attribution, then what the sidecar and rddc-sidecar's inspect --files give it
+    annotations = {
+        "sourceId": "source-a",
+        "contributorId": "contributor-a",
+        "batchId": "b01",
+        "sidecarId": sidecar["@id"],
+        "sidecarVersion": "0.1.0",
+        "modality": "metadata",
+        "rddcClass": "DocumentationFile",
+        "directIdentifiersRemoved": True,
+        "synthetic": False,
+        "containsDates": False,
+        "containsSubStateGeography": False,
+        "containsFreeText": False,
+        "containsBiometricIdentifiers": False,
+    }
     assert s3.json(RESULTS, "runs/run-1/items.json") == [
-        {"key": f"{PREFIX}README.md", "size": 10, "md5": "1fe0ed139448339aa95c856de3282ba4"},
+        {
+            "key": f"{PREFIX}README.md",
+            "size": 10,
+            "md5": "1fe0ed139448339aa95c856de3282ba4",
+            "content_type": "text/plain",
+            "annotations": {**annotations, "rddcFileId": file_ids[0]},
+        },
         {
             "key": f"{PREFIX}docs/dictionary.csv",
             "size": 8,
             "md5": "e5ebd4c02cefbe7955977c67ada242b7",
+            "content_type": "text/csv",
+            "annotations": {**annotations, "rddcFileId": file_ids[1], "recordCount": 1},
         },
     ]
     receipt = _receipt(s3)
@@ -241,6 +268,42 @@ def test_a_lock_whose_run_stopped_is_taken_over_and_a_held_one_kept(aws):
     assert s3.json(*lock) == {"execution_arn": RUN}
     # A retried invocation of the same run
     assert not _run()["busy"]
+
+
+def test_a_files_sets_extensions_and_typed_fields_are_its_annotations():
+    item = {
+        "@id": "urn:uuid:1",
+        "additionalType": "rddc:TabularFile",
+        "contentUrl": "a.csv",
+        "md5": "0" * 32,
+        "recordCount": 3,
+        "diagnosisCodeSystems": ["ICD-10"],
+        "about": [{"@id": "a node"}],
+        "subjectIds": ["P1"],
+        "additionalProperty": [
+            {"propertyID": "ext:ta2:cohort", "value": "A"},
+            {"propertyID": "ext:ta2:cohort", "value": "B"},
+        ],
+    }
+    inspected = {
+        "modality": "clinical_tabular",
+        "sensitivity": {"containsDates": True},
+        "fileSets": [
+            {"@id": "set-1", "conformsTo": ["https://example.org/b"]},
+            {"@id": "set-2", "conformsTo": ["https://example.org/a", "https://example.org/b"]},
+        ],
+    }
+    assert prepare.annotations(item, inspected) == {
+        "modality": "clinical_tabular",
+        "rddcFileId": "urn:uuid:1",
+        "rddcClass": "TabularFile",
+        "containsDates": True,
+        "fileSetId": ["set-1", "set-2"],
+        "conformsTo": ["https://example.org/a", "https://example.org/b"],
+        "recordCount": 3,
+        "diagnosisCodeSystems": ["ICD-10"],
+        "ext.ta2.cohort": ["A", "B"],
+    }
 
 
 def _stand_in(tmp_path, script):

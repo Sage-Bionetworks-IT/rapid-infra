@@ -16,6 +16,7 @@ module "sync_pipeline" {
     }
   }
   synapse_endpoint            = local.config.SYNAPSE.endpoint
+  synapse_aws_account_ids     = local.config.SYNAPSE.aws_account_ids
   sync                        = local.config.SYNC
   alarm_email                 = local.config.ALARM_EMAIL
   lambda_errors_per_5_minutes = local.config.LAMBDA_ERROR_ALARMS.errors_per_5_minutes

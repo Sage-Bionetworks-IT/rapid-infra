@@ -10,20 +10,27 @@
 #                         service account's token come from the bucket's SSM parameter, made from
 #                         config, never from the sidecar
 #         ResolveStorage  the project's ID and its storage location on the bucket, looked up as
-#                         the service account and never made here (modules/provider-bucket).
-#                         A rejected batch goes on to Finalize
+#                         the service account and never made here (modules/provider-bucket),
+#                         and the run's provenance activity. A rejected batch goes on to Finalize
+#         WaitForSubmitter
+#                         the Synapse user who uploaded the sidecar, from the audit trail's
+#                         CloudTrail event of the upload, which the bucket's uploaded rule puts
+#                         in a log group; the run goes on without one after 5 minutes
 #         SyncFiles       a Distributed Map over the files to register, SYNC.files_per_batch to
 #                         each Sync Lambda, which makes each a Synapse file at the same path with
-#                         the sidecar's MD5 and size, as the service account, and reads no object
-#         Finalize        the run's outcome from the receipt, then the lock released. A FAILED
+#                         the sidecar's MD5 and size, as the service account, and reads no object;
+#                         each file gets the sidecar's metadata as annotations, and is linked to
+#                         the run's activity
+#         Finalize        the run's outcome from the receipt; the run's activity deleted when no
+#                         file is linked to it; then the lock released. A FAILED
 #                         outcome, which a caught ResolveStorage or SyncFiles error gives, fails
 #                         the run
 #
 # A failed run, an event the rule could not deliver, and a Lambda error are emailed.
 #
-# Each bucket has its own sidecar rule, target and parameter here, so no shared resource lists
+# Each bucket has its own sidecar rules, targets and parameter here, so no shared resource lists
 # every bucket. modules/provider-bucket makes the bucket's EventBridge notification, and the
-# bucket's policy grants the roles here their S3 access. A bucket that config drops destroys its rule, target and
+# bucket's policy grants the roles here their S3 access. A bucket that config drops destroys its rules, targets and
 # parameter, so its sidecars start no run, and an ALARM_EMAIL that config changes or clears
 # destroys its subscription; every other resource is kept in AWS when config drops it
 # (lifecycle { destroy = false }).
@@ -32,11 +39,15 @@ locals {
   run_name  = "${var.prefix}-sync"
   rule_name = "${var.prefix}-sidecar-created"
   functions = {
-    prepare         = "${var.prefix}-sync-prepare"
-    resolve_storage = "${var.prefix}-sync-resolve-storage"
-    sync            = "${var.prefix}-sync-file"
-    finalize        = "${var.prefix}-sync-finalize"
+    prepare            = "${var.prefix}-sync-prepare"
+    resolve_storage    = "${var.prefix}-sync-resolve-storage"
+    wait_for_submitter = "${var.prefix}-sync-wait-for-submitter"
+    sync               = "${var.prefix}-sync-file"
+    finalize           = "${var.prefix}-sync-finalize"
   }
+  # How long WaitForSubmitter waits for the CloudTrail event of the sidecar's upload, which
+  # CloudTrail usually delivers within 5 minutes
+  submitter_wait_seconds = 300
   # Built from names, not read from the resources: the policies that name them come first
   function_arns     = { for k, name in local.functions : k => "arn:aws:lambda:${var.region}:${var.account}:function:${name}" }
   state_machine_arn = "arn:aws:states:${var.region}:${var.account}:stateMachine:${local.run_name}"
@@ -44,6 +55,8 @@ locals {
   results_arn       = "arn:aws:s3:::${var.prefix}-sync-results-${var.account}"
   # Every bucket's sidecar rule, each named after its bucket
   rule_arns         = "arn:aws:events:${var.region}:${var.account}:rule/${local.rule_name}-*"
+  uploads           = "/aws/events/${var.prefix}-sidecar-uploads"
+  uploads_arn       = "arn:aws:logs:${var.region}:${var.account}:log-group:${local.uploads}"
   dlq_arn           = "arn:aws:sqs:${var.region}:${var.account}:${local.rule_name}-dlq"
   alarms_arn        = "arn:aws:sns:${var.region}:${var.account}:${var.prefix}-alarms"
   bucket_parameters = "/${local.run_name}/buckets"
@@ -154,9 +167,11 @@ locals {
       # Whether a lock's run is still running
       { Effect = "Allow", Action = "states:DescribeExecution", Resource = local.execution_arns },
     ]
-    resolve_storage = [local.read_pat_secrets]
-    sync            = [local.read_pat_secrets]
+    resolve_storage    = [local.read_pat_secrets]
+    wait_for_submitter = [{ Effect = "Allow", Action = "logs:FilterLogEvents", Resource = "${local.uploads_arn}:*" }]
+    sync               = [local.read_pat_secrets]
     finalize = [
+      local.read_pat_secrets,
       { Effect = "Allow", Action = ["s3:GetObject", "s3:DeleteObject"], Resource = "${local.results_arn}/locks/*" },
       { Effect = "Allow", Action = "s3:GetObject", Resource = "${local.results_arn}/runs/*" },
       local.list_results,
@@ -222,13 +237,25 @@ locals {
       memory      = 1024
       environment = local.synapse_environment
     }
+    # Waits for CloudTrail by itself, then returns
+    wait_for_submitter = {
+      handler = "uploader.handler"
+      zip     = var.lambda_zips.prepare
+      timeout = local.submitter_wait_seconds + 60
+      memory  = 256
+      environment = {
+        UPLOADS_LOG_GROUP       = local.uploads
+        WAIT_SECONDS            = local.submitter_wait_seconds
+        SYNAPSE_AWS_ACCOUNT_IDS = join(",", var.synapse_aws_account_ids)
+      }
+    }
     # Reads the whole receipt into memory
     finalize = {
       handler     = "finalize.handler"
       zip         = var.lambda_zips.sync
       timeout     = 300
       memory      = 2048
-      environment = { RESULTS_BUCKET = module.results_bucket.bucket }
+      environment = merge(local.synapse_environment, { RESULTS_BUCKET = module.results_bucket.bucket })
     }
   }
 }
@@ -436,7 +463,15 @@ resource "aws_sfn_state_machine" "sync" {
       CheckRejected = {
         Type    = "Choice"
         Choices = [{ Variable = "$.rejected", BooleanEquals = true, Next = "Finalize" }]
-        Default = "SyncFiles"
+        Default = "WaitForSubmitter"
+      }
+      WaitForSubmitter = {
+        Type       = "Task"
+        Resource   = local.function_arns.wait_for_submitter
+        ResultPath = "$.uploader"
+        Retry      = [local.lambda_retry, local.task_retry]
+        Catch      = [local.catch]
+        Next       = "SyncFiles"
       }
       SyncFiles = {
         Type = "Map"
@@ -453,6 +488,8 @@ resource "aws_sfn_state_machine" "sync" {
             "pat_secret.$"          = "$.pat_secret"
             "project_id.$"          = "$.storage.project_id"
             "storage_location_id.$" = "$.storage.storage_location_id"
+            "activity_id.$"         = "$.storage.activity_id"
+            "submitted_by.$"        = "$.uploader.submitted_by"
           }
         }
         ItemProcessor = {
@@ -611,6 +648,70 @@ resource "aws_cloudwatch_event_target" "sidecar_created" {
   dead_letter_config {
     arn = aws_sqs_queue.sidecar_dlq.arn
   }
+}
+
+# Who uploaded each sidecar: the audit trail (infra/audit.tf) records each write of a provider
+# bucket's objects, and EventBridge gets each CloudTrail event. Each bucket's uploaded rule puts
+# the event of each sidecar write in the uploads log group, where WaitForSubmitter finds it
+
+resource "aws_cloudwatch_log_group" "sidecar_uploads" {
+  name              = local.uploads
+  retention_in_days = 365
+
+  lifecycle {
+    destroy = false
+  }
+}
+
+# EventBridge writes to a log group only as this policy of the account's lets it
+resource "aws_cloudwatch_log_resource_policy" "sidecar_uploads" {
+  policy_name = "${var.prefix}-sidecar-uploads"
+  policy_document = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid       = "SidecarUploadedRules"
+      Effect    = "Allow"
+      Principal = { Service = ["events.amazonaws.com", "delivery.logs.amazonaws.com"] }
+      Action    = ["logs:CreateLogStream", "logs:PutLogEvents"]
+      Resource  = "${local.uploads_arn}:*"
+      Condition = { ArnLike = { "aws:SourceArn" = "arn:aws:events:${var.region}:${var.account}:rule/${var.prefix}-sidecar-uploaded-*" } }
+    }]
+  })
+
+  lifecycle {
+    destroy = false
+  }
+}
+
+resource "aws_cloudwatch_event_rule" "sidecar_uploaded" {
+  for_each = var.buckets
+
+  name        = "${var.prefix}-sidecar-uploaded-${substr(sha1(each.key), 0, 8)}"
+  description = "S3 → Synapse sync: who wrote a ${var.sync.sidecar_filename} in a folder of ${each.key}"
+  event_pattern = jsonencode({
+    source      = ["aws.s3"]
+    detail-type = ["AWS API Call via CloudTrail"]
+    detail = {
+      eventSource = ["s3.amazonaws.com"]
+      # The writes that make an object a contributor uploads
+      eventName = ["PutObject", "CompleteMultipartUpload"]
+      # CloudTrail records a refused write too, with its errorCode
+      errorCode = [{ exists = false }]
+      requestParameters = {
+        bucketName = [each.key]
+        key        = [{ suffix = "/${var.sync.sidecar_filename}" }]
+      }
+    }
+  })
+}
+
+resource "aws_cloudwatch_event_target" "sidecar_uploaded" {
+  for_each = aws_cloudwatch_event_rule.sidecar_uploaded
+
+  rule       = each.value.name
+  target_id  = "uploads-log-group"
+  arn        = aws_cloudwatch_log_group.sidecar_uploads.arn
+  depends_on = [aws_cloudwatch_log_resource_policy.sidecar_uploads]
 }
 
 # The alarms, each emailed through one topic

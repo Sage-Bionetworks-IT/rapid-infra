@@ -44,7 +44,7 @@ What every bucket shares is made with the deploy's AWS role.
 | Part | Holds | Code |
 |---|---|---|
 | The [audit bucket](../reference/glossary.md#audit-bucket) and its trail | CloudTrail's record of every read and write of the provider buckets' objects, each log file locked ([The audit trail](access.md#the-audit-trail)) | [`audit.tf`][audit.tf] |
-| The [sync pipeline](sync.md) | The state machine `rapid-<env>-sync`, its Lambda functions, each service account's token secret, the [results bucket](../reference/glossary.md#results-bucket) and the alarms, and each bucket's sidecar rule and parameter | [`pipeline.tf`][pipeline.tf], [`modules/sync-pipeline`][sync-pipeline] |
+| The [sync pipeline](sync.md) | The state machine `rapid-<env>-sync`, its Lambda functions, each service account's token secret, the [results bucket](../reference/glossary.md#results-bucket) and the alarms, the log group of the sidecars' uploads, and each bucket's two sidecar rules and parameter | [`pipeline.tf`][pipeline.tf], [`modules/sync-pipeline`][sync-pipeline] |
 
 ## Each bucket and its project { #each-bucket-and-its-project }
 
@@ -79,10 +79,10 @@ Both are kept when the CloudFormation stack is deleted or an update would replac
 
 ## Kept when config drops it
 
-Every resource of [`infra/`][infra] has `lifecycle { destroy = false }`, except each bucket's sidecar rule, its target and its parameter, and the alarm email's subscription.
+Every resource of [`infra/`][infra] has `lifecycle { destroy = false }`, except each bucket's sidecar rules, their targets and its parameter, and the alarm email's subscription.
 When config drops a resource, OpenTofu forgets it, and AWS or Synapse keeps it as it is.
 A bucket that config drops keeps its data, its hardening and its [`owner.txt`](../reference/glossary.md#owner-txt), and its project keeps its files.
-The next deploy destroys the bucket's sidecar rule, target and parameter, so its sidecars start no run ([Removing a provider](../develop/add-a-provider.md#removing-a-provider)).
+The next deploy destroys the bucket's sidecar rules, targets and parameter, so its sidecars start no run ([Removing a provider](../develop/add-a-provider.md#removing-a-provider)).
 A deploy that changes or clears [`ALARM_EMAIL`](../reference/schemas.md#awsconfig.alarm_email) destroys the subscription of the address it replaces, which then gets no more alarms.
 
 ## Limits
@@ -93,7 +93,7 @@ A deploy that changes or clears [`ALARM_EMAIL`](../reference/schemas.md#awsconfi
 | [Upload credentials](../reference/glossary.md#upload-credentials) | 12 hours | Synapse's STS credentials. An upload that outlasts them needs new credentials. |
 | One batch's run | 24 hours | The state machine's timeout ([The sync pipeline](sync.md)) |
 | A project's name | unique across Synapse | Synapse's project names are global, so an apply fails when another project has the name |
-| Buckets per environment | 300 | Each bucket's sidecar rule is on the default event bus, which holds 300 rules unless its quota is raised. The audit trail's selector holds at most 500 values, one per bucket. |
+| Buckets per environment | 150 | Each bucket's two sidecar rules are on the default event bus, which holds 300 rules unless its quota is raised. The audit trail's selector holds at most 500 values, one per bucket. |
 | One environment's Synapse stack | fixed | The environment's state holds Synapse IDs from [`SYNAPSE.endpoint`](../reference/schemas.md#awsconfig.synapse.endpoint)'s stack, which mean other entities, or none, on another stack |
 
 ## In this section

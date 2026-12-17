@@ -49,6 +49,27 @@ No data is copied.
 - **A changed file is a new version.** A file whose sidecar MD5 or size differs from its Synapse file's becomes a new version of that file.
 - **Deleting from S3 deletes nothing in Synapse.** Upload credentials cannot delete an object, and no run removes a Synapse file.
 
+### Annotations and provenance { #annotations-and-provenance }
+
+Each file gets the sidecar's metadata as annotations ([`src/lambda_prepare/prepare.py`][prepare.py]).
+An annotation with no value is left out, and any other annotation on the file, such as a curator's, is kept.
+
+| Annotation | Value |
+|---|---|
+| `sourceId`, `contributorId`, `batchId` | The batch's, from the sidecar |
+| `sidecarId`, `sidecarVersion` | The sidecar's `@id`, and the RDDC sidecar version it conforms to |
+| `submittedBy` | The Synapse user who uploaded the sidecar, when CloudTrail names one ([Who uploaded the sidecar](sync.md#who-uploaded-the-sidecar)) |
+| `rddcFileId`, `rddcClass` | The file's `@id`, and its RDDC class without `rddc:` |
+| `modality`, and each sensitivity flag, such as `containsDates` | As rddc-sidecar's `inspect --files` resolves them from the file's class, the file and the batch |
+| `fileSetId`, `conformsTo` | The file sets the file is in, and the standards they conform to |
+| Each other field of the file that holds a string, a number, a boolean or a list of strings | The field's value, under its own name, such as `recordCount` |
+| `ext.<namespace>.<key>` | Each extension `ext:<namespace>:<key>` of the file's `additionalProperty`, since Synapse allows only letters, digits, `_` and `.` in an annotation's name |
+
+The file's `name`, `description`, `subjectIds`, checksums and size are no annotation.
+
+Each run that registers a file creates one provenance activity, `RAPID intake of <sourceId>/<batchId>`, which used the sidecar's S3 URL, and links each file it writes to it.
+A file left unchanged keeps the activity it has.
+
 A user with [`edit`](../reference/schemas.md#acl.edit) on the project can also upload a new file through Synapse, which stores it in the bucket through the project's storage location ([Uploading and reading are separate grants](access.md#uploading-and-reading-are-separate-grants)).
 
 ## Kept when config drops it
@@ -60,5 +81,6 @@ When config drops a bucket, OpenTofu forgets its project, storage locations, `st
 [deploy.sh]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/deploy.sh
 [main.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/modules/provider-bucket/main.tf
 [provider]: https://github.com/Sage-Bionetworks/terraform-provider-synapse
+[prepare.py]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/lambda_prepare/prepare.py
 [provider-bucket]: https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/infra/modules/provider-bucket
 [providers.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/providers.tf

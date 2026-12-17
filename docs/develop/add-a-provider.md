@@ -97,7 +97,7 @@ Merging runs [`aws-deploy.yaml`][aws-deploy] for the environment ([What each dep
 | [`modules/provider-bucket`][provider-bucket] | The bucket's policy, which denies any request without TLS, lets Synapse's AWS accounts list, read and write the bucket, makes upload sessions write-only ([What the bucket allows an upload](../how-it-works/access.md#what-the-bucket-allows-an-upload)), and gives each role of the sync pipeline what its step needs. | [`bucket.tf`][bucket.tf] |
 | [`modules/provider-bucket`][provider-bucket] | The project, its `sts` folder, both storage locations, their upload destinations and both sharing settings, made only once the bucket, its policy and `owner.txt` are ([What Synapse gets](../how-it-works/synapse.md)). | [`main.tf`][bucket-main.tf] |
 | [`infra/`][infra] | The bucket's place in the audit trail `rapid-<env>-audit`, which records every read and write of its objects ([The audit trail](../how-it-works/access.md#the-audit-trail)). | [`audit.tf`][audit.tf] |
-| [`infra/`][infra] | The bucket's place in the sync pipeline: its sidecar rule, its parameter, and its service account's token secret, `rapid-<env>-synapse-pat-<user ID>`, for a new service account ([The sync pipeline](../how-it-works/sync.md)). | [`modules/sync-pipeline`][sync-pipeline] |
+| [`infra/`][infra] | The bucket's place in the sync pipeline: its two sidecar rules, its parameter, and its service account's token secret, `rapid-<env>-synapse-pat-<user ID>`, for a new service account ([The sync pipeline](../how-it-works/sync.md)). | [`modules/sync-pipeline`][sync-pipeline] |
 
 ## 3. Give contributors the `sts` folder
 
@@ -106,13 +106,13 @@ Each contributor in [`sts_acl`](../reference/schemas.md#project.sts_acl) uploads
 
 ## Removing a provider { #removing-a-provider }
 
-Removing a provider's two entries, in one pull request, retires it: every resource but the bucket's sidecar rule, target and parameter is kept, and no later deploy changes what OpenTofu forgets.
+Removing a provider's two entries, in one pull request, retires it: every resource but the bucket's sidecar rules, targets and parameter is kept, and no later deploy changes what OpenTofu forgets.
 
 | Part | After the deploy |
 |---|---|
 | The bucket | OpenTofu forgets it, and AWS keeps it as it is, with its data, its policy, its hardening, its CORS, its [`owner.txt`](../reference/glossary.md#owner-txt) and its S3 events to EventBridge. |
 | The audit trail | Leaves the bucket out, unless the bucket is the environment's last: OpenTofu then forgets the trail and its bucket, and the trail keeps recording as it is. |
-| The sync pipeline | Destroys the bucket's sidecar rule, its target and its parameter, so a new sidecar in the bucket starts no run. When the bucket is the environment's last, OpenTofu also forgets the rest of the pipeline, which stays in AWS as it is. |
+| The sync pipeline | Destroys the bucket's sidecar rules, their targets and its parameter, so a new sidecar in the bucket starts no run. When the bucket is the environment's last, OpenTofu also forgets the rest of the pipeline, which stays in AWS as it is. |
 | The Synapse project | OpenTofu forgets it, and Synapse keeps it as it is, with its files, storage locations, `sts` folder and sharing settings. |
 
 !!! warning "A retired provider's contributors can still upload"
@@ -122,7 +122,7 @@ Removing a provider's two entries, in one pull request, retires it: every resour
 !!! warning "A service account's last bucket needs a step first"
     When the bucket is its service account's last, take the bucket's resources out of the state before the deploy ([Drop a service account's last bucket](deploy.md#drop-a-service-accounts-last-bucket)).
 
-Adding a retired bucket back needs an `import` block for each resource of the bucket and its project that AWS or Synapse still holds, and the deploy makes its sidecar rule, target and parameter again.
+Adding a retired bucket back needs an `import` block for each resource of the bucket and its project that AWS or Synapse still holds, and the deploy makes its sidecar rules, targets and parameter again.
 When the bucket was the environment's last, the audit trail and the sync pipeline need an `import` block for each resource too ([Add a retained resource back](deploy.md#add-a-retained-resource-back)).
 
 [audit.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/audit.tf

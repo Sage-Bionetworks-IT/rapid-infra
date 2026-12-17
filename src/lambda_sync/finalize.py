@@ -1,9 +1,11 @@
 """
 Last step of every sync run that Prepare did not find busy: the receipt's rows completed with
-each file's result, the run's outcome, and the batch's lock released.
+each file's result, the run's provenance activity deleted when no file is linked to it, the
+run's outcome, and the batch's lock released.
 
-Input:  the run's state: Prepare's run context, and "error" ({"Error", "Cause"}) when a later
-        step failed and was caught
+Input:  the run's state: Prepare's run context, "storage" from ResolveStorage, "uploader" from
+        WaitForSubmitter, and "error" ({"Error", "Cause"}) when a later step failed and was
+        caught
 Output: {"outcome": "SUCCEEDED" | "SUCCEEDED_WITH_FINDINGS" | "FAILED"}
 
 The lock is deleted only while it names this run. Reading it, then deleting it, races no other
@@ -14,8 +16,12 @@ until Finalize returns.
 import json
 import logging
 import os
+import posixpath
 
 import boto3
+from synapseclient.core.async_utils import wrap_async_to_sync
+
+from sync import sign_in
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
@@ -31,6 +37,8 @@ NOT_PROCESSED = {"status": "ERROR", "message": "not processed"}
 def handler(event, _context):
     try:
         rows = report_rows(event)
+        if activity_id := event.get("storage", {}).get("activity_id"):
+            delete_unused_activity(sign_in(event["pat_secret"]), activity_id)
         result = {"outcome": outcome(rows, rejected=event["rejected"], failed="error" in event)}
     finally:
         release_lock(event["bucket"], event["prefix"], event["execution_arn"])
@@ -49,7 +57,21 @@ def report_rows(event: dict) -> list:
     for row in rows:
         if row["status"] is None:
             row.update(results.get(event["prefix"] + row["relativePath"], NOT_PROCESSED))
+    if "uploader" in event and event["uploader"]["submitted_by"] is None:
+        sidecar = posixpath.basename(event["sidecar_key"])
+        message = "CloudTrail names no Synapse user as the uploader of the sidecar"
+        rows.insert(0, {"relativePath": sidecar, "status": "UPLOADER_UNKNOWN", "message": message})
     return rows
+
+
+def delete_unused_activity(syn, activity_id: str) -> None:
+    """
+    Delete the run's provenance activity when Synapse links no file to it: every file was
+    unchanged, or none was written.
+    """
+    generated = wrap_async_to_sync(syn.rest_get_async(f"/activity/{activity_id}/generated?limit=1"))
+    if not generated["results"]:
+        wrap_async_to_sync(syn.rest_delete_async(f"/activity/{activity_id}"))
 
 
 def map_results(prefix: str) -> dict:

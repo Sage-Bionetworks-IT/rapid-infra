@@ -3,7 +3,7 @@
 The sync pipeline indexes each batch into its bucket's Synapse project when the batch's [sidecar](../reference/glossary.md#sidecar) arrives.
 It checks the sidecar first, with the RDDC model's validator, [rddc-sidecar](https://github.com/Sage-Bionetworks/rddc-sidecar).
 Each file that the sidecar lists becomes a Synapse file at the same path as its S3 key, pointing at the S3 object: no data is copied.
-[`infra/modules/sync-pipeline`][module] declares the pipeline, one for every bucket of the environment ([`infra/pipeline.tf`][pipeline.tf]), with a sidecar rule and a parameter for each bucket.
+[`infra/modules/sync-pipeline`][module] declares the pipeline, one for every bucket of the environment ([`infra/pipeline.tf`][pipeline.tf]), with two sidecar rules and a parameter for each bucket.
 
 ```mermaid
 flowchart LR
@@ -11,9 +11,11 @@ flowchart LR
     R -- "3 retries in 24 hours,<br>then the dead-letter queue" --> Q[("rapid-env-sidecar-created-dlq")]
     R --> P
     subgraph sfn["Step Functions: rapid-env-sync"]
-        P["Prepare"] --> RS["ResolveStorage"] --> M["SyncFiles:<br>one Sync per file"] --> F["Finalize"]
+        P["Prepare"] --> RS["ResolveStorage"] --> W["WaitForSubmitter"] --> M["SyncFiles:<br>one Sync per batch of files"] --> F["Finalize"]
         RS -- "a rejected batch" --> F
     end
+    S3 -. "the upload's CloudTrail event,<br>through the bucket's uploaded rule" .-> L[("rapid-env-sidecar-uploads<br>log group")]
+    W -- "who uploaded the sidecar" --> L
     P -- "the receipt and the files" --> RB[("Results bucket")]
     M -- "as the service account" --> SYN["Provider's project"]
     M -- "each file's result" --> RB
@@ -37,17 +39,28 @@ A bucket's rule matches an `Object Created` event of a key in that bucket that e
 | Step | Lambda function | Does | When it fails |
 |---|---|---|---|
 | Prepare | `rapid-<env>-sync-prepare` | Takes the batch's lock, checks the sidecar and compares it with the batch's folder ([What Prepare checks](#what-prepare-checks)), and writes the run's receipt and the files to register to the results bucket. It takes the bucket's project, source, contributor and the secret of its service account's token from the bucket's SSM parameter, `/rapid-<env>-sync/buckets/<bucket_name>`, which the deploy writes from config, never from the sidecar. | An event of no configured bucket's sidecar fails the run, without a retry. |
-| ResolveStorage | `rapid-<env>-sync-resolve-storage` | Signs in as the bucket's [service account](../reference/glossary.md#service-account), and finds the project by name and the project's storage location on the bucket, without STS, that the service account created. It creates neither. A rejected batch then goes on to Finalize. | A missing project or storage location goes to Finalize at once. Any other error is retried 3 times first. |
+| ResolveStorage | `rapid-<env>-sync-resolve-storage` | Signs in as the bucket's [service account](../reference/glossary.md#service-account), and finds the project by name and the project's storage location on the bucket, without STS, that the service account created. It creates neither. It creates the run's [provenance activity](synapse.md#the-files), which used the sidecar. A rejected batch gets no activity, and goes on to Finalize. | A missing project or storage location goes to Finalize at once. Any other error is retried 3 times first. |
+| WaitForSubmitter | `rapid-<env>-sync-wait-for-submitter` | Finds the Synapse user who uploaded the sidecar ([Who uploaded the sidecar](#who-uploaded-the-sidecar)). | No upload's event in 5 minutes leaves the uploader unknown, and the run goes on. |
 | SyncFiles | `rapid-<env>-sync-file`, once per batch of [`SYNC.files_per_batch`](../reference/schemas.md#awsconfig.sync.files_per_batch) files | Runs Sync on each batch of the files to register, at most [`SYNC.max_concurrency`](../reference/schemas.md#awsconfig.sync.max_concurrency) batches at once. | A file that fails is its batch's `ERROR` result, and the batch goes on. A batch that fails, when Sync cannot sign in or times out, is retried 3 times. SyncFiles fails when more than [`SYNC.tolerated_failure_percentage`](../reference/schemas.md#awsconfig.sync.tolerated_failure_percentage) of the batches fail, and goes on to Finalize. |
-| Finalize | `rapid-<env>-sync-finalize` | Gives the run's outcome from the receipt ([The receipt and the outcome](#the-receipt-and-the-outcome)), then releases the batch's lock. | A `FAILED` outcome fails the run, as `SyncFailed`. |
+| Finalize | `rapid-<env>-sync-finalize` | Gives the run's outcome from the receipt ([The receipt and the outcome](#the-receipt-and-the-outcome)), deletes the run's activity when Synapse links no file to it, then releases the batch's lock. | A `FAILED` outcome fails the run, as `SyncFailed`. |
 
 Sync, the function `rapid-<env>-sync-file`, signs in as the service account, then, for each file of its batch:
 
 1. makes the Synapse folders of the key's path in the project, where they are missing, and remembers each folder for the rest of its warm container's life;
-2. makes the object a Synapse file at the same path: an external S3 file handle in the project's storage location, with the sidecar's MD5 and size, then a file entity that points at it ([`src/lambda_sync/indexer.py`][indexer.py]).
+2. makes the object a Synapse file at the same path: an external S3 file handle in the project's storage location, with the sidecar's MD5, size and `encodingFormat`, then a file entity that points at it ([`src/lambda_sync/indexer.py`][indexer.py]);
+3. gives the file the sidecar's metadata as [annotations](synapse.md#the-files), with the uploader as `submittedBy` when it is known, and links the file to the run's activity.
 
-Sync reads no object: the file handle's MD5 and size are the sidecar's, and its content type comes from the file's name.
+Sync reads no object: the file handle's MD5, size and content type are the sidecar's.
 A Synapse call that keeps failing is retried for about a minute, then fails its file.
+
+### Who uploaded the sidecar { #who-uploaded-the-sidecar }
+
+The [audit trail](access.md#the-audit-trail) records each write of a provider bucket's objects, and EventBridge gets each of its CloudTrail events.
+Each bucket's uploaded rule, `rapid-<env>-sidecar-uploaded-<hash>`, puts the event of each successful write of a sidecar in the bucket in the log group `/aws/events/rapid-<env>-sidecar-uploads`, kept 365 days.
+WaitForSubmitter ([`src/lambda_prepare/uploader.py`][uploader.py]) looks there every 15 seconds, for up to 5 minutes, for the event with the upload's S3 request ID.
+
+The uploader is the Synapse user that the upload session's name gives, `sts-<user ID>-<sts folder's ID>`, when the session is a role's in one of [`SYNAPSE.aws_account_ids`](../reference/schemas.md#awsconfig.synapse.aws_account_ids).
+An upload with other credentials, or no event within 5 minutes, leaves the uploader unknown: the sidecar's receipt row is then `UPLOADER_UNKNOWN`, and no file gets `submittedBy`.
 
 ### What Prepare checks { #what-prepare-checks }
 
@@ -66,7 +79,7 @@ The validator reads the sidecar on its standard input, and runs with no environm
 Its findings name rules and JSON pointers, never a data value, and its warnings reject nothing.
 
 Prepare then compares the sidecar's files with the batch's folder.
-A file that the sidecar lists and the folder holds at the sidecar's size is registered.
+A file that the sidecar lists and the folder holds at the sidecar's size is registered, with its annotations from the sidecar and from rddc-sidecar's `inspect --files`.
 Any other file is a finding of the receipt, and is not registered: the batch's other files still are.
 
 A file with the same name, MD5 and size in Synapse is left alone, and a file whose MD5 or size differs becomes a new version of its Synapse file ([The files](synapse.md#the-files)).
@@ -94,7 +107,8 @@ Every object expires after [`SYNC.results_retention_days`](../reference/schemas.
 
 | A row's status | Means |
 |---|---|
-| `REGISTERED` | Sync made the file a Synapse file, or found it there already, as the row's `message` says: `created`, `new version` or `unchanged`. `entityId` is the file's Synapse ID and version, such as `syn123.1`. |
+| `REGISTERED` | Sync made the file a Synapse file, or found it there already, as the row's `message` says: `created`, `new version`, `annotations updated`, `provenance linked` or `unchanged`. `entityId` is the file's Synapse ID and version, such as `syn123.1`. |
+| `UPLOADER_UNKNOWN` | The sidecar's own row, first: CloudTrail names no Synapse user as its uploader ([Who uploaded the sidecar](#who-uploaded-the-sidecar)). |
 | `UNEXPECTED` | The folder holds the file, and the sidecar does not list it. |
 | `MISSING` | The sidecar lists the file, and the folder does not hold it. |
 | `SIZE_MISMATCH` | The file's size in S3 differs from the sidecar's `contentSize`. |
@@ -106,8 +120,8 @@ Finalize completes those rows from Sync's results, then gives the run's outcome 
 | Outcome | When |
 |---|---|
 | `SUCCEEDED` | Every row is `REGISTERED`. |
-| `SUCCEEDED_WITH_FINDINGS` | The batch is rejected, or a row is `UNEXPECTED`, `MISSING` or `SIZE_MISMATCH`. |
-| `FAILED` | ResolveStorage or SyncFiles failed, or a file of a batch that is not rejected is `ERROR`. The run fails as `SyncFailed`. |
+| `SUCCEEDED_WITH_FINDINGS` | The batch is rejected, or a row is `UNEXPECTED`, `MISSING`, `SIZE_MISMATCH` or `UPLOADER_UNKNOWN`. |
+| `FAILED` | ResolveStorage, WaitForSubmitter or SyncFiles failed, or a file of a batch that is not rejected is `ERROR`. The run fails as `SyncFailed`. |
 
 ## The alarms { #the-alarms }
 
@@ -156,6 +170,7 @@ Each Synapse Lambda function runs with `PYTHONWARNINGS=default::DeprecationWarni
 [finalize.py]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/lambda_sync/finalize.py
 [indexer.py]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/lambda_sync/indexer.py
 [prepare.py]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/lambda_prepare/prepare.py
+[uploader.py]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/lambda_prepare/uploader.py
 [rddc-sidecar.sh]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/rddc-sidecar.sh
 [bucket.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/modules/provider-bucket/bucket.tf
 [module]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/modules/sync-pipeline/main.tf

@@ -27,6 +27,27 @@ def s3(monkeypatch):
     return s3
 
 
+class FakeSynapse:
+    """The activities, by ID, each with the entities Synapse links to it."""
+
+    def __init__(self):
+        self.activities = {}
+
+    async def rest_get_async(self, uri):
+        activity_id = uri.removeprefix("/activity/").partition("/")[0]
+        return {"results": self.activities[activity_id][:1]}
+
+    async def rest_delete_async(self, uri):
+        del self.activities[uri.removeprefix("/activity/")]
+
+
+@pytest.fixture
+def syn(monkeypatch):
+    fake = FakeSynapse()
+    monkeypatch.setattr(finalize, "sign_in", lambda pat_secret: fake)
+    return fake
+
+
 def _receipt(s3, *statuses):
     rows = [{"relativePath": f"f{i}", "status": s} for i, s in enumerate(statuses)]
     s3.objects[(RESULTS, "runs/run-1/receipt.json")] = json.dumps({"rows": rows}).encode()
@@ -73,6 +94,29 @@ def test_each_file_to_register_gets_its_result_and_one_without_is_not_processed(
         ("f3", "UNEXPECTED", None, None),
     ]
     assert finalize.handler(CONTEXT, None) == {"outcome": "FAILED"}
+
+
+@pytest.mark.parametrize("linked, kept", [([{"id": "syn9"}], True), ([], False)])
+def test_the_runs_activity_is_deleted_when_no_file_is_linked_to_it(s3, syn, linked, kept):
+    syn.activities["act-1"] = linked
+    _receipt(s3, "UNEXPECTED")
+    finalize.handler({**CONTEXT, "pat_secret": "s", "storage": {"activity_id": "act-1"}}, None)
+    assert ("act-1" in syn.activities) == kept
+
+
+def test_an_unknown_uploader_is_a_finding_on_the_sidecars_row(s3):
+    _receipt(s3, "REGISTERED")
+    event = {
+        **CONTEXT,
+        "sidecar_key": "source-a/b01/_sidecar.json",
+        "uploader": {"submitted_by": None},
+    }
+    assert finalize.report_rows(event)[0] == {
+        "relativePath": "_sidecar.json",
+        "status": "UPLOADER_UNKNOWN",
+        "message": "CloudTrail names no Synapse user as the uploader of the sidecar",
+    }
+    assert finalize.handler(event, None) == {"outcome": "SUCCEEDED_WITH_FINDINGS"}
 
 
 @pytest.mark.parametrize(

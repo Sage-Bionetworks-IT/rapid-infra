@@ -6,9 +6,9 @@ s3_synapse_sync/lambda_function.py at d309a37), Copyright 2020 Institute for Sys
 licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0).
 
 Changes from upstream:
-- One entry point, index_file(), that takes a bucket/key with its MD5 and size instead of an S3
-  notification event, and reports whether it created the file, added a version or left it
-  unchanged
+- One entry point, index_file(), that takes a bucket/key with its MD5, size, content type and
+  annotations instead of an S3 notification event, and reports whether it created the file,
+  added a version, updated its annotations or left it unchanged
 - No object is read: the MD5 and the size are the sidecar's (upstream read the ETag, or the whole
   object). A file whose Synapse file handle has another MD5 or size gets a new version (upstream
   compared the MD5 only)
@@ -19,6 +19,7 @@ Changes from upstream:
   separate, empty "shim" folder whose STS location covers the whole bucket (also set up by CI);
   files are indexed at the project root, mirroring their S3 keys, on the project's non-STS
   location
+- Each file it writes is linked to the run's provenance activity (create_activity)
 - A folder created concurrently by another worker is looked up, not updated, and each folder
   found or made is cached per container
 - No Minerva/Batch processing and no ObjectRemoved handling
@@ -30,7 +31,6 @@ Creating the S3 file handle is a REST call: no model creates external file handl
 """
 
 import json
-import mimetypes
 import posixpath
 
 from synapseclient import Synapse
@@ -98,62 +98,125 @@ def index_file(
     key: str,
     size: int,
     md5: str,
+    content_type: str,
+    annotations: dict,
     project_id: str,
     storage_location_id: int,
+    activity_id: str,
 ) -> dict:
     """
     Make s3://bucket/key the file {dirname(key)}/{basename(key)} under the project, creating
-    folders as needed, with the given MD5 and size: S3 is never called. A file with the same name,
-    MD5 and size is left alone; a different MD5 or size adds a new version.
+    folders as needed, with the given MD5, size, content type and annotations: S3 is never
+    called. Compared with the file in Synapse: a missing file is created; one whose file handle
+    has another MD5 or size gets a new version; one that lacks one of the annotations, or has
+    another value of one, gets them with no new version; any other is left unchanged. The
+    file's other annotations are kept. Each file written, or that has no provenance activity, is
+    linked to the run's activity.
 
-    Returns {"message": "created" | "new version" | "unchanged", "entityId"}, the entity ID with
-    its version ("syn123.4").
+    Returns {"message": "created" | "new version" | "annotations updated" | "provenance linked"
+    | "unchanged", "entityId"}, the entity ID with its version ("syn123.4").
     """
     filename = posixpath.basename(key)
     parent_id = ensure_folders(syn, project_id, posixpath.dirname(key))
 
-    existing = None
-    existing_id = find_entity_id(filename, parent_id, synapse_client=syn)
-    if existing_id is not None:
-        existing = File(id=existing_id, download_file=False).get(synapse_client=syn)
-        handle = existing.file_handle
-        if handle and handle.content_md5 == md5 and handle.content_size == size:
-            return _indexed("unchanged", existing)
+    def new_file_handle() -> str:
+        handle = wrap_async_to_sync(
+            syn.rest_post_async(
+                "/externalFileHandle/s3",
+                body=json.dumps(
+                    {
+                        "concreteType": "org.sagebionetworks.repo.model.file.S3FileHandle",
+                        "fileName": filename,
+                        "contentSize": size,
+                        "contentType": content_type,
+                        "contentMd5": md5,
+                        "bucketName": bucket,
+                        "key": key,
+                        "storageLocationId": storage_location_id,
+                    }
+                ),
+                endpoint=syn.fileHandleEndpoint,
+            )
+        )
+        return handle["id"]
 
-    file_handle = wrap_async_to_sync(
+    existing_id = find_entity_id(filename, parent_id, synapse_client=syn)
+    if existing_id is None:
+        # With a data file handle the model stores metadata only and uploads nothing. A conflict
+        # (409) fails the file.
+        entity = File(
+            parent_id=parent_id,
+            name=filename,
+            data_file_handle_id=new_file_handle(),
+            synapse_store=False,
+            create_or_update=False,
+            annotations=annotations,
+        ).store(synapse_client=syn)
+        return _linked(syn, "created", entity, activity_id)
+
+    entity = File(id=existing_id, download_file=False).get(synapse_client=syn)
+    handle, current = entity.file_handle, entity.annotations or {}
+    same_data = handle is not None and (handle.content_md5, handle.content_size) == (md5, size)
+    # Synapse gives every annotation as a list
+    same_annotations = all(
+        current.get(k) == (v if isinstance(v, list) else [v]) for k, v in annotations.items()
+    )
+    if same_data and same_annotations:
+        if _has_activity(syn, entity):
+            return _indexed("unchanged", entity)
+        return _linked(syn, "provenance linked", entity, activity_id)
+    entity.annotations = current | annotations
+    if same_data:
+        entity.force_version = False
+        return _linked(syn, "annotations updated", entity.store(synapse_client=syn), activity_id)
+    # Point the existing entity at a new file handle: a new version of the same file
+    entity.data_file_handle_id = new_file_handle()
+    return _linked(syn, "new version", entity.store(synapse_client=syn), activity_id)
+
+
+def _linked(syn: Synapse, message: str, entity: File, activity_id: str) -> dict:
+    """
+    Link the file's current version to the activity, its generatedBy. The model's activity=
+    would update the activity itself for every file, which conflicts across files.
+    """
+    wrap_async_to_sync(
+        syn.rest_put_async(f"/entity/{entity.id}/generatedBy?generatedBy={activity_id}")
+    )
+    return _indexed(message, entity)
+
+
+def _has_activity(syn: Synapse, entity: File) -> bool:
+    try:
+        wrap_async_to_sync(syn.rest_get_async(f"/entity/{entity.id}/generatedBy"))
+    except SynapseHTTPError as e:
+        if _status(e) != 404:
+            raise
+        return False
+    return True
+
+
+def create_activity(syn: Synapse, *, name: str, description: str, used_url: str) -> str:
+    """A new provenance activity that used the URL, and its ID."""
+    activity = wrap_async_to_sync(
         syn.rest_post_async(
-            "/externalFileHandle/s3",
+            "/activity",
             body=json.dumps(
                 {
-                    "concreteType": "org.sagebionetworks.repo.model.file.S3FileHandle",
-                    "fileName": filename,
-                    "contentSize": size,
-                    "contentType": mimetypes.guess_type(filename, strict=False)[0],
-                    "contentMd5": md5,
-                    "bucketName": bucket,
-                    "key": key,
-                    "storageLocationId": storage_location_id,
+                    "name": name,
+                    "description": description,
+                    "used": [
+                        {
+                            "concreteType": "org.sagebionetworks.repo.model.provenance.UsedURL",
+                            "name": used_url.rpartition("/")[2],
+                            "url": used_url,
+                            "wasExecuted": False,
+                        }
+                    ],
                 }
             ),
-            endpoint=syn.fileHandleEndpoint,
         )
     )
-
-    if existing is not None:
-        # Point the existing entity at the new handle: a new version of the same file
-        existing.data_file_handle_id = file_handle["id"]
-        return _indexed("new version", existing.store(synapse_client=syn))
-
-    # With a data file handle the model stores metadata only and uploads nothing. A conflict
-    # (409) fails the file.
-    entity = File(
-        parent_id=parent_id,
-        name=filename,
-        data_file_handle_id=file_handle["id"],
-        synapse_store=False,
-        create_or_update=False,
-    ).store(synapse_client=syn)
-    return _indexed("created", entity)
+    return activity["id"]
 
 
 def _indexed(message: str, entity: File) -> dict:
