@@ -210,6 +210,16 @@ def test_run_again_it_skips_the_files_in_the_bucket(s3, batch, capsys):
     )
 
 
+def test_a_new_file_for_a_batch_whose_sidecar_is_in_the_bucket_fails_before_any_upload(s3, batch):
+    for name in ("a.txt", "nested/b.txt", "sidecar.json"):
+        s3.objects[f"src-1/batch1/{name}"] = b"uploaded earlier"
+    contribute.contribute(SYN, "syn123", batch, "src-1/batch1")
+    (batch / "c.txt").write_text("c, never indexed")
+    with pytest.raises(ValueError, match="has its sidecar.json already"):
+        contribute.contribute(SYN, "syn123", batch, "src-1/batch1")
+    assert s3.uploads == []
+
+
 def test_a_large_file_goes_up_in_parts_and_is_created_only_where_none_is(s3, batch, monkeypatch):
     monkeypatch.setattr(contribute, "PART_SIZE", 4)
     (batch / "large.bin").write_bytes(b"0123456789")

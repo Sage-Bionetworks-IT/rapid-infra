@@ -17,7 +17,8 @@ bucket requires. Run again, the command skips the files already in the bucket wi
 them, the sidecar included, so a batch is indexed once. A folder without a sidecar.json that
 holds a JSON object, or with a file named owner.txt (which the bucket refuses from any upload),
 fails before anything is uploaded, as does a batch location with an empty path segment, such as
-<sourceId>//<batchId>, under which the sync pipeline indexes no file.
+<sourceId>//<batchId>, under which the sync pipeline indexes no file, or a new file for a batch
+whose sidecar is in the bucket, which its finished run never indexes.
 """
 
 import argparse
@@ -91,8 +92,14 @@ def contribute(syn, sts_folder_id: str, local_dir, prefix: str) -> str:
         for page in s3.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=f"{prefix}/")
         for o in page.get("Contents", [])
     }
-    for path in files:
-        key = f"{prefix}/{path.relative_to(local_dir).as_posix()}"
+    keys = {path: f"{prefix}/{path.relative_to(local_dir).as_posix()}" for path in files}
+    # The sidecar's run indexed the batch already, so a file added to it now is never indexed
+    if keys[sidecar] in existing and not existing >= set(keys.values()):
+        raise ValueError(
+            f"s3://{bucket}/{prefix}/ has its {SIDECAR} already, so it takes no new file: "
+            "upload the batch under a new batchId"
+        )
+    for path, key in keys.items():
         if key not in existing and _create(s3, path, bucket, key):
             print(f"uploaded s3://{bucket}/{key}")
         else:
