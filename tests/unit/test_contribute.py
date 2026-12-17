@@ -188,6 +188,14 @@ def test_the_batch_location_must_not_be_the_bucket_root(s3, batch):
     assert s3.uploads == []
 
 
+def test_a_batch_location_with_an_empty_path_segment_fails_before_any_credentials(
+    no_credentials, batch
+):
+    # The sync pipeline indexes no file under src-1//batch1
+    with pytest.raises(ValueError, match="empty path segment"):
+        contribute.contribute(SYN, "syn123", batch, "src-1//batch1")
+
+
 def test_run_again_it_skips_the_files_in_the_bucket(s3, batch, capsys):
     s3.objects["src-1/batch1/a.txt"] = b"a, as uploaded earlier"
     contribute.contribute(SYN, "syn123", batch, "src-1/batch1")

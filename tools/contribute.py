@@ -16,7 +16,8 @@ Uploads never replace a file: each is created only where no object is (If-None-M
 bucket requires. Run again, the command skips the files already in the bucket without sending
 them, the sidecar included, so a batch is indexed once. A folder without a sidecar.json that
 holds a JSON object, or with a file named owner.txt (which the bucket refuses from any upload),
-fails before anything is uploaded.
+fails before anything is uploaded, as does a batch location with an empty path segment, such as
+<sourceId>//<batchId>, under which the sync pipeline indexes no file.
 """
 
 import argparse
@@ -41,6 +42,10 @@ def contribute(syn, sts_folder_id: str, local_dir, prefix: str) -> str:
     local_dir, prefix = Path(local_dir), prefix.strip("/")
     if not prefix:
         raise ValueError("The batch location must not be the bucket root")
+    if "" in prefix.split("/"):
+        raise ValueError(
+            f"The batch location {prefix} has an empty path segment: nothing is indexed"
+        )
     if not local_dir.is_dir():
         raise ValueError(f"{local_dir} is not a folder")
 

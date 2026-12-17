@@ -80,6 +80,8 @@ def test_url_encoded_key_falls_back_to_decoded(monkeypatch):
         (_event("b/sidecar.json", bucket="unknown"), "no Synapse project"),
         (_event("sidecar.json"), "inside a folder"),
         (_event("b/other.json"), "inside a folder"),
+        (_event("a//b/sidecar.json"), "empty path segment"),
+        (_event("/b/sidecar.json"), "empty path segment"),
     ],
 )
 def test_rejected_events(monkeypatch, event, message):
