@@ -1,17 +1,22 @@
 # Sidecar-triggered S3 → Synapse indexing for every provider bucket. A batch's sidecar arrives last
-# (<folder>/<sidecar_filename>), and its "Object Created" event starts a run:
+# (<sourceId>/<batchId>/<sidecar_filename>), and its "Object Created" event starts a run:
 #
 #   EventBridge rule, one per bucket: a sidecar in a folder of the bucket
 #     → Step Functions rapid-<env>-sync:
-#         Prepare         reads and checks the sidecar; takes the bucket's project and the secret
-#                         of its service account's token from the bucket's SSM parameter, made
-#                         from config, never from the sidecar
+#         Prepare         takes the batch's lock (held by a running run: BatchBusy, and the run
+#                         ends), checks the sidecar with rddc-sidecar's validator and against the
+#                         folder, and writes the receipt and the files to register to the results
+#                         bucket. The bucket's project, source, contributor and the secret of its
+#                         service account's token come from the bucket's SSM parameter, made from
+#                         config, never from the sidecar
 #         ResolveStorage  the project's ID and its storage location on the bucket, looked up as
 #                         the service account and never made here (modules/provider-bucket).
-#                         If either is missing, the run fails at once
-#         SyncFiles       a Distributed Map over the folder's objects: one Sync Lambda per object
+#                         A rejected batch goes on to Finalize
+#         SyncFiles       a Distributed Map over the files to register: one Sync Lambda per file
 #                         makes it a Synapse file at the same path, as the service account
-#         Synced          each file's result is in the results bucket, under runs/
+#         Finalize        the run's outcome from the receipt, then the lock released. A FAILED
+#                         outcome, which a caught ResolveStorage or SyncFiles error gives, fails
+#                         the run
 #
 # A failed run, an event the rule could not deliver, and a Lambda error are emailed.
 #
@@ -29,10 +34,13 @@ locals {
     prepare         = "${var.prefix}-sync-prepare"
     resolve_storage = "${var.prefix}-sync-resolve-storage"
     sync            = "${var.prefix}-sync-file"
+    finalize        = "${var.prefix}-sync-finalize"
   }
   # Built from names, not read from the resources: the policies that name them come first
   function_arns     = { for k, name in local.functions : k => "arn:aws:lambda:${var.region}:${var.account}:function:${name}" }
   state_machine_arn = "arn:aws:states:${var.region}:${var.account}:stateMachine:${local.run_name}"
+  execution_arns    = "arn:aws:states:${var.region}:${var.account}:execution:${local.run_name}:*"
+  results_arn       = "arn:aws:s3:::${var.prefix}-sync-results-${var.account}"
   # Every bucket's sidecar rule, each named after its bucket
   rule_arns         = "arn:aws:events:${var.region}:${var.account}:rule/${local.rule_name}-*"
   dlq_arn           = "arn:aws:sqs:${var.region}:${var.account}:${local.rule_name}-dlq"
@@ -57,6 +65,9 @@ locals {
     MaxAttempts     = 3
     BackoffRate     = 2
   }
+  # A step's error, once its retries are spent, goes to Finalize as $.error. Prepare has none: any
+  # later run of the batch takes over the lock of a failed run once it stops
+  catch = { ErrorEquals = ["States.ALL"], ResultPath = "$.error", Next = "Finalize" }
 }
 
 resource "aws_secretsmanager_secret" "synapse_pat" {
@@ -70,17 +81,20 @@ resource "aws_secretsmanager_secret" "synapse_pat" {
   }
 }
 
-# Each bucket's project and the secret of its service account's token, which Prepare reads
+# Each bucket's project, source and contributor, and the secret of its service account's token,
+# which Prepare reads
 resource "aws_ssm_parameter" "bucket" {
   for_each = var.buckets
 
   name        = "${local.bucket_parameters}/${each.key}"
-  description = "The Synapse project that sync runs of ${each.key} index into, and the secret they sign in with"
+  description = "The Synapse project, source and contributor of sync runs of ${each.key}, and the secret they sign in with"
   type        = "String"
-  # Neither is secret, so each plan shows the value
+  # None is secret, so each plan shows the value
   insecure_value = jsonencode({
-    project_name = each.value.project_name
-    pat_secret   = local.pat_secrets[each.value.service_account_id]
+    project_name   = each.value.project_name
+    source_id      = each.value.source_id
+    contributor_id = each.value.contributor_id
+    pat_secret     = local.pat_secrets[each.value.service_account_id]
   })
 }
 
@@ -122,16 +136,31 @@ locals {
     # Every service account's secret, the only secrets named so
     Resource = "arn:aws:secretsmanager:${var.region}:${var.account}:secret:${var.prefix}-synapse-pat-*"
   }
-  # Each bucket's policy (modules/provider-bucket) gives Prepare its sidecars, Sync its objects,
-  # and the state machine its listing
+  # A missing lock or receipt reads as NoSuchKey, not AccessDenied
+  list_results = { Effect = "Allow", Action = "s3:ListBucket", Resource = local.results_arn }
+  # Each bucket's policy (modules/provider-bucket) gives Prepare its sidecars and its listing,
+  # and Sync its objects
   function_policies = {
-    prepare = [{
-      Effect   = "Allow"
-      Action   = "ssm:GetParameter"
-      Resource = "arn:aws:ssm:${var.region}:${var.account}:parameter${local.bucket_parameters}/*"
-    }]
+    prepare = [
+      {
+        Effect   = "Allow"
+        Action   = "ssm:GetParameter"
+        Resource = "arn:aws:ssm:${var.region}:${var.account}:parameter${local.bucket_parameters}/*"
+      },
+      # A conditional write with If-Match needs s3:GetObject too
+      { Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject"], Resource = "${local.results_arn}/locks/*" },
+      { Effect = "Allow", Action = "s3:PutObject", Resource = "${local.results_arn}/runs/*" },
+      local.list_results,
+      # Whether a lock's run is still running
+      { Effect = "Allow", Action = "states:DescribeExecution", Resource = local.execution_arns },
+    ]
     resolve_storage = [local.read_pat_secrets]
     sync            = [local.read_pat_secrets]
+    finalize = [
+      { Effect = "Allow", Action = ["s3:GetObject", "s3:DeleteObject"], Resource = "${local.results_arn}/locks/*" },
+      { Effect = "Allow", Action = "s3:GetObject", Resource = "${local.results_arn}/runs/*" },
+      local.list_results,
+    ]
   }
 }
 
@@ -160,21 +189,22 @@ resource "aws_cloudwatch_log_group" "function" {
 
 locals {
   synapse_environment = {
-    SIDECAR_FILENAME = var.sync.sidecar_filename
     SYNAPSE_ENDPOINT = var.synapse_endpoint
     # Python hides DeprecationWarning by default; log synapseclient's (once per call site), so a
     # deprecation shows up before the major version that removes it
     PYTHONWARNINGS = "default::DeprecationWarning"
   }
   function_settings = {
+    # Reads the whole sidecar into memory, and runs the validator on it
     prepare = {
       handler = "prepare.handler"
       zip     = var.lambda_zips.prepare
-      timeout = 30
-      memory  = 256
+      timeout = 900
+      memory  = 2048
       environment = {
         SIDECAR_FILENAME  = var.sync.sidecar_filename
         BUCKET_PARAMETERS = local.bucket_parameters
+        RESULTS_BUCKET    = module.results_bucket.bucket
       }
     }
     resolve_storage = {
@@ -191,6 +221,14 @@ locals {
       timeout     = 900
       memory      = 1024
       environment = local.synapse_environment
+    }
+    # Reads the whole receipt into memory
+    finalize = {
+      handler     = "finalize.handler"
+      zip         = var.lambda_zips.sync
+      timeout     = 300
+      memory      = 2048
+      environment = { RESULTS_BUCKET = module.results_bucket.bucket }
     }
   }
 }
@@ -245,7 +283,8 @@ resource "aws_cloudwatch_metric_alarm" "function_errors" {
   }
 }
 
-# The results bucket: each run's per-file results, under runs/
+# The results bucket: each run's receipt, files and per-file results, under runs/<run ID>/ and
+# runs/<Map Run ID>/, and each batch's lock while a run holds it, under locks/
 
 module "results_bucket" {
   source = "../hardened-bucket"
@@ -369,9 +408,21 @@ resource "aws_sfn_state_machine" "sync" {
       Prepare = {
         Type     = "Task"
         Resource = local.function_arns.prepare
-        Retry    = [local.lambda_retry]
-        Next     = "ResolveStorage"
+        Parameters = {
+          "detail.$"        = "$"
+          "run_id.$"        = "$$.Execution.Name"
+          "execution_arn.$" = "$$.Execution.Id"
+        }
+        Retry = [local.lambda_retry]
+        Next  = "CheckBusy"
       }
+      CheckBusy = {
+        Type    = "Choice"
+        Choices = [{ Variable = "$.busy", BooleanEquals = true, Next = "BatchBusy" }]
+        Default = "ResolveStorage"
+      }
+      # Another run of the batch is running
+      BatchBusy = { Type = "Succeed" }
       # Missing setup (no project, or no location on the bucket) fails at once; anything else
       # is retried. The first matching retrier applies
       ResolveStorage = {
@@ -379,20 +430,28 @@ resource "aws_sfn_state_machine" "sync" {
         Resource   = local.function_arns.resolve_storage
         ResultPath = "$.storage"
         Retry      = [local.lambda_retry, { ErrorEquals = ["IndexingError"], MaxAttempts = 0 }, local.task_retry]
-        Next       = "SyncFiles"
+        Catch      = [local.catch]
+        Next       = "CheckRejected"
+      }
+      CheckRejected = {
+        Type    = "Choice"
+        Choices = [{ Variable = "$.rejected", BooleanEquals = true, Next = "Finalize" }]
+        Default = "SyncFiles"
       }
       SyncFiles = {
         Type = "Map"
+        # Prepare's items.json: the files to register
         ItemReader = {
-          Resource   = "arn:aws:states:::s3:listObjectsV2"
-          Parameters = { "Bucket.$" = "$.bucket", "Prefix.$" = "$.prefix" }
+          Resource     = "arn:aws:states:::s3:getObject"
+          ReaderConfig = { InputType = "JSON" }
+          Parameters   = { Bucket = module.results_bucket.bucket, "Key.$" = "$.items_key" }
         }
         ItemSelector = {
           "bucket.$"              = "$.bucket"
           "pat_secret.$"          = "$.pat_secret"
           "project_id.$"          = "$.storage.project_id"
           "storage_location_id.$" = "$.storage.storage_location_id"
-          "key.$"                 = "$$.Map.Item.Value.Key"
+          "key.$"                 = "$$.Map.Item.Value.key"
         }
         ItemProcessor = {
           ProcessorConfig = { Mode = "DISTRIBUTED", ExecutionType = "STANDARD" }
@@ -414,7 +473,25 @@ resource "aws_sfn_state_machine" "sync" {
           Parameters = { Bucket = module.results_bucket.bucket, Prefix = "runs" }
         }
         ResultPath = "$.results"
-        Next       = "Synced"
+        Catch      = [local.catch]
+        Next       = "Finalize"
+      }
+      Finalize = {
+        Type       = "Task"
+        Resource   = local.function_arns.finalize
+        ResultPath = "$.finalize"
+        Retry      = [local.lambda_retry, local.task_retry]
+        Next       = "CheckOutcome"
+      }
+      CheckOutcome = {
+        Type    = "Choice"
+        Choices = [{ Variable = "$.finalize.outcome", StringEquals = "FAILED", Next = "Failed" }]
+        Default = "Synced"
+      }
+      Failed = {
+        Type  = "Fail"
+        Error = "SyncFailed"
+        Cause = "A step or a file failed: see the run's Finalize input and its receipt in the results bucket"
       }
       Synced = { Type = "Succeed" }
     }

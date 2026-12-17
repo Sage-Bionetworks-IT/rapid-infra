@@ -8,10 +8,9 @@ resolve_storage  once per execution, before the Map:
     looked up once rather than per file. Never created here: each deploy sets them up
     (infra/bucket); if either is missing, it raises IndexingError (not retried).
 
-handler          one item of the Distributed Map:
+handler          one item of the Distributed Map, a file of Prepare's items.json:
     Input:  {"bucket", "key", "project_id", "storage_location_id", "pat_secret"}
-    Output: {"key", "status": "created" | "updated" | "unchanged" | "skipped", "entity_id"?,
-             "reason"?}
+    Output: {"key", "status": "created" | "updated" | "unchanged", "entity_id"}
     An exception fails the item; Step Functions retries it, then counts it against the map's
     tolerated failure percentage.
 
@@ -23,7 +22,6 @@ location's creator may register files in it.
 import json
 import logging
 import os
-import posixpath
 
 import boto3
 import synapseclient
@@ -62,17 +60,6 @@ def resolve_storage(event, _context):
 
 def handler(event, _context):
     bucket, key = event["bucket"], event["key"]
-    filename = posixpath.basename(key)
-
-    if not filename:
-        return _log({"key": key, "status": "skipped", "reason": "folder marker"})
-    if "" in key.split("/")[:-1]:
-        # a//b/x.csv would index as a/b/x.csv, a new version of another file
-        return _log({"key": key, "status": "skipped", "reason": "empty path segment"})
-    if filename == os.environ["SIDECAR_FILENAME"]:
-        # The trigger (or a nested folder's); it is not data
-        return _log({"key": key, "status": "skipped", "reason": "sidecar"})
-
     try:
         result = index_object(
             _synapse(event["pat_secret"]),
@@ -86,7 +73,9 @@ def handler(event, _context):
         _reset()
         logger.exception(json.dumps({"event": "file_sync", "key": key, "status": "error"}))
         raise
-    return _log({"key": key, **result})
+    result = {"key": key, **result}
+    logger.info(json.dumps({"event": "file_sync", **result}))
+    return result
 
 
 def _synapse(pat_secret: str) -> synapseclient.Synapse:
@@ -109,8 +98,3 @@ def _synapse(pat_secret: str) -> synapseclient.Synapse:
 
 def _reset():
     _syns.clear()
-
-
-def _log(result: dict) -> dict:
-    logger.info(json.dumps({"event": "file_sync", **result}))
-    return result

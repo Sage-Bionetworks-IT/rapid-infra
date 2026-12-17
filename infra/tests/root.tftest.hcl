@@ -103,6 +103,8 @@ run "bucket_b_dropped" {
       buckets = {
         rapid-test-a = {
           service_account_id = "3000001"
+          source_id          = "source-a"
+          contributor_id     = "contributor-a"
           owner_ids          = ["1000001", "2000001"]
           project_name       = "RAPID test A"
           sts_folder         = "sts"
@@ -137,7 +139,7 @@ run "the_config_merges_the_env_file_into_base_key_by_key" {
   command = plan
 
   assert {
-    condition     = local.config.SYNC.max_concurrency == 7 && local.config.SYNC.sidecar_filename == "sidecar.json"
+    condition     = local.config.SYNC.max_concurrency == 7 && local.config.SYNC.sidecar_filename == "_sidecar.json"
     error_message = "The env file's SYNC.max_concurrency must override base's, which keeps its other SYNC keys"
   }
   assert {

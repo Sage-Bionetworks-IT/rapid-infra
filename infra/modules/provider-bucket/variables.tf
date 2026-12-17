@@ -57,9 +57,8 @@ variable "data_store_tags" {
 }
 
 variable "pipeline_roles" {
-  description = "The ARNs of the sync pipeline's roles that the bucket's policy grants S3 access: the run's, Prepare's and Sync's"
+  description = "The ARNs of the sync pipeline's roles that the bucket's policy grants S3 access: Prepare's and Sync's"
   type = object({
-    run     = string
     prepare = string
     file    = string
   })

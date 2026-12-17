@@ -293,14 +293,14 @@ def test_the_provider_bucket_policy_is_exactly_these_statements(bucket_plan):
             "Resource": [f"{A}/owner.txt", f"{A}/*/owner.txt"],
             "Condition": {"StringEquals": {"aws:PrincipalAccount": SYNAPSE_ACCOUNTS}},
         },
-        # The sync pipeline: Prepare reads only sidecars in a folder, Sync the objects, and a
-        # run's map lists the bucket
+        # The sync pipeline: Prepare reads only sidecars in a folder and lists the bucket, and
+        # Sync reads the objects
         {
             "Sid": "SyncPipelineReadSidecars",
             "Effect": "Allow",
             "Principal": {"AWS": f"{PIPELINE_ROLE}-prepare"},
             "Action": "s3:GetObject",
-            "Resource": f"{A}/*/sidecar.json",
+            "Resource": f"{A}/*/_sidecar.json",
         },
         {
             "Sid": "SyncPipelineReadObjects",
@@ -312,7 +312,7 @@ def test_the_provider_bucket_policy_is_exactly_these_statements(bucket_plan):
         {
             "Sid": "SyncPipelineList",
             "Effect": "Allow",
-            "Principal": {"AWS": PIPELINE_ROLE},
+            "Principal": {"AWS": f"{PIPELINE_ROLE}-prepare"},
             "Action": "s3:ListBucket",
             "Resource": A,
         },

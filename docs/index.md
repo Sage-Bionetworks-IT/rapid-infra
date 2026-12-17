@@ -22,7 +22,7 @@ s3://rapid-dev-provider-example/example-source/batch-01/
 ├── docs/README.txt
 ├── fhir/Patient.ndjson
 ├── registry/visits.csv
-└── sidecar.json            ← uploaded last
+└── _sidecar.json            ← uploaded last
 ```
 
 ```text title="In the provider's Synapse project, once the sidecar's run is over"
@@ -36,7 +36,7 @@ RAPID dev provider examples/
 ```
 
 Each batch goes to its RDDC batch location, [`s3://<bucket>/<sourceId>/<batchId>/`](https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar).
-The [sync pipeline](how-it-works/sync.md) indexes every file of the batch but its sidecar, as the bucket's [service account](reference/glossary.md#service-account), and copies no data.
+The [sync pipeline](how-it-works/sync.md) checks the sidecar with the RDDC model's validator, then indexes every file the sidecar lists, as the bucket's [service account](reference/glossary.md#service-account), and copies no data.
 The [audit trail](how-it-works/access.md#the-audit-trail) records each read and write of the bucket's objects.
 
 ## Find your path

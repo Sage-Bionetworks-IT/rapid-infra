@@ -1,6 +1,9 @@
 import os
+import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 # Lambda handlers import their siblings as top-level modules, as they do in the Lambda bundle
 ROOT = Path(__file__).parents[1]
@@ -14,5 +17,14 @@ os.environ.update(
     AWS_DEFAULT_REGION="us-east-1",
     AWS_ACCESS_KEY_ID="testing",
     AWS_SECRET_ACCESS_KEY="testing",
+    RESULTS_BUCKET="rapid-test-sync-results-111111111111",
 )
 os.environ.pop("AWS_PROFILE", None)
+
+
+@pytest.fixture(scope="session")
+def validator(tmp_path_factory):
+    """rddc-sidecar's build for this machine, from the release the Prepare bundle pins."""
+    folder = tmp_path_factory.mktemp("rddc-sidecar")
+    subprocess.run([ROOT / "infra" / "rddc-sidecar.sh", folder], check=True)
+    return folder / "rddc-sidecar"

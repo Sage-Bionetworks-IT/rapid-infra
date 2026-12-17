@@ -42,7 +42,7 @@ Project names are global in Synapse, so the apply fails when another project alr
 
 ## The files { #the-files }
 
-The sync pipeline indexes each file of a batch at the same path in the project as its key in the bucket: Synapse folders for each part of the key's path, then a Synapse file that points at the S3 object, through an external S3 file handle in the project's storage location without STS ([The sync pipeline](sync.md)).
+The sync pipeline indexes each file that a batch's sidecar lists at the same path in the project as its key in the bucket: Synapse folders for each part of the key's path, then a Synapse file that points at the S3 object, through an external S3 file handle in the project's storage location without STS ([The sync pipeline](sync.md)).
 No data is copied.
 
 - **An unchanged file is left alone.** A file whose MD5 is the Synapse file's already stays as it is.

@@ -23,7 +23,7 @@ Three details catch uploads out:
 
 ## Write the sidecar last { #write-the-sidecar-last }
 
-The sidecar is the file `<sourceId>/<batchId>/sidecar.json`, named by [`SYNC.sidecar_filename`](../reference/schemas.md#awsconfig.sync.sidecar_filename).
+The sidecar is the file `<sourceId>/<batchId>/_sidecar.json`, named by [`SYNC.sidecar_filename`](../reference/schemas.md#awsconfig.sync.sidecar_filename).
 Its arrival starts the [sync pipeline](../how-it-works/sync.md)'s run, which indexes every file under the batch's folder into the project.
 
 - **Last.** The run lists the batch's folder when it starts, and the bucket refuses a second sidecar at the same key, so a file that goes up after the sidecar stays out of Synapse.
@@ -50,8 +50,8 @@ Write only inside the batch's folder, [`s3://<bucket>/<sourceId>/<batchId>/`][rd
 
 === "contribute.py"
 
-    [`tools/contribute.py`][contribute.py] gets the credentials and uploads every file of a local folder with both settings, then the folder's `sidecar.json`. It leaves out hidden files, skips a file already in the bucket, and sends a large file in parts.
-    It stops before getting the credentials when the folder has no `sidecar.json` holding a JSON object, or has a file named [`owner.txt`][owner-txt], which the bucket refuses from any upload.
+    [`tools/contribute.py`][contribute.py] gets the credentials and uploads every file of a local folder with both settings, then the folder's `_sidecar.json`. It leaves out hidden files, skips a file already in the bucket, and sends a large file in parts.
+    It stops before getting the credentials when the folder has no `_sidecar.json` holding a JSON object, or has a file named [`owner.txt`][owner-txt], which the bucket refuses from any upload.
 
     1. Download [`contribute.py`][contribute.py] and [`requirements.txt`][requirements], then install what the script needs:
 
@@ -90,7 +90,7 @@ Write only inside the batch's folder, [`s3://<bucket>/<sourceId>/<batchId>/`][rd
     BUCKET = "rapid-dev-provider-example"  # your bucket's name
     FOLDER = "example-source/batch-01/"  # the batch's folder in the bucket, <sourceId>/<batchId>/
     BATCH = Path("./batch-01")  # your local batch folder
-    SIDECAR = BATCH / "sidecar.json"  # the batch's sidecar, a JSON object, uploaded last
+    SIDECAR = BATCH / "_sidecar.json"  # the batch's sidecar, which rddc-sidecar writes, uploaded last
     PART_SIZE = 64 * 1024 * 1024  # a file larger than this goes up in parts; no need to change it
 
     syn = synapseclient.login(authToken=os.environ.get("SYNAPSE_AUTH_TOKEN"))
@@ -153,9 +153,9 @@ Write only inside the batch's folder, [`s3://<bucket>/<sourceId>/<batchId>/`][rd
         and path != SIDECAR
         and not any(part.startswith(".") for part in path.relative_to(BATCH).parts)
     ) + [SIDECAR]
-    # Each sidecar.json that arrives starts a run of its own folder
+    # Each _sidecar.json that arrives starts a run of its own folder
     if any(path.name == SIDECAR.name for path in paths[:-1]):
-        raise SystemExit("Rename each sidecar.json but the batch's own: each one starts a run")
+        raise SystemExit("Rename each _sidecar.json but the batch's own: each one starts a run")
     # The batch's files already in the bucket, with their ETags, skipped before any of their bytes
     # are sent
     existing = {
@@ -224,15 +224,15 @@ Write only inside the batch's folder, [`s3://<bucket>/<sourceId>/<batchId>/`][rd
         BATCH=./batch-01  # your local batch folder
         DEST=s3://rapid-dev-provider-example/example-source/batch-01/  # the batch's folder in the bucket
 
-        ! find "$BATCH" -mindepth 2 -name sidecar.json | grep . &&
+        ! find "$BATCH" -mindepth 2 -name _sidecar.json | grep . &&
         aws s3 cp "$BATCH" "$DEST" --recursive \
-          --exclude ".*" --exclude "*/.*" --exclude sidecar.json \
+          --exclude ".*" --exclude "*/.*" --exclude _sidecar.json \
           --acl bucket-owner-full-control --no-overwrite &&
-        aws s3 cp "$BATCH/sidecar.json" "${DEST}sidecar.json" \
+        aws s3 cp "$BATCH/_sidecar.json" "${DEST}_sidecar.json" \
           --acl bucket-owner-full-control --no-overwrite
         ```
 
-        The `find` line stops before any upload when a subfolder holds a `sidecar.json`, and prints its path: each `sidecar.json` that arrives starts a run of its own folder.
+        The `find` line stops before any upload when a subfolder holds a `_sidecar.json`, and prints its path: each `_sidecar.json` that arrives starts a run of its own folder.
         The first `aws s3 cp` exits with an error when a file fails to go up, and `&&` then leaves the sidecar out, so a batch is never indexed without a file. A file skipped as already in the bucket is no error.
 
 **Running it again.** Each command skips a file already in the bucket, so an upload cut short, such as by the credentials' 12 hours, carries on where it stopped with new credentials, and uploads the sidecar once.

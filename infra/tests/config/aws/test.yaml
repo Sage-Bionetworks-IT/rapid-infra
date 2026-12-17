@@ -5,8 +5,12 @@ SYNC:
 BUCKETS:
   - bucket_name: rapid-test-a
     service_account_id: "3000001"
+    source_id: source-a
+    contributor_id: contributor-a
     synapse_owners:
       team_ids: [1000001]
       user_ids: [2000001]
   - bucket_name: rapid-test-b
     service_account_id: "3000002"
+    source_id: source-b
+    contributor_id: contributor-b

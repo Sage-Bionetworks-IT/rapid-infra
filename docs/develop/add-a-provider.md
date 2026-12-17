@@ -18,6 +18,7 @@ Merging it plans the provider's bucket, its [`owner.txt`](../reference/glossary.
 1. Copy the example's [`BUCKETS`](../reference/schemas.md#awsconfig.buckets) entry into [`config/aws/<env>.yaml`](../reference/schemas.md#awsconfig), and set:
     - [`bucket_name`](../reference/schemas.md#bucket.bucket_name), a name no other S3 bucket has;
     - [`service_account_id`](../reference/schemas.md#bucket.service_account_id), the service account's Synapse user ID;
+    - [`source_id`](../reference/schemas.md#bucket.source_id) and [`contributor_id`](../reference/schemas.md#bucket.contributor_id), the RDDC source and contributor the bucket is registered for, which every sidecar of the bucket names;
     - optionally [`synapse_owners`](../reference/schemas.md#bucket.synapse_owners), the other principals that may create a [storage location](../reference/glossary.md#storage-location) on the bucket.
 2. Copy the example's [`projects`](../reference/schemas.md#synapsetemplate.projects) entry into [`config/synapse/<env>.yaml`](../reference/schemas.md#synapsetemplate), and set:
     - [`name`](../reference/schemas.md#project.name), a project name that no other Synapse project has;
@@ -44,6 +45,11 @@ BUCKETS:
     # storage locations, since only a storage location's creator can register files in it. One
     # account can serve many buckets, all of one environment
     service_account_id: "3631461"  # rapid-dev-infra-service
+    # The RDDC source and contributor the bucket is registered for (placeholders here). Every
+    # sidecar's sourceId and contributorId must be these, and each batch's folder is
+    # <source_id>/<batchId>/
+    source_id: example-source-dev
+    contributor_id: example-contributor-dev
     # Synapse teams and users written to owner.txt (the service account is added for you)
     synapse_owners:
       team_ids: [3627882]  # "RAPID Test" team

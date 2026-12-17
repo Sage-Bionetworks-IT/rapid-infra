@@ -40,12 +40,12 @@ variables {
   region           = "us-east-1"
   synapse_endpoint = "https://repo-prod.prod.sagebase.org"
   buckets = {
-    rapid-test-a = { project_name = "RAPID test A", service_account_id = "3000001" }
+    rapid-test-a = { project_name = "RAPID test A", service_account_id = "3000001", source_id = "source-a", contributor_id = "contributor-a" }
     # One service account may serve many buckets: it has one secret
-    rapid-test-b = { project_name = "RAPID test B", service_account_id = "3000001" }
-    rapid-test-c = { project_name = "RAPID test C", service_account_id = "3000002" }
+    rapid-test-b = { project_name = "RAPID test B", service_account_id = "3000001", source_id = "source-b", contributor_id = "contributor-b" }
+    rapid-test-c = { project_name = "RAPID test C", service_account_id = "3000002", source_id = "source-c", contributor_id = "contributor-c" }
   }
-  sync                        = { sidecar_filename = "sidecar.json", max_concurrency = 7, tolerated_failure_percentage = 5, results_retention_days = 30 }
+  sync                        = { sidecar_filename = "_sidecar.json", max_concurrency = 7, tolerated_failure_percentage = 5, results_retention_days = 30 }
   alarm_email                 = "alerts@example.org"
   lambda_errors_per_5_minutes = 2
   lambda_zips = {
@@ -74,11 +74,11 @@ run "each_bucket_signs_in_as_its_service_account_from_its_own_secret" {
     condition = jsonencode({
       for name, p in aws_ssm_parameter.bucket : name => [p.name, jsondecode(p.insecure_value)]
       }) == jsonencode({
-      rapid-test-a = ["/rapid-test-sync/buckets/rapid-test-a", { project_name = "RAPID test A", pat_secret = "rapid-test-synapse-pat-3000001" }]
-      rapid-test-b = ["/rapid-test-sync/buckets/rapid-test-b", { project_name = "RAPID test B", pat_secret = "rapid-test-synapse-pat-3000001" }]
-      rapid-test-c = ["/rapid-test-sync/buckets/rapid-test-c", { project_name = "RAPID test C", pat_secret = "rapid-test-synapse-pat-3000002" }]
+      rapid-test-a = ["/rapid-test-sync/buckets/rapid-test-a", { project_name = "RAPID test A", source_id = "source-a", contributor_id = "contributor-a", pat_secret = "rapid-test-synapse-pat-3000001" }]
+      rapid-test-b = ["/rapid-test-sync/buckets/rapid-test-b", { project_name = "RAPID test B", source_id = "source-b", contributor_id = "contributor-b", pat_secret = "rapid-test-synapse-pat-3000001" }]
+      rapid-test-c = ["/rapid-test-sync/buckets/rapid-test-c", { project_name = "RAPID test C", source_id = "source-c", contributor_id = "contributor-c", pat_secret = "rapid-test-synapse-pat-3000002" }]
     })
-    error_message = "Each bucket's parameter must hold its project and its service account's secret, from config"
+    error_message = "Each bucket's parameter must hold its project, source, contributor and service account's secret, from config"
   }
   assert {
     condition     = aws_lambda_function.function["prepare"].environment[0].variables.BUCKET_PARAMETERS == "/rapid-test-sync/buckets"
@@ -93,14 +93,29 @@ run "each_function_reads_only_what_its_step_needs" {
     source = "./modules/sync-pipeline"
   }
 
-  # Each bucket's policy (modules/provider-bucket) gives Prepare its sidecars and Sync its objects
+  # Each bucket's policy (modules/provider-bucket) gives Prepare its sidecars and listing, and Sync
+  # its objects
   assert {
-    condition = jsondecode(aws_iam_role_policy.function["prepare"].policy).Statement == [{
-      Effect   = "Allow"
-      Action   = "ssm:GetParameter"
-      Resource = "arn:aws:ssm:us-east-1:111111111111:parameter/rapid-test-sync/buckets/*"
-    }]
-    error_message = "Prepare must read the buckets' parameters only"
+    condition = jsondecode(aws_iam_role_policy.function["prepare"].policy).Statement == [
+      {
+        Effect   = "Allow"
+        Action   = "ssm:GetParameter"
+        Resource = "arn:aws:ssm:us-east-1:111111111111:parameter/rapid-test-sync/buckets/*"
+      },
+      { Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject"], Resource = "arn:aws:s3:::rapid-test-sync-results-111111111111/locks/*" },
+      { Effect = "Allow", Action = "s3:PutObject", Resource = "arn:aws:s3:::rapid-test-sync-results-111111111111/runs/*" },
+      { Effect = "Allow", Action = "s3:ListBucket", Resource = "arn:aws:s3:::rapid-test-sync-results-111111111111" },
+      { Effect = "Allow", Action = "states:DescribeExecution", Resource = "arn:aws:states:us-east-1:111111111111:execution:rapid-test-sync:*" },
+    ]
+    error_message = "Prepare must read the buckets' parameters, take the batches' locks, write runs/, and ask whether a lock's run is running"
+  }
+  assert {
+    condition = jsondecode(aws_iam_role_policy.function["finalize"].policy).Statement == [
+      { Effect = "Allow", Action = ["s3:GetObject", "s3:DeleteObject"], Resource = "arn:aws:s3:::rapid-test-sync-results-111111111111/locks/*" },
+      { Effect = "Allow", Action = "s3:GetObject", Resource = "arn:aws:s3:::rapid-test-sync-results-111111111111/runs/*" },
+      { Effect = "Allow", Action = "s3:ListBucket", Resource = "arn:aws:s3:::rapid-test-sync-results-111111111111" },
+    ]
+    error_message = "Finalize must read runs/ and release the batches' locks only"
   }
   assert {
     condition = alltrue([
@@ -119,12 +134,13 @@ run "each_function_reads_only_what_its_step_needs" {
       prepare         = ["rapid-test-sync-prepare", "prepare.handler", "arm64"]
       resolve_storage = ["rapid-test-sync-resolve-storage", "sync.resolve_storage", "arm64"]
       sync            = ["rapid-test-sync-file", "sync.handler", "arm64"]
+      finalize        = ["rapid-test-sync-finalize", "finalize.handler", "arm64"]
     }
-    error_message = "The three functions must be the bundles' handlers, on arm64"
+    error_message = "The four functions must be the bundles' handlers, on arm64"
   }
 }
 
-run "a_run_maps_over_the_sidecars_folder" {
+run "a_run_maps_over_the_files_prepare_lists_then_finalizes" {
   command = plan
 
   module {
@@ -134,6 +150,51 @@ run "a_run_maps_over_the_sidecars_folder" {
   assert {
     condition     = jsondecode(aws_sfn_state_machine.sync.definition).StartAt == "Prepare"
     error_message = "A run must start with Prepare"
+  }
+  assert {
+    condition = jsondecode(aws_sfn_state_machine.sync.definition).States.Prepare.Parameters == {
+      "detail.$" = "$", "run_id.$" = "$$.Execution.Name", "execution_arn.$" = "$$.Execution.Id"
+    }
+    error_message = "Prepare must get the event's detail, and the run's ID and ARN"
+  }
+  assert {
+    condition = {
+      for name, s in jsondecode(aws_sfn_state_machine.sync.definition).States : name => try(s.Next, s.Default, s.Type)
+      } == {
+      Prepare        = "CheckBusy"
+      CheckBusy      = "ResolveStorage"
+      BatchBusy      = "Succeed"
+      ResolveStorage = "CheckRejected"
+      CheckRejected  = "SyncFiles"
+      SyncFiles      = "Finalize"
+      Finalize       = "CheckOutcome"
+      CheckOutcome   = "Synced"
+      Failed         = "Fail"
+      Synced         = "Succeed"
+    }
+    error_message = "A run must go Prepare, ResolveStorage, SyncFiles, then Finalize"
+  }
+  assert {
+    condition = [
+      for name in ["CheckBusy", "CheckRejected", "CheckOutcome"] : jsondecode(aws_sfn_state_machine.sync.definition).States[name].Choices[0].Next
+    ] == ["BatchBusy", "Finalize", "Failed"]
+    error_message = "A busy batch must end the run, a rejected one go to Finalize, and a FAILED outcome fail the run"
+  }
+  assert {
+    condition = alltrue([
+      for name in ["ResolveStorage", "SyncFiles"] : jsondecode(aws_sfn_state_machine.sync.definition).States[name].Catch == [
+        { ErrorEquals = ["States.ALL"], ResultPath = "$.error", Next = "Finalize" }
+      ]
+    ])
+    error_message = "A failed step after Prepare must go to Finalize, which releases the lock"
+  }
+  assert {
+    condition = jsondecode(aws_sfn_state_machine.sync.definition).States.SyncFiles.ItemReader == {
+      Resource     = "arn:aws:states:::s3:getObject"
+      ReaderConfig = { InputType = "JSON" }
+      Parameters   = { Bucket = "rapid-test-sync-results-111111111111", "Key.$" = "$.items_key" }
+    }
+    error_message = "The map must read the files to register from Prepare's items.json"
   }
   assert {
     condition = [
@@ -151,7 +212,7 @@ run "a_run_maps_over_the_sidecars_folder" {
       "pat_secret.$"          = "$.pat_secret"
       "project_id.$"          = "$.storage.project_id"
       "storage_location_id.$" = "$.storage.storage_location_id"
-      "key.$"                 = "$$.Map.Item.Value.Key"
+      "key.$"                 = "$$.Map.Item.Value.key"
     }
     error_message = "Each file's Sync must get its bucket, secret, project, location and key"
   }
@@ -187,7 +248,7 @@ run "a_sidecar_in_a_folder_of_a_bucket_starts_a_run_through_the_buckets_own_rule
       detail-type = ["Object Created"]
       detail = {
         bucket = { name = ["rapid-test-a"] }
-        object = { key = [{ suffix = "/sidecar.json" }] }
+        object = { key = [{ suffix = "/_sidecar.json" }] }
       }
     }
     error_message = "A bucket's rule must match a sidecar in a folder of that bucket only"
@@ -227,7 +288,7 @@ run "a_rules_name_fits_for_the_longest_bucket_name" {
 
   variables {
     prefix  = "rapid-sandbox"
-    buckets = { "${join("", [for i in range(63) : "a"])}" = { project_name = "RAPID long", service_account_id = "3000001" } }
+    buckets = { "${join("", [for i in range(63) : "a"])}" = { project_name = "RAPID long", service_account_id = "3000001", source_id = "s", contributor_id = "c" } }
   }
 
   assert {
@@ -251,6 +312,7 @@ run "every_alarm_is_emailed" {
       "rapid-test-sidecar-created-dlq-age",
       "rapid-test-sidecar-created-dlq-messages",
       "rapid-test-sync-file-errors",
+      "rapid-test-sync-finalize-errors",
       "rapid-test-sync-prepare-errors",
       "rapid-test-sync-resolve-storage-errors",
     ])

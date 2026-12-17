@@ -23,7 +23,11 @@ The state holds Synapse IDs from its environment's stack, so an environment's [`
 
 CI and a laptop deploy an environment with the same script, [`infra/deploy.sh`][deploy.sh], in two commands.
 Each stops first when the environment has no [`config/aws/<env>.yaml`](../reference/schemas.md#awsconfig), and builds the Synapse provider ([The Synapse provider](#the-synapse-provider)).
-Each then puts the sync function's modules and wheels, for arm64 Linux, in `build/lambda/<env>/sync/`, each wheel checked against its pinned hash in [`src/lambda_sync/requirements.txt`][sync-requirements].
+Each then puts the Lambda functions' bundles, for arm64 Linux, in `build/lambda/<env>/`:
+
+- `sync/`, the sync functions' modules and wheels, each wheel checked against its pinned hash in [`src/lambda_sync/requirements.txt`][sync-requirements];
+- `prepare/`, Prepare's module and the [rddc-sidecar](https://github.com/Sage-Bionetworks/rddc-sidecar) validator, the static build of the release that [`infra/rddc-sidecar.sh`][rddc-sidecar.sh] pins, checked against its pinned hash.
+
 [`infra/pipeline.tf`][pipeline.tf] zips the Lambda bundles into `build/<env>/lambda/`.
 
 `infra/deploy.sh plan <env>`:
@@ -240,6 +244,7 @@ eval "$(infra/synapse-provider.sh build/providers)"   # exports TF_CLI_CONFIG_FI
 [outputs.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/outputs.tf
 [pat]: https://help.synapse.org/docs/Managing-Your-Account.2055405596.html#ManagingYourAccount-PersonalAccessTokens(PATs)
 [pipeline.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/pipeline.tf
+[rddc-sidecar.sh]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/rddc-sidecar.sh
 [pr-check]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/.github/workflows/pr-check.yaml
 [provider]: https://github.com/Sage-Bionetworks/terraform-provider-synapse
 [providers.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/providers.tf

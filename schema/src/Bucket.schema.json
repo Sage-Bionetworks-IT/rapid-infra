@@ -22,6 +22,24 @@
         "3631461"
       ]
     },
+    "source_id": {
+      "title": "Source",
+      "description": "The RDDC source the bucket is registered for. Every sidecar's `sourceId` must be it, and each batch's folder is `<source_id>/<batchId>/`, the RDDC batch location. It follows the RDDC sidecar schema's `sourceId` pattern without `:`, which no Synapse folder name holds.",
+      "type": "string",
+      "pattern": "^(?!\\.{1,2}$)[A-Za-z0-9._-]{1,256}$",
+      "examples": [
+        "example-source-dev"
+      ]
+    },
+    "contributor_id": {
+      "title": "Contributor",
+      "description": "The RDDC contributor the bucket is registered for. Every sidecar's `contributorId` must be it. It follows the RDDC sidecar schema's `contributorId` pattern.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]+$",
+      "examples": [
+        "example-contributor-dev"
+      ]
+    },
     "synapse_owners": {
       "$ref": "#/definitions/Principals",
       "title": "owner.txt",
@@ -30,7 +48,9 @@
   },
   "required": [
     "bucket_name",
-    "service_account_id"
+    "service_account_id",
+    "source_id",
+    "contributor_id"
   ],
   "additionalProperties": false
 }

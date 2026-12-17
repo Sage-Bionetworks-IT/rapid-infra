@@ -2,8 +2,8 @@
 
 rapid-infra deploys each RAPID data provider's S3 bucket and Synapse project with
 [OpenTofu](https://opentofu.org/). A contributor uploads a batch of files to the bucket with STS
-credentials from the project, the batch's `sidecar.json` last, and the sidecar's arrival indexes
-the batch into the project, as Synapse files that point at the S3 objects.
+credentials from the project, the batch's RDDC sidecar, `_sidecar.json`, last, and the sidecar's
+arrival indexes the files it lists into the project, as Synapse files that point at the S3 objects.
 
 ## Documentation
 
