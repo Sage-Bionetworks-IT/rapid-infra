@@ -100,8 +100,21 @@ Write only inside the batch's folder, [`s3://<bucket>/<sourceId>/<batchId>/`][rd
     s3 = boto3.client("s3", **credentials)
 
 
+    def part_size(path):
+        return max(PART_SIZE, -(-path.stat().st_size // 10_000))  # S3 takes at most 10,000 parts
+
+
+    def etag(path):
+        """The ETag S3 gives the file as this script uploads it: its MD5, or its parts' MD5s'."""
+        with path.open("rb") as f:
+            if path.stat().st_size <= PART_SIZE:
+                return hashlib.file_digest(f, "md5").hexdigest()
+            digests = [hashlib.md5(c).digest() for c in iter(lambda: f.read(part_size(path)), b"")]
+        return f"{hashlib.md5(b''.join(digests)).hexdigest()}-{len(digests)}"
+
+
     def upload_in_parts(path, key):
-        size = max(PART_SIZE, -(-path.stat().st_size // 10_000))  # S3 takes at most 10,000 parts
+        size = part_size(path)
         # The file's MD5, which the sync pipeline otherwise reads the whole object to compute
         with path.open("rb") as f:
             md5 = base64.b64encode(hashlib.file_digest(f, "md5").digest()).decode()
@@ -143,20 +156,24 @@ Write only inside the batch's folder, [`s3://<bucket>/<sourceId>/<batchId>/`][rd
     # Each sidecar.json that arrives starts a run of its own folder
     if any(path.name == SIDECAR.name for path in paths[:-1]):
         raise SystemExit("Rename each sidecar.json but the batch's own: each one starts a run")
-    # The batch's files already in the bucket, skipped before any of their bytes are sent
+    # The batch's files already in the bucket, with their ETags, skipped before any of their bytes
+    # are sent
     existing = {
-        o["Key"]
+        o["Key"]: o["ETag"].strip('"')
         for page in s3.get_paginator("list_objects_v2").paginate(Bucket=BUCKET, Prefix=FOLDER)
         for o in page.get("Contents", [])
     }
     keys = {path: FOLDER + path.relative_to(BATCH).as_posix() for path in paths}
     # A batch whose sidecar is in the bucket is indexed already: a file added to it is never indexed
-    if keys[SIDECAR] in existing and not existing >= set(keys.values()):
+    if keys[SIDECAR] in existing and not existing.keys() >= set(keys.values()):
         raise SystemExit(f"{FOLDER} has its sidecar already: upload the batch under a new batchId")
     # A file removed from BATCH after an upload cut short is still in the bucket: the sidecar
     # would index it
-    if keys[SIDECAR] not in existing and existing - set(keys.values()):
+    if keys[SIDECAR] not in existing and existing.keys() - set(keys.values()):
         raise SystemExit(f"{FOLDER} holds files that {BATCH} does not: upload under a new batchId")
+    # A file in the bucket never changes, and the sidecar would index the bucket's copy
+    if any(key in existing and existing[key] != etag(path) for path, key in keys.items()):
+        raise SystemExit(f"A file in {FOLDER} differs from {BATCH}'s: upload under a new batchId")
     for path, key in keys.items():
         if key in existing:
             print(f"skipped {path}: it is in the bucket")
@@ -220,7 +237,8 @@ Write only inside the batch's folder, [`s3://<bucket>/<sourceId>/<batchId>/`][rd
 
 **Running it again.** Each command skips a file already in the bucket, so an upload cut short, such as by the credentials' 12 hours, carries on where it stopped with new credentials, and uploads the sidecar once.
 A batch whose sidecar is in the bucket takes no new file, since its run has indexed the batch already: [`contribute.py`][contribute.py] and the boto3 script refuse one before any upload, and new files go up as a new batch, under a new `batchId`.
-A file removed from the local folder after an upload cut short stays in the bucket, since upload credentials delete nothing, and the sidecar would index it: [`contribute.py`][contribute.py] and the boto3 script refuse to go on, and the batch goes up under a new `batchId`.
+A file removed from the local folder after an upload cut short stays in the bucket, since upload credentials delete nothing, and the sidecar would index it, as it would a file in the bucket that differs from its local file, which the bucket never replaces: [`contribute.py`][contribute.py] and the boto3 script refuse to go on, and the batch goes up under a new `batchId`.
+They compare each file in the bucket with its local file by its ETag, since upload credentials read no object.
 [`contribute.py`][contribute.py] and the boto3 script list the batch's folder first, and send no byte of a file already there. A large file cut short goes up again from its first part.
 
 ## After the upload

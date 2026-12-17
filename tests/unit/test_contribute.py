@@ -1,5 +1,6 @@
 """tools/contribute.py: a directory uploaded to a provider bucket with STS credentials."""
 
+import hashlib
 import sys
 from pathlib import Path
 
@@ -36,6 +37,7 @@ class FakeS3:
 
     def __init__(self):
         self.objects = {}  # key → bytes
+        self.etags = {}  # key → the ETag of a file uploaded in parts; others' is their MD5
         self.uploads = []  # (bucket, key, the write's settings), in order
         self.parts = {}  # upload ID → {part number: bytes}
         self.aborted = []
@@ -68,21 +70,29 @@ class FakeS3:
         return {"ETag": f"etag-{PartNumber}"}
 
     def complete_multipart_upload(self, Bucket, Key, UploadId, MultipartUpload, IfNoneMatch=None):
-        parts = self.parts[UploadId]
-        body = b"".join(parts[p["PartNumber"]] for p in MultipartUpload["Parts"])
-        self._create("CompleteMultipartUpload", Bucket, Key, body, parts["ACL"], IfNoneMatch)
+        parts = [self.parts[UploadId][p["PartNumber"]] for p in MultipartUpload["Parts"]]
+        body = b"".join(parts)
+        self._create(
+            "CompleteMultipartUpload", Bucket, Key, body, self.parts[UploadId]["ACL"], IfNoneMatch
+        )
+        digests = b"".join(hashlib.md5(part).digest() for part in parts)
+        self.etags[Key] = f"{hashlib.md5(digests).hexdigest()}-{len(parts)}"
 
     def abort_multipart_upload(self, Bucket, Key, UploadId):
         self.aborted.append(Key)
 
     def get_paginator(self, operation):
         assert operation == "list_objects_v2"
-        objects = self.objects
+        objects, etags = self.objects, self.etags
 
         class Paginator:
             def paginate(self, Bucket, Prefix):
                 keys = sorted(k for k in objects if k.startswith(Prefix))
-                yield {"Contents": [{"Key": k} for k in keys]} if keys else {}
+                contents = [
+                    {"Key": k, "ETag": f'"{etags.get(k) or hashlib.md5(objects[k]).hexdigest()}"'}
+                    for k in keys
+                ]
+                yield {"Contents": contents} if keys else {}
 
         return Paginator()
 
@@ -206,10 +216,9 @@ def test_a_batch_location_with_an_empty_path_segment_fails_before_any_credential
 
 
 def test_run_again_it_skips_the_files_in_the_bucket(s3, batch, capsys):
-    s3.objects["src-1/batch1/a.txt"] = b"a, as uploaded earlier"
+    s3.objects["src-1/batch1/a.txt"] = b"a"  # as an upload cut short left it
     contribute.contribute(SYN, "syn123", batch, "src-1/batch1")
 
-    assert s3.objects["src-1/batch1/a.txt"] == b"a, as uploaded earlier"
     assert [key for _, key, _ in s3.uploads] == [
         "src-1/batch1/nested/b.txt",
         "src-1/batch1/sidecar.json",
@@ -221,10 +230,18 @@ def test_run_again_it_skips_the_files_in_the_bucket(s3, batch, capsys):
 
 def test_a_new_file_for_a_batch_whose_sidecar_is_in_the_bucket_fails_before_any_upload(s3, batch):
     for name in ("a.txt", "nested/b.txt", "sidecar.json"):
-        s3.objects[f"src-1/batch1/{name}"] = b"uploaded earlier"
+        s3.objects[f"src-1/batch1/{name}"] = (batch / name).read_bytes()
     contribute.contribute(SYN, "syn123", batch, "src-1/batch1")
     (batch / "c.txt").write_text("c, never indexed")
     with pytest.raises(ValueError, match="has its sidecar.json already"):
+        contribute.contribute(SYN, "syn123", batch, "src-1/batch1")
+    assert s3.uploads == []
+
+
+def test_a_file_changed_locally_after_an_upload_cut_short_fails_before_the_sidecar(s3, batch):
+    # The bucket's copy never changes, and the sidecar would index it
+    s3.objects["src-1/batch1/a.txt"] = b"a, before its correction"
+    with pytest.raises(ValueError, match="src-1/batch1/a.txt differ"):
         contribute.contribute(SYN, "syn123", batch, "src-1/batch1")
     assert s3.uploads == []
 
@@ -254,11 +271,14 @@ def test_a_large_file_goes_up_in_parts_and_is_created_only_where_none_is(s3, bat
 def test_a_large_file_in_the_bucket_is_skipped_before_any_part_is_sent(s3, batch, monkeypatch):
     monkeypatch.setattr(contribute, "PART_SIZE", 4)
     (batch / "large.bin").write_bytes(b"0123456789")
-    s3.objects["src-1/batch1/large.bin"] = b"earlier"
+    # As an upload cut short before the sidecar left it: its ETag is that of its 3 parts
+    s3.objects["src-1/batch1/large.bin"] = b"0123456789"
+    digests = b"".join(hashlib.md5(p).digest() for p in (b"0123", b"4567", b"89"))
+    s3.etags["src-1/batch1/large.bin"] = f"{hashlib.md5(digests).hexdigest()}-3"
     contribute.contribute(SYN, "syn123", batch, "src-1/batch1")
 
-    assert s3.objects["src-1/batch1/large.bin"] == b"earlier"
     assert s3.parts == {}
+    assert "src-1/batch1/sidecar.json" in s3.objects
 
 
 def test_a_large_file_uploaded_meanwhile_by_another_is_skipped_and_its_parts_abandoned(

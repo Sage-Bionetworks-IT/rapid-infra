@@ -20,7 +20,8 @@ named owner.txt (which the bucket refuses from any upload), fails before anythin
 does a batch location with an empty path segment, such as <sourceId>//<batchId>, under which the
 sync pipeline indexes no file, or a new file for a batch whose sidecar is in the bucket, which its
 finished run never indexes. So does a batch whose sidecar is not in the bucket yet and that holds a
-file the folder no longer has, which the sidecar would index.
+file the folder no longer has, which the sidecar would index, or a file whose ETag in the bucket
+is not the local file's, since the sidecar would index the bucket's copy.
 """
 
 import argparse
@@ -99,31 +100,65 @@ def contribute(syn, sts_folder_id: str, local_dir, prefix: str) -> str:
     #    files already there, and If-None-Match: * refuses a file that another upload creates
     #    meanwhile
     existing = {
-        o["Key"]
+        o["Key"]: o["ETag"].strip('"')
         for page in s3.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=f"{prefix}/")
         for o in page.get("Contents", [])
     }
     keys = {path: f"{prefix}/{path.relative_to(local_dir).as_posix()}" for path in files}
-    # The sidecar's run indexed the batch already, so a file added to it now is never indexed
-    if keys[sidecar] in existing and not existing >= set(keys.values()):
-        raise ValueError(
-            f"s3://{bucket}/{prefix}/ has its {SIDECAR} already, so it takes no new file: "
-            "upload the batch under a new batchId"
-        )
-    # A file removed from local_dir after an upload cut short is still in the bucket, and upload
-    # credentials cannot delete it, so the sidecar would index it
-    removed = sorted(existing - set(keys.values()))
-    if keys[sidecar] not in existing and removed:
-        raise ValueError(
-            f"s3://{bucket}/{prefix}/ holds files that {local_dir} does not, which its "
-            f"{SIDECAR} would index: {', '.join(removed)}. Upload the batch under a new batchId"
-        )
+    _check_against_the_bucket(existing, keys, keys[sidecar], f"s3://{bucket}/{prefix}/", local_dir)
     for path, key in keys.items():
         if key not in existing and _create(s3, path, bucket, key):
             print(f"uploaded s3://{bucket}/{key}")
         else:
             print(f"skipped s3://{bucket}/{key}: it is in the bucket, and uploads never replace it")
     return f"s3://{bucket}/{prefix}/"
+
+
+def _check_against_the_bucket(existing: dict, keys: dict, sidecar_key: str, url: str, local_dir):
+    """
+    Raise ValueError unless the batch, once the files missing from it are uploaded, holds exactly
+    the local files, which its sidecar indexes. keys is {local path: key}, existing {key: ETag}.
+    """
+    # The sidecar's run indexed the batch already, so a file added to it now is never indexed
+    if sidecar_key in existing and not existing.keys() >= set(keys.values()):
+        raise ValueError(
+            f"{url} has its {SIDECAR} already, so it takes no new file: "
+            "upload the batch under a new batchId"
+        )
+    # A file removed from local_dir after an upload cut short is still in the bucket, and upload
+    # credentials cannot delete it, so the sidecar would index it
+    removed = sorted(existing.keys() - set(keys.values()))
+    if sidecar_key not in existing and removed:
+        raise ValueError(
+            f"{url} holds files that {local_dir} does not, which its "
+            f"{SIDECAR} would index: {', '.join(removed)}. Upload the batch under a new batchId"
+        )
+    # A file in the bucket never changes, so a local file changed since it went up would leave the
+    # bucket's copy, which the sidecar indexes. Upload credentials read no object, so the listing's
+    # ETag stands for its content
+    changed = sorted(k for path, k in keys.items() if k in existing and existing[k] != _etag(path))
+    if changed:
+        raise ValueError(
+            f"{', '.join(changed)} differ from the files in {local_dir}, and uploads never "
+            "replace a file: upload the batch under a new batchId"
+        )
+
+
+def _part_size(path: Path) -> int:
+    """The size of each part of path, which goes up in parts: larger for a very large file."""
+    return max(PART_SIZE, -(-path.stat().st_size // MAX_PARTS))
+
+
+def _etag(path: Path) -> str:
+    """
+    The ETag S3 gives path uploaded as _create uploads it to the bucket, whose encryption is SSE-S3:
+    its MD5, or for a file in parts the MD5 of its parts' MD5s and their number.
+    """
+    with path.open("rb") as f:
+        if path.stat().st_size <= PART_SIZE:
+            return hashlib.file_digest(f, "md5").hexdigest()
+        digests = [hashlib.md5(c).digest() for c in iter(lambda: f.read(_part_size(path)), b"")]
+    return f"{hashlib.md5(b''.join(digests)).hexdigest()}-{len(digests)}"
 
 
 def _create(s3, path: Path, bucket: str, key: str) -> bool:
@@ -150,7 +185,7 @@ def _create_in_parts(s3, path: Path, bucket: str, key: str) -> None:
     UploadPart take no such header). A failed one is abandoned, so no parts are left behind.
     """
     # ponytail: parts go up one at a time; send them from a thread pool if large files are slow
-    size = max(PART_SIZE, -(-path.stat().st_size // MAX_PARTS))
+    size = _part_size(path)
     # A multipart object's ETag is not its MD5, so the sync pipeline takes it from content-md5
     # rather than read the whole object
     with path.open("rb") as f:
