@@ -287,11 +287,14 @@ run "every_alarm_is_emailed" {
     error_message = "Each failed, timed-out or aborted run must be emailed"
   }
   assert {
-    condition = [
-      for st in jsondecode(aws_sns_topic_policy.alarms.policy).Statement : st.Condition
-      if st.Sid == "FailedRuns"
-    ] == [{ ArnEquals = { "aws:SourceArn" = "arn:aws:events:us-east-1:111111111111:rule/rapid-test-sync-failed" } }]
-    error_message = "Only the pipeline's failed-run rule may publish to the alarm topic"
+    condition = (
+      aws_cloudwatch_event_target.run_failed.role_arn == aws_iam_role.run_failed.arn &&
+      jsondecode(aws_iam_role_policy.run_failed.policy).Statement == [
+        { Effect = "Allow", Action = "sns:Publish", Resource = "arn:aws:sns:us-east-1:111111111111:rapid-test-alarms" }
+      ] &&
+      !anytrue([for st in jsondecode(aws_sns_topic_policy.alarms.policy).Statement : try(st.Principal.Service, "") == "events.amazonaws.com"])
+    )
+    error_message = "The failed-run rule must publish as its own role, which may only publish to the alarm topic, and the topic must grant EventBridge nothing"
   }
   assert {
     condition = [

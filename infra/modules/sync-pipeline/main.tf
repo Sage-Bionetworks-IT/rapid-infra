@@ -35,7 +35,6 @@ locals {
   state_machine_arn = "arn:aws:states:${var.region}:${var.account}:stateMachine:${local.run_name}"
   # Every bucket's sidecar rule, each named after its bucket
   rule_arns         = "arn:aws:events:${var.region}:${var.account}:rule/${local.rule_name}-*"
-  run_failed_arn    = "arn:aws:events:${var.region}:${var.account}:rule/${local.run_name}-failed"
   dlq_arn           = "arn:aws:sqs:${var.region}:${var.account}:${local.rule_name}-dlq"
   alarms_arn        = "arn:aws:sns:${var.region}:${var.account}:${var.prefix}-alarms"
   bucket_parameters = "/${local.run_name}/buckets"
@@ -558,15 +557,6 @@ resource "aws_sns_topic_policy" "alarms" {
         Condition = { Bool = { "aws:SecureTransport" = "false" } }
       },
       {
-        Sid       = "FailedRuns"
-        Effect    = "Allow"
-        Principal = { Service = "events.amazonaws.com" }
-        Action    = "sns:Publish"
-        Resource  = local.alarms_arn
-        # Only this pipeline's rule, so no other account's EventBridge can send alarm email
-        Condition = { ArnEquals = { "aws:SourceArn" = local.run_failed_arn } }
-      },
-      {
         # This policy replaces SNS's default one, without which no CloudWatch alarm could publish
         Sid       = "Alarms"
         Effect    = "Allow"
@@ -614,9 +604,41 @@ resource "aws_cloudwatch_event_rule" "run_failed" {
   }
 }
 
+# The failed-run rule publishes as this role, so the topic's policy grants EventBridge nothing: no
+# rule in another account can pass a role of this one
+resource "aws_iam_role" "run_failed" {
+  name = "${local.run_name}-failed"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "events.amazonaws.com" }
+      Action    = "sts:AssumeRole"
+    }]
+  })
+
+  lifecycle {
+    destroy = false
+  }
+}
+
+resource "aws_iam_role_policy" "run_failed" {
+  name = "email-failed-run"
+  role = aws_iam_role.run_failed.name
+  policy = jsonencode({
+    Version   = "2012-10-17"
+    Statement = [{ Effect = "Allow", Action = "sns:Publish", Resource = local.alarms_arn }]
+  })
+
+  lifecycle {
+    destroy = false
+  }
+}
+
 resource "aws_cloudwatch_event_target" "run_failed" {
-  rule = aws_cloudwatch_event_rule.run_failed.name
-  arn  = aws_sns_topic.alarms.arn
+  rule     = aws_cloudwatch_event_rule.run_failed.name
+  arn      = aws_sns_topic.alarms.arn
+  role_arn = aws_iam_role.run_failed.arn
   input_transformer {
     input_paths = {
       status       = "$.detail.status"
