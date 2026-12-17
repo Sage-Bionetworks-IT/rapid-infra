@@ -177,6 +177,13 @@ def test_a_file_named_owner_txt_fails_the_batch_before_any_credentials(no_creden
     assert "study_owner.txt" not in str(raised.value)
 
 
+def test_a_sidecar_in_a_subfolder_fails_the_batch_before_any_credentials(no_credentials, batch):
+    # It would start a run of nested/ before the rest of the batch is up
+    (batch / "nested" / "sidecar.json").write_text("{}")
+    with pytest.raises(ValueError, match="rename .*nested/sidecar.json"):
+        contribute.contribute(SYN, "syn123", batch, "src-1/batch1")
+
+
 def test_the_mock_data_goes_to_the_dev_project_its_service_account_made():
     project = yaml.safe_load((ROOT / "config/synapse/dev.yaml").read_text())["projects"][0]
     [bucket] = yaml.safe_load((ROOT / "config/aws/dev.yaml").read_text())["BUCKETS"]

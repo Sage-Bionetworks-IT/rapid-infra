@@ -13,12 +13,13 @@ which Synapse requires for read-write STS credentials. Logs in with SYNAPSE_AUTH
 ~/.synapseConfig.
 
 Uploads never replace a file: each is created only where no object is (If-None-Match: *), as the
-bucket requires. Run again, the command skips the files already in the bucket without sending
-them, the sidecar included, so a batch is indexed once. A folder without a sidecar.json that
-holds a JSON object, or with a file named owner.txt (which the bucket refuses from any upload),
-fails before anything is uploaded, as does a batch location with an empty path segment, such as
-<sourceId>//<batchId>, under which the sync pipeline indexes no file, or a new file for a batch
-whose sidecar is in the bucket, which its finished run never indexes.
+bucket requires. Run again, the command skips the files already in the bucket without sending them,
+the sidecar included, so a batch is indexed once. A folder without a sidecar.json that holds a JSON
+object, with a sidecar.json in a subfolder (which would start a run of its own), or with a file
+named owner.txt (which the bucket refuses from any upload), fails before anything is uploaded, as
+does a batch location with an empty path segment, such as <sourceId>//<batchId>, under which the
+sync pipeline indexes no file, or a new file for a batch whose sidecar is in the bucket, which its
+finished run never indexes.
 """
 
 import argparse
@@ -66,6 +67,13 @@ def contribute(syn, sts_folder_id: str, local_dir, prefix: str) -> str:
         and p != sidecar
         and not any(part.startswith(".") for part in p.relative_to(local_dir).parts)
     ) + [sidecar]
+    # Each sidecar.json that arrives starts a run of its own folder, so a nested one would index
+    # part of the batch before the rest is uploaded
+    nested = [str(p) for p in files[:-1] if p.name == SIDECAR]
+    if nested:
+        raise ValueError(
+            f"Only the batch's own {SIDECAR} may have that name: rename {', '.join(nested)}"
+        )
     # owner.txt names who may create a storage location on the bucket or a prefix of it, so the
     # bucket refuses an upload of owner.txt under any prefix
     owner_files = [str(p) for p in files if p.name == "owner.txt"]

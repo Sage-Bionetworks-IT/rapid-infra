@@ -140,6 +140,9 @@ Write only inside the batch's folder, [`s3://<bucket>/<sourceId>/<batchId>/`][rd
         and path != SIDECAR
         and not any(part.startswith(".") for part in path.relative_to(BATCH).parts)
     ) + [SIDECAR]
+    # Each sidecar.json that arrives starts a run of its own folder
+    if any(path.name == SIDECAR.name for path in paths[:-1]):
+        raise SystemExit("Rename each sidecar.json but the batch's own: each one starts a run")
     # The batch's files already in the bucket, skipped before any of their bytes are sent
     existing = {
         o["Key"]
