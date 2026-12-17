@@ -380,8 +380,9 @@ def test_the_synapse_provider_build_is_the_version_the_root_requires_and_locks()
     lock = (ROOT / "infra" / ".terraform.lock.hcl").read_text()
     synapse = lock[lock.index('provider "registry.opentofu.org/sage-bionetworks/synapse"') :]
     assert f'version     = "{version}"' in synapse
-    # linux_amd64 for CI, linux_arm64 for an arm64 dev container, darwin_arm64 for Apple silicon
-    assert len(re.findall(r'"h1:', synapse)) == 3
+    # linux_amd64 for CI, linux_arm64 for an arm64 dev container, darwin_arm64 and darwin_amd64
+    # for Apple silicon and Intel Macs
+    assert len(re.findall(r'"h1:', synapse)) == 4
 
 
 @pytest.fixture(scope="module")

@@ -82,5 +82,6 @@ provider "registry.opentofu.org/sage-bionetworks/synapse" {
     "h1:RHhrPYcFm1DQZ6m2dPBJmZr24GW6CYYuyyR++CLaTeQ=",
     "h1:WYwbut18lQ0qLBLARpQ7as1f+tZXcXfjfOHwu8b/e44=",
     "h1:ikBrHd6O+oXEDTCHVssmZEQbicr7rMRnXgdxHVhknt0=",
+    "h1:sQGos3SmiUWqaK8Pa7ZYUztLNVJDoMNzwtMGH74QB70=",
   ]
 }

@@ -222,7 +222,7 @@ eval "$(infra/synapse-provider.sh build/providers)"   # exports TF_CLI_CONFIG_FI
 ```
 
 - **Go.** The build needs git and Go 1.21 or later, which fetches the pinned toolchain, Go 1.25.8 (`GOTOOLCHAIN`), checked against Go's checksum database.
-- **Locked.** [`infra/.terraform.lock.hcl`][lock] pins the build's hash for `linux_amd64`, `linux_arm64` and `darwin_arm64`, so `tofu init -lockfile=readonly` refuses any other binary. A build of the same commit with the same Go toolchain is the same, byte for byte.
+- **Locked.** [`infra/.terraform.lock.hcl`][lock] pins the build's hash for `linux_amd64`, `linux_arm64`, `darwin_arm64` and `darwin_amd64`, so `tofu init -lockfile=readonly` refuses any other binary. A build of the same commit with the same Go toolchain is the same, byte for byte.
 - **Other platforms.** `GOOS` and `GOARCH` build the provider for another platform, as a new hash in the lock file needs.
 
 [aws-deploy]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/.github/workflows/aws-deploy.yaml
