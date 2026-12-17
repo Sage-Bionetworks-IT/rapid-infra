@@ -123,28 +123,6 @@ run "synapse_reads_and_writes_but_its_sts_sessions_only_upload" {
   }
 }
 
-run "on_synapse_in_a_box_the_policy_has_only_what_its_emulator_takes" {
-  command = plan
-
-  variables {
-    synapse_in_a_box = true
-  }
-
-  assert {
-    condition = [
-      for s in jsondecode(module.provider_bucket.policy).Statement : s.Sid
-    ] == ["DenyInsecureTransport", "ReadAccess", "WriteAccess", "DenyStsRead", "DenyStsDelete", "DenyStsOverwrite", "SyncPipelineReadSidecars", "SyncPipelineReadObjects", "SyncPipelineList"]
-    error_message = "The sandbox's one account is also the deploy's: no statement may deny it owner.txt"
-  }
-  assert {
-    condition = [
-      for s in jsondecode(module.provider_bucket.policy).Statement : keys(s.Condition)
-      if s.Sid == "DenyStsOverwrite"
-    ] == [["Null", "StringEquals", "StringLike"]]
-    error_message = "The sandbox's emulator refuses s3:ObjectCreationOperation"
-  }
-}
-
 run "each_pipeline_role_gets_only_what_its_step_needs" {
   command = plan
 

@@ -26,12 +26,6 @@ variable "synapse_endpoint" {
   type        = string
 }
 
-variable "synapse_in_a_box" {
-  description = "Whether the pipeline runs on a synapse-in-a-box sandbox: its LocalStack runs the functions, and its AWS emulator every other service"
-  type        = bool
-  default     = false
-}
-
 variable "sync" {
   description = "How the pipeline indexes a batch (SYNC)"
   type = object({
@@ -39,7 +33,6 @@ variable "sync" {
     max_concurrency              = number
     tolerated_failure_percentage = number
     results_retention_days       = number
-    lambda_architecture          = string
   })
 }
 

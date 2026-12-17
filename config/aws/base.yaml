@@ -32,8 +32,6 @@ SYNC:
   tolerated_failure_percentage: 0
   # Days the per-run result files are kept in the results bucket
   results_retention_days: 90
-  # The functions' architecture, arm64 or x86_64, which their bundles' wheels are built for
-  lambda_architecture: arm64
 
 # Where alarms are emailed (failed syncs, the sidecar DLQ, Lambda errors). Confirm the SNS
 # subscription email once. Leave empty for no email.

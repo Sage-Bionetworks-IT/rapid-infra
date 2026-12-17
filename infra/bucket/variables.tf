@@ -73,12 +73,6 @@ variable "sidecar_filename" {
   type        = string
 }
 
-variable "synapse_in_a_box" {
-  description = "Whether the environment is a synapse-in-a-box sandbox (SYNAPSE_IN_A_BOX), whose AWS emulator is one account that is also Synapse's"
-  type        = bool
-  default     = false
-}
-
 variable "project_name" {
   description = "The bucket's Synapse project's name"
   type        = string

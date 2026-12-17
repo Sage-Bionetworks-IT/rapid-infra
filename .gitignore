@@ -178,7 +178,3 @@ build/
 *.tfstate
 *.tfstate.*
 *.tfplan
-
-# A synapse-in-a-box sandbox's config, which the sandbox writes with its own users' IDs
-config/aws/local.yaml
-config/synapse/local.yaml

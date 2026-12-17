@@ -9,8 +9,7 @@ from src.synapse_template import (
     parse_ref,
     validate_template,
 )
-from src.utils import load_context_config
-from tests.conftest import ENVS
+from src.utils import VALID_ENVS, load_context_config
 
 A, B = "$ref.BucketName.rapid-test-a", "$ref.BucketName.rapid-test-b"
 
@@ -164,7 +163,7 @@ def test_find_refs():
     }
 
 
-@pytest.mark.parametrize("env", ENVS)
+@pytest.mark.parametrize("env", sorted(VALID_ENVS))
 def test_repo_templates_reference_configured_buckets(env):
     template = load_template(f"config/synapse/{env}.yaml")
     bucket_names = {b["bucket_name"] for b in load_context_config(env).get("BUCKETS") or []}
@@ -251,7 +250,7 @@ def test_compile_projects_keeps_a_projects_own_sts_folder_name():
     )
 
 
-@pytest.mark.parametrize("env", ENVS)
+@pytest.mark.parametrize("env", sorted(VALID_ENVS))
 def test_every_environments_config_compiles(env):
     config = load_context_config(env)
     compile_projects(load_template(f"config/synapse/{env}.yaml"), config.get("BUCKETS") or [])

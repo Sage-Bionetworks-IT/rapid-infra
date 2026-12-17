@@ -138,21 +138,12 @@
           "properties": {
             "endpoint": {
               "title": "Endpoint",
-              "description": "The Synapse stack's base URL: its REST API is at `/repo/v1`. Each deploy checks the service accounts' tokens and sets up each project there, and the sync pipeline indexes there. A synapse-in-a-box sandbox's is `http://localhost` with a port and a path.",
+              "description": "The Synapse stack's base URL: its REST API is at `/repo/v1`. Each deploy checks the service accounts' tokens and sets up each project there, and the sync pipeline indexes there.",
               "type": "string",
-              "pattern": "^(https://[^/?#]+|http://localhost(:[0-9]+)?(/[^?#]*[^/?#])?)$",
+              "pattern": "^https://[^/?#]+$",
               "default": "https://repo-prod.prod.sagebase.org",
               "examples": [
                 "https://repo-prod.dev.sagebase.org"
-              ]
-            },
-            "api_url": {
-              "title": "API URL",
-              "description": "Where the sync pipeline's functions call Synapse, when they reach it at another address than `endpoint`: a synapse-in-a-box sandbox's functions reach its backend on the sandbox's Docker network. None: `endpoint`.",
-              "type": "string",
-              "pattern": "^https?://[^?#]+[^/?#]$",
-              "examples": [
-                "http://backend:8080/services-repository-develop-SNAPSHOT"
               ]
             },
             "aws_account_ids": {
@@ -212,24 +203,13 @@
               "type": "integer",
               "minimum": 1,
               "default": 90
-            },
-            "lambda_architecture": {
-              "title": "Lambda architecture",
-              "description": "The sync pipeline's functions' architecture, which their bundles' compiled wheels are built for. A synapse-in-a-box sandbox's is its machine's, which runs them.",
-              "type": "string",
-              "enum": [
-                "arm64",
-                "x86_64"
-              ],
-              "default": "arm64"
             }
           },
           "required": [
             "sidecar_filename",
             "max_concurrency",
             "tolerated_failure_percentage",
-            "results_retention_days",
-            "lambda_architecture"
+            "results_retention_days"
           ],
           "additionalProperties": false
         },
@@ -265,12 +245,6 @@
           "$ref": "#/definitions/Audit",
           "title": "Audit",
           "description": "The audit trail of the buckets that hold controlled data."
-        },
-        "SYNAPSE_IN_A_BOX": {
-          "title": "synapse-in-a-box",
-          "description": "Deploy to a synapse-in-a-box sandbox (https://github.com/Sage-Bionetworks/synapse-in-a-box), up with `./sandbox.sh lambda on`, rather than to AWS. Its LocalStack runs the functions, and its AWS emulator every other service, as one account that is also Synapse's. So each state machine task names the activity `lambda-<function name>`, whose tasks the sandbox runs on the function; each function calls AWS at the emulator, `http://localhost.localstack.cloud:4566`; and each provider bucket's policy has no `s3:ObjectCreationOperation` condition, which the emulator refuses, and no `DenySynapseOwnerFileWrite`, which would also deny the deploy its `owner.txt`.",
-          "type": "boolean",
-          "default": false
         },
         "BUCKETS": {
           "title": "Buckets",
@@ -511,21 +485,12 @@
           "properties": {
             "endpoint": {
               "title": "Endpoint",
-              "description": "The Synapse stack's base URL: its REST API is at `/repo/v1`. Each deploy checks the service accounts' tokens and sets up each project there, and the sync pipeline indexes there. A synapse-in-a-box sandbox's is `http://localhost` with a port and a path.",
+              "description": "The Synapse stack's base URL: its REST API is at `/repo/v1`. Each deploy checks the service accounts' tokens and sets up each project there, and the sync pipeline indexes there.",
               "type": "string",
-              "pattern": "^(https://[^/?#]+|http://localhost(:[0-9]+)?(/[^?#]*[^/?#])?)$",
+              "pattern": "^https://[^/?#]+$",
               "default": "https://repo-prod.prod.sagebase.org",
               "examples": [
                 "https://repo-prod.dev.sagebase.org"
-              ]
-            },
-            "api_url": {
-              "title": "API URL",
-              "description": "Where the sync pipeline's functions call Synapse, when they reach it at another address than `endpoint`: a synapse-in-a-box sandbox's functions reach its backend on the sandbox's Docker network. None: `endpoint`.",
-              "type": "string",
-              "pattern": "^https?://[^?#]+[^/?#]$",
-              "examples": [
-                "http://backend:8080/services-repository-develop-SNAPSHOT"
               ]
             },
             "aws_account_ids": {
@@ -581,16 +546,6 @@
               "type": "integer",
               "minimum": 1,
               "default": 90
-            },
-            "lambda_architecture": {
-              "title": "Lambda architecture",
-              "description": "The sync pipeline's functions' architecture, which their bundles' compiled wheels are built for. A synapse-in-a-box sandbox's is its machine's, which runs them.",
-              "type": "string",
-              "enum": [
-                "arm64",
-                "x86_64"
-              ],
-              "default": "arm64"
             }
           },
           "additionalProperties": false
@@ -652,12 +607,6 @@
             }
           },
           "additionalProperties": false
-        },
-        "SYNAPSE_IN_A_BOX": {
-          "title": "synapse-in-a-box",
-          "description": "Deploy to a synapse-in-a-box sandbox (https://github.com/Sage-Bionetworks/synapse-in-a-box), up with `./sandbox.sh lambda on`, rather than to AWS. Its LocalStack runs the functions, and its AWS emulator every other service, as one account that is also Synapse's. So each state machine task names the activity `lambda-<function name>`, whose tasks the sandbox runs on the function; each function calls AWS at the emulator, `http://localhost.localstack.cloud:4566`; and each provider bucket's policy has no `s3:ObjectCreationOperation` condition, which the emulator refuses, and no `DenySynapseOwnerFileWrite`, which would also deny the deploy its `owner.txt`.",
-          "type": "boolean",
-          "default": false
         },
         "BUCKETS": {
           "title": "Buckets",

@@ -22,14 +22,8 @@ variable "data_store_tags" {
 }
 
 variable "synapse_endpoint" {
-  description = "Where the sync pipeline calls the Synapse stack it indexes into: SYNAPSE.api_url, else SYNAPSE.endpoint"
+  description = "The Synapse stack's base URL (SYNAPSE.endpoint), which the sync pipeline indexes into"
   type        = string
-}
-
-variable "synapse_in_a_box" {
-  description = "Whether the environment is a synapse-in-a-box sandbox (SYNAPSE_IN_A_BOX)"
-  type        = bool
-  default     = false
 }
 
 variable "buckets" {
@@ -57,7 +51,6 @@ variable "sync" {
     max_concurrency              = number
     tolerated_failure_percentage = number
     results_retention_days       = number
-    lambda_architecture          = string
   })
 }
 

@@ -6,10 +6,8 @@ import yaml
 
 from src import config_schema
 
-# sandbox: a personal test account, deployed from a laptop (config/aws/sandbox.yaml); never by CI.
-# local: a synapse-in-a-box sandbox (SYNAPSE_IN_A_BOX), whose config/aws/local.yaml and
-# config/synapse/local.yaml the sandbox writes
-VALID_ENVS = {"dev", "prod", "sandbox", "local"}
+# sandbox: a personal test account, deployed from a laptop (config/aws/sandbox.yaml); never by CI
+VALID_ENVS = {"dev", "prod", "sandbox"}
 
 
 def _deep_merge(base: dict, override: dict) -> dict:

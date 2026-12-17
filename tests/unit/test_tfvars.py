@@ -8,8 +8,8 @@ import pytest
 
 from src import tfvars
 from src.synapse_template import load_template
-from src.utils import load_context_config
-from tests.conftest import ENVS, ROOT, declared_variables
+from src.utils import VALID_ENVS, load_context_config
+from tests.conftest import ROOT, declared_variables
 
 ZIPS = {"prepare": "build/lambda/prepare.zip", "sync": "build/lambda/sync.zip"}
 
@@ -19,12 +19,12 @@ def _vars(env):
     return tfvars.aws_vars(env, load_context_config(env), template, ZIPS)
 
 
-@pytest.mark.parametrize("env", ENVS)
+@pytest.mark.parametrize("env", sorted(VALID_ENVS))
 def test_every_variable_of_the_aws_root_and_nothing_else_is_rendered(env):
     assert set(_vars(env)) == declared_variables("aws")
 
 
-@pytest.mark.parametrize("env", ENVS)
+@pytest.mark.parametrize("env", sorted(VALID_ENVS))
 def test_every_variable_of_the_bucket_root_but_the_token_is_rendered(env):
     template = load_template(ROOT / "config" / "synapse" / f"{env}.yaml")
     for bucket, variables in tfvars.bucket_vars(env, load_context_config(env), template).items():
@@ -51,7 +51,6 @@ def test_dev_renders_its_bucket_with_its_project_and_owners():
         "file_endpoint": "https://repo-prod.prod.sagebase.org/file/v1",
         "owner_ids": ["3627882"],
         "sidecar_filename": "sidecar.json",
-        "synapse_in_a_box": False,
         "service_account_id": "3631461",
         "bucket": "rapid-dev-provider-example",
         "project_name": "RAPID dev provider examples",
@@ -84,43 +83,6 @@ def test_every_bucket_needs_a_project_and_every_project_a_bucket():
         tfvars.aws_vars(
             "dev", load_context_config("dev"), {"projects": template["projects"] + [stray]}, ZIPS
         )
-
-
-def test_a_synapse_in_a_box_sandbox_calls_synapse_at_its_api_url():
-    config = load_context_config("dev")
-    template = load_template(ROOT / "config" / "synapse" / "dev.yaml")
-    assert _vars("dev")["synapse_endpoint"] == "https://repo-prod.prod.sagebase.org"
-    assert not _vars("dev")["synapse_in_a_box"]
-    sandbox = {
-        **config,
-        "SYNAPSE_IN_A_BOX": True,
-        "SYNAPSE": {
-            "endpoint": "http://localhost:8080/services-repository-develop-SNAPSHOT",
-            "api_url": "http://backend:8080/services-repository-develop-SNAPSHOT",
-            "aws_account_ids": ["000000000000"],
-        },
-    }
-    rendered = tfvars.aws_vars("dev", sandbox, template, ZIPS)
-    assert (
-        rendered["synapse_endpoint"] == "http://backend:8080/services-repository-develop-SNAPSHOT"
-    )
-    assert rendered["synapse_in_a_box"]
-    [bucket] = tfvars.bucket_vars("dev", sandbox, template).values()
-    assert bucket["synapse_in_a_box"]
-    # The deploy itself calls Synapse at its endpoint
-    assert (
-        bucket["repo_endpoint"]
-        == "http://localhost:8080/services-repository-develop-SNAPSHOT/repo/v1"
-    )
-
-
-def test_the_sync_bundle_is_built_for_syncs_architecture(tmp_path, monkeypatch):
-    built = {}
-    monkeypatch.setattr(
-        tfvars, "bundle", lambda source, path, *args: built.update({path.name: args})
-    )
-    tfvars.main("prod", str(tmp_path))
-    assert built["sync.zip"][1] == load_context_config("prod")["SYNC"]["lambda_architecture"]
 
 
 def test_a_bundle_holds_its_modules_at_the_root(tmp_path):

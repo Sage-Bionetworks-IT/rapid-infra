@@ -2,8 +2,6 @@ import os
 import sys
 from pathlib import Path
 
-from src.utils import VALID_ENVS
-
 # Lambda handlers import their siblings as top-level modules, as they do in the Lambda bundle
 ROOT = Path(__file__).parents[1]
 for _dir in (ROOT / "src" / "lambda_prepare", ROOT / "src" / "lambda_sync"):
@@ -18,9 +16,6 @@ os.environ.update(
     AWS_SECRET_ACCESS_KEY="testing",
 )
 os.environ.pop("AWS_PROFILE", None)
-
-# The environments whose config is committed: a synapse-in-a-box sandbox writes local's
-ENVS = sorted(VALID_ENVS - {"local"})
 
 
 def declared_variables(root) -> set:

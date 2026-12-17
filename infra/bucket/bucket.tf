@@ -45,14 +45,6 @@ module "provider_bucket" {
 
   name = var.bucket
   tags = var.data_store_tags
-  # A synapse-in-a-box sandbox's one AWS account is both Synapse's and the deploy's, so
-  # DenySynapseOwnerFileWrite would also deny the deploy its owner.txt
-  statements = [
-    for s in local.statements : s if !(var.synapse_in_a_box && s.Sid == "DenySynapseOwnerFileWrite")
-  ]
-}
-
-locals {
   statements = [
     {
       Sid       = "ReadAccess"
@@ -88,20 +80,17 @@ locals {
       Condition = local.sts_sessions
     },
     # Every write that creates an object must send If-None-Match: *, so S3 refuses it where the
-    # key exists (412). CreateMultipartUpload and UploadPart take no such header and are exempt,
-    # but on a synapse-in-a-box sandbox, whose AWS emulator refuses s3:ObjectCreationOperation:
-    # there an STS session uploads no object in parts
+    # key exists (412). CreateMultipartUpload and UploadPart take no such header and are exempt
     {
       Sid       = "DenyStsOverwrite"
       Effect    = "Deny"
       Principal = { AWS = "*" }
       Action    = "s3:PutObject"
       Resource  = "arn:aws:s3:::${var.bucket}/*"
-      Condition = merge(
-        local.sts_sessions,
-        { Null = { "s3:if-none-match" = "true" } },
-        var.synapse_in_a_box ? {} : { Bool = { "s3:ObjectCreationOperation" = "true" } },
-      )
+      Condition = merge(local.sts_sessions, {
+        Null = { "s3:if-none-match" = "true" }
+        Bool = { "s3:ObjectCreationOperation" = "true" }
+      })
     },
     # s3:PutObject also authorizes multipart uploads and copies to the key
     {
