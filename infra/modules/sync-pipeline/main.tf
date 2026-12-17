@@ -38,15 +38,22 @@
 # (lifecycle { destroy = false }).
 
 locals {
-  run_name  = "${var.prefix}-sync"
-  rule_name = "${var.prefix}-sidecar-created"
+  run_name = "${var.prefix}-sync"
+  # Finalize's run metrics (finalize.run_metrics)
+  metrics_namespace = "${var.prefix}/intake"
+  rule_name         = "${var.prefix}-sidecar-created"
   functions = {
     prepare            = "${var.prefix}-sync-prepare"
     resolve_storage    = "${var.prefix}-sync-resolve-storage"
     wait_for_submitter = "${var.prefix}-sync-wait-for-submitter"
     sync               = "${var.prefix}-sync-file"
     finalize           = "${var.prefix}-sync-finalize"
+    # The dashboard's run explorer, named with the prefix CloudWatch gives a custom widget's
+    # function
+    explorer = "customWidget-${var.prefix}-explorer"
   }
+  # The log groups of the functions whose lines name a run
+  run_log_groups = [for k, name in local.functions : "/aws/lambda/${name}" if k != "explorer"]
   # How long WaitForSubmitter waits for the CloudTrail event of the sidecar's upload, which
   # CloudTrail usually delivers within 5 minutes
   submitter_wait_seconds = 300
@@ -180,6 +187,21 @@ locals {
       { Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject"], Resource = "${local.results_arn}/runs/*" },
       local.list_results,
     ]
+    # Read only: the runs, their outcome.json, and Logs Insights queries of the run's log groups
+    explorer = [
+      { Effect = "Allow", Action = "states:ListExecutions", Resource = local.state_machine_arn },
+      { Effect = "Allow", Action = ["states:DescribeExecution", "states:GetExecutionHistory"], Resource = local.execution_arns },
+      { Effect = "Allow", Action = "s3:GetObject", Resource = "${local.results_arn}/runs/*" },
+      # A run without outcome.json reads as NoSuchKey, not AccessDenied
+      local.list_results,
+      {
+        Effect   = "Allow"
+        Action   = ["logs:StartQuery", "logs:GetQueryResults"]
+        Resource = [for group in local.run_log_groups : "arn:aws:logs:${var.region}:${var.account}:log-group:${group}:*"]
+      },
+      # StopQuery has no resource type: only the ID of the query, which StartQuery returned
+      { Effect = "Allow", Action = "logs:StopQuery", Resource = "*" },
+    ]
   }
 }
 
@@ -255,11 +277,27 @@ locals {
     }
     # Reads the whole receipt into memory
     finalize = {
-      handler     = "finalize.handler"
-      zip         = var.lambda_zips.sync
-      timeout     = 300
-      memory      = 2048
-      environment = merge(local.synapse_environment, { RESULTS_BUCKET = module.results_bucket.bucket })
+      handler = "finalize.handler"
+      zip     = var.lambda_zips.sync
+      timeout = 300
+      memory  = 2048
+      environment = merge(local.synapse_environment, {
+        RESULTS_BUCKET    = module.results_bucket.bucket
+        METRICS_NAMESPACE = local.metrics_namespace
+      })
+    }
+    # One widget call, whose Logs Insights queries stop after 40 s
+    explorer = {
+      handler = "explorer.handler"
+      zip     = var.lambda_zips.explorer
+      timeout = 60
+      memory  = 512
+      environment = {
+        STATE_MACHINE_ARN  = local.state_machine_arn
+        RESULTS_BUCKET     = module.results_bucket.bucket
+        FINALIZE_LOG_GROUP = "/aws/lambda/${local.functions.finalize}"
+        RUN_LOG_GROUPS     = join(",", local.run_log_groups)
+      }
     }
   }
 }
@@ -295,7 +333,8 @@ resource "aws_lambda_function" "function" {
 resource "aws_cloudwatch_metric_alarm" "function_errors" {
   for_each = local.functions
 
-  alarm_name          = "${each.value}-errors"
+  # Named after var.prefix, as the alarm topic's policy requires
+  alarm_name          = "${trimprefix(each.value, "customWidget-")}-errors"
   alarm_description   = "Lambda ${each.value} had ${var.lambda_errors_per_5_minutes}+ errors in 5 minutes. Check its log group, ${aws_cloudwatch_log_group.function[each.key].name}."
   namespace           = "AWS/Lambda"
   metric_name         = "Errors"
@@ -443,6 +482,7 @@ resource "aws_sfn_state_machine" "sync" {
           "detail.$"        = "$"
           "run_id.$"        = "$$.Execution.Name"
           "execution_arn.$" = "$$.Execution.Id"
+          "start_time.$"    = "$$.Execution.StartTime"
         }
         Retry = [local.lambda_retry]
         Next  = "CheckBusy"
@@ -488,6 +528,7 @@ resource "aws_sfn_state_machine" "sync" {
         ItemBatcher = {
           MaxItemsPerBatch = var.sync.files_per_batch
           BatchInput = {
+            "run_id.$"              = "$.run_id"
             "bucket.$"              = "$.bucket"
             "pat_secret.$"          = "$.pat_secret"
             "project_id.$"          = "$.storage.project_id"
@@ -532,17 +573,20 @@ resource "aws_sfn_state_machine" "sync" {
         Choices = [{ Variable = "$.finalize.outcome", StringEquals = "FAILED", Next = "Failed" }]
         Default = "Synced"
       }
+      # Finalize's cause: the caught error, the failed batches and files, the unpublished report
       Failed = {
-        Type  = "Fail"
-        Error = "SyncFailed"
-        Cause = "A step or a file failed: see the run's Finalize input and its receipt in the results bucket"
+        Type      = "Fail"
+        Error     = "SyncFailed"
+        CausePath = "$.finalize.cause"
       }
       Synced = { Type = "Succeed" }
     }
   })
+  # Every event, which the dashboard's run widgets read, without any state's input or output
   logging_configuration {
-    log_destination = "${aws_cloudwatch_log_group.state_machine.arn}:*"
-    level           = "ERROR"
+    log_destination        = "${aws_cloudwatch_log_group.state_machine.arn}:*"
+    level                  = "ALL"
+    include_execution_data = false
   }
   depends_on = [aws_iam_role_policy.state_machine, aws_lambda_function.function]
 

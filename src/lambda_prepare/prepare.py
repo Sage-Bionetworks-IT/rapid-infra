@@ -3,8 +3,8 @@ First step of a sync run: check a sidecar and its folder, and turn the sidecar's
 Created" event into the run context, the only input the later steps read.
 
 Input:  {"detail": <the event's detail: {"bucket": {"name"}, "object": {"key"}, "request-id",
-         ...}>, "run_id", "execution_arn"}
-Output, the run context: {"run_id", "execution_arn", "bucket", "prefix", "sidecar_key",
+         ...}>, "run_id", "execution_arn", "start_time"}
+Output, the run context: {"run_id", "execution_arn", "start_time", "bucket", "prefix", "sidecar_key",
          "sidecar_request_id", "source_id", "contributor_id", "batch_id", "project_name",
          "pat_secret", "notify", "receipt_key", "items_key", "results_prefix", "rejected",
          "busy"}
@@ -88,6 +88,7 @@ def handler(event, _context):
     context = {
         "run_id": run_id,
         "execution_arn": event["execution_arn"],
+        "start_time": event["start_time"],
         "bucket": bucket,
         "prefix": prefix,
         "sidecar_key": key,
@@ -106,7 +107,7 @@ def handler(event, _context):
         "rejected": False,
         "busy": False,
     }
-    if not take_lock(bucket, prefix, event["execution_arn"]):
+    if not take_lock(bucket, prefix, event["execution_arn"], run_id):
         sidecar["Body"].close()
         logger.info(json.dumps({"event": "batch_busy", "run_id": run_id, "prefix": prefix}))
         return {**context, "busy": True}
@@ -343,7 +344,7 @@ def lock_key(bucket: str, prefix: str) -> str:
     return f"locks/{bucket}/{prefix}lock.json"
 
 
-def take_lock(bucket: str, prefix: str, execution_arn: str) -> bool:
+def take_lock(bucket: str, prefix: str, execution_arn: str, run_id: str) -> bool:
     """
     Take the batch's lock: an object naming the run that holds it, written only where none is
     (If-None-Match). A lock this run holds already, after a retried invocation, is kept. A lock
@@ -373,7 +374,11 @@ def take_lock(bucket: str, prefix: str, execution_arn: str) -> bool:
         if _running(holder):
             return False
         if _take_over(key, body, held["ETag"]):
-            logger.warning(json.dumps({"event": "lock_taken_over", "key": key, "holder": holder}))
+            logger.warning(
+                json.dumps(
+                    {"event": "lock_taken_over", "run_id": run_id, "key": key, "holder": holder}
+                )
+            )
             return True
 
 

@@ -3,7 +3,8 @@ WaitForSubmitter, for a batch that is not rejected: who uploaded the run's sidec
 user whose upload credentials wrote it, from the audit trail's CloudTrail record of the write.
 
 Input:  the run context (prepare.py): {"sidecar_request_id", ...}
-Output: {"submitted_by": the Synapse user ID, or None}
+Output: {"submitted_by": the Synapse user ID, or None, "recorded": whether CloudTrail's event
+         of the upload came}
 
 Each bucket's uploaded rule (infra/modules/sync-pipeline) puts the CloudTrail event of each
 sidecar write in the log group UPLOADS_LOG_GROUP. This looks there for the event of the upload
@@ -35,15 +36,20 @@ SESSION = re.compile(r"sts-([0-9]+)-(?:syn)?[0-9]+")
 
 def handler(event, _context):
     request_id = event["sidecar_request_id"]
-    deadline = time.monotonic() + int(os.environ["WAIT_SECONDS"])
+    started = time.monotonic()
+    deadline = started + int(os.environ["WAIT_SECONDS"])
     while True:
-        if (found := _upload_event(request_id)) is not None:
+        found = _upload_event(request_id)
+        line = {"run_id": event["run_id"], "waited_seconds": round(time.monotonic() - started)}
+        if found is not None:
             submitted = submitted_by(found["detail"].get("userIdentity") or {})
-            logger.info(json.dumps({"event": "uploader_found", "known": submitted is not None}))
-            return {"submitted_by": submitted}
+            logger.info(json.dumps({"event": "uploader_found", **line, "known": bool(submitted)}))
+            return {"submitted_by": submitted, "recorded": True}
         if time.monotonic() >= deadline:
-            logger.warning(json.dumps({"event": "uploader_unknown", "request_id": request_id}))
-            return {"submitted_by": None}
+            logger.warning(
+                json.dumps({"event": "uploader_unknown", **line, "request_id": request_id})
+            )
+            return {"submitted_by": None, "recorded": False}
         time.sleep(POLL_SECONDS)
 
 

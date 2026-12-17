@@ -61,6 +61,7 @@ SECRET = "rapid-test-synapse-pat-3"
 
 def _batch(*keys, pat_secret=SECRET, submitted_by="7000001"):
     batch = {
+        "run_id": "run-1",
         "bucket": "provider-a",
         "project_id": "syn1",
         "storage_location_id": 42,
@@ -82,6 +83,7 @@ def _batch(*keys, pat_secret=SECRET, submitted_by="7000001"):
 
 
 PREPARED = {
+    "run_id": "run-1",
     "bucket": "provider-a",
     "prefix": "src/b 01/",
     "sidecar_key": "src/b 01/_sidecar.json",
@@ -173,10 +175,11 @@ def test_each_service_account_signs_in_with_its_own_secret(env):
 def test_a_failed_file_is_an_error_result_and_the_batch_goes_on_signed_in_again(env):
     results = sync.handler(_batch("b/1.csv", "b/boom.csv", "b/2.csv"), None)["results"]
     assert [r["status"] for r in results] == ["REGISTERED", "ERROR", "REGISTERED"]
-    # The exception's message stays out of the result
+    # The exception's message is the error, which the report's message leaves out
     assert results[1] == {
         "key": "b/boom.csv",
         "status": "ERROR",
         "message": "indexing failed (RuntimeError)",
+        "error": "RuntimeError: Synapse 503 at a path",
     }
     assert len(env["logins"]) == 2

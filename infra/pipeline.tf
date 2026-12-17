@@ -29,12 +29,12 @@ module "sync_pipeline" {
 
 # The functions' bundles, in build/<env>/lambda/, which the apply job gets with the plan: the
 # folders infra/deploy.sh puts in build/lambda/<env>/, so that deploys of two environments never
-# share them. prepare holds src/lambda_prepare and the rddc-sidecar validator, and sync
-# src/lambda_sync with its wheels. A zip of the same files is the same bytes every time, so a plan
+# share them. prepare holds src/lambda_prepare and the rddc-sidecar validator, sync
+# src/lambda_sync with its wheels, and explorer src/lambda_explorer with src/web. A zip of the same files is the same bytes every time, so a plan
 # changes a function only when its code, the validator or a pinned wheel does. Every file can be
 # run, as the validator must be
 data "archive_file" "lambda" {
-  for_each = toset(["prepare", "sync"])
+  for_each = toset(["prepare", "sync", "explorer"])
 
   type             = "zip"
   source_dir       = "${path.root}/../build/lambda/${var.env}/${each.key}"

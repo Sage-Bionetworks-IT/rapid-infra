@@ -44,7 +44,7 @@ What every bucket shares is made with the deploy's AWS role.
 | Part | Holds | Code |
 |---|---|---|
 | The [audit bucket](../reference/glossary.md#audit-bucket) and its trail | CloudTrail's record of every read and write of the provider buckets' objects, each log file locked ([The audit trail](access.md#the-audit-trail)) | [`audit.tf`][audit.tf] |
-| The [sync pipeline](sync.md) | The state machine `rapid-<env>-sync`, its Lambda functions, each service account's token secret, the [results bucket](../reference/glossary.md#results-bucket) and the alarms, the log group of the sidecars' uploads, and each bucket's two sidecar rules and parameter | [`pipeline.tf`][pipeline.tf], [`modules/sync-pipeline`][sync-pipeline] |
+| The [sync pipeline](sync.md) | The state machine `rapid-<env>-sync`, its Lambda functions, each service account's token secret, the [results bucket](../reference/glossary.md#results-bucket), the alarms and the [dashboard](sync.md#the-dashboard), the log group of the sidecars' uploads, and each bucket's two sidecar rules and parameter | [`pipeline.tf`][pipeline.tf], [`modules/sync-pipeline`][sync-pipeline] |
 
 ## Each bucket and its project { #each-bucket-and-its-project }
 
@@ -100,7 +100,7 @@ A deploy that changes or clears [`ALARM_EMAIL`](../reference/schemas.md#awsconfi
 
 - [Storage and access](access.md): who can upload and read, what the bucket refuses, and the audit trail.
 - [What Synapse gets](synapse.md): the project, the `sts` folder, the storage locations, the sharing settings and the indexed files of each provider.
-- [The sync pipeline](sync.md): what a batch's run does, its alarms, its results, and how to watch a run.
+- [The sync pipeline](sync.md): what a batch's run does, its alarms, its results, its dashboard, and how to watch a run.
 
 [audit.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/audit.tf
 [buckets.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/buckets.tf

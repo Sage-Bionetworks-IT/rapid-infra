@@ -22,6 +22,7 @@ CONFIG = {
 PREFIX = "source-a/b01/"
 SIDECAR = f"{PREFIX}_sidecar.json"
 RUN = "arn:aws:states:us-east-1:111111111111:execution:rapid-test-sync:run-1"
+START = "2026-12-17T10:00:00.000Z"
 
 
 class FakeSSM:
@@ -83,7 +84,9 @@ def aws(monkeypatch, validator, batch):
 
 def _run(key=SIDECAR, bucket="provider-a"):
     event = {"bucket": {"name": bucket}, "object": {"key": key}, "request-id": "REQ1"}
-    return prepare.handler({"detail": event, "run_id": "run-1", "execution_arn": RUN}, None)
+    return prepare.handler(
+        {"detail": event, "run_id": "run-1", "execution_arn": RUN, "start_time": START}, None
+    )
 
 
 def _edit_sidecar(s3, change, key=SIDECAR):
@@ -102,6 +105,7 @@ def test_a_valid_batch_registers_every_file_it_lists(aws):
     assert context == {
         "run_id": "run-1",
         "execution_arn": RUN,
+        "start_time": START,
         "bucket": "provider-a",
         "prefix": PREFIX,
         "sidecar_key": SIDECAR,

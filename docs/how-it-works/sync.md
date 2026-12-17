@@ -42,7 +42,7 @@ A bucket's rule matches an `Object Created` event of a key in that bucket that e
 | ResolveStorage | `rapid-<env>-sync-resolve-storage` | Signs in as the bucket's [service account](../reference/glossary.md#service-account), and finds the project by name and the project's storage location on the bucket, without STS, that the service account created. It creates neither. It creates the run's [provenance activity](synapse.md#the-files), which used the sidecar. A rejected batch gets no activity, and goes on to Finalize. | A missing project or storage location goes to Finalize at once. Any other error is retried 3 times first. |
 | WaitForSubmitter | `rapid-<env>-sync-wait-for-submitter` | Finds the Synapse user who uploaded the sidecar ([Who uploaded the sidecar](#who-uploaded-the-sidecar)). | No upload's event in 5 minutes leaves the uploader unknown, and the run goes on. |
 | SyncFiles | `rapid-<env>-sync-file`, once per batch of [`SYNC.files_per_batch`](../reference/schemas.md#awsconfig.sync.files_per_batch) files | Runs Sync on each batch of the files to register, at most [`SYNC.max_concurrency`](../reference/schemas.md#awsconfig.sync.max_concurrency) batches at once. | A file that fails is its batch's `ERROR` result, and the batch goes on. A batch that fails, when Sync cannot sign in or times out, is retried 3 times. SyncFiles fails when more than [`SYNC.tolerated_failure_percentage`](../reference/schemas.md#awsconfig.sync.tolerated_failure_percentage) of the batches fail, and goes on to Finalize. |
-| Finalize | `rapid-<env>-sync-finalize` | Gives the run's outcome from the receipt ([The receipt and the outcome](#the-receipt-and-the-outcome)), deletes the run's activity when Synapse links no file to it, publishes the run's report and messages the project's [`notify`](../reference/schemas.md#project.notify) lists ([The report and the message](#the-report-and-the-message)), writes `runs/<run ID>/outcome.json`, then releases the batch's lock. | A report that cannot be published makes the outcome `FAILED`. A `FAILED` outcome fails the run, as `SyncFailed`. |
+| Finalize | `rapid-<env>-sync-finalize` | Gives the run's outcome from the receipt ([The receipt and the outcome](#the-receipt-and-the-outcome)), deletes the run's activity when Synapse links no file to it, publishes the run's report and messages the project's [`notify`](../reference/schemas.md#project.notify) lists ([The report and the message](#the-report-and-the-message)), writes `runs/<run ID>/outcome.json`, then releases the batch's lock. | A report that cannot be published makes the outcome `FAILED`. A `FAILED` outcome fails the run, as `SyncFailed`, with Finalize's cause. |
 
 Sync, the function `rapid-<env>-sync-file`, signs in as the service account, then, for each file of its batch:
 
@@ -89,7 +89,7 @@ A run that lasts more than 24 hours times out.
 
 The pipeline signs in to Synapse as the bucket's service account, the creator of the bucket's storage locations, and the only user who may register files in them.
 Each service account's [personal access token](../reference/glossary.md#personal-access-token) is in the Secrets Manager secret `rapid-<env>-synapse-pat-<user ID>`, which the deploy keeps equal to its token in the GitHub secret [`SYNAPSE_SERVICE_ACCOUNT_TOKENS`](../develop/deploy.md#synapse-service-accounts-and-their-tokens).
-Only ResolveStorage and Sync may read the secrets.
+Only ResolveStorage, Sync and Finalize may read the secrets.
 Each bucket's policy gives the pipeline its S3 access ([`infra/modules/provider-bucket/bucket.tf`][bucket.tf]): Prepare reads only sidecars in a folder and lists the bucket, and no other function reads an object of the bucket.
 
 ## The receipt and the outcome { #the-receipt-and-the-outcome }
@@ -101,7 +101,7 @@ Each run writes to the [results bucket](../reference/glossary.md#results-bucket)
 | `runs/<run ID>/receipt.json` | Prepare's run context, the sidecar's issues, and one row per file that the sidecar lists or the folder holds, with its status |
 | `runs/<run ID>/items.json` | The files to register, each with its key, its size and its MD5 from the sidecar; none when the batch is rejected |
 | `runs/<run ID>/map/` | Each file's result from Sync, as Step Functions' [result writer](https://docs.aws.amazon.com/step-functions/latest/dg/input-output-resultwriter.html) lays it out, which Finalize reads |
-| `runs/<run ID>/outcome.json` | Finalize's record of the run: its outcome, its uploader and activity, its report's RecordSet and version, and every row. The run explorer reads it, and no run reads an earlier run's. |
+| `runs/<run ID>/outcome.json` | Finalize's record of the run: its outcome and a `FAILED` run's cause, how its uploader was decided, its activity, its report's RecordSet and version, and every row, a failed file's with its `error`. The [run explorer](#the-run-explorer) reads it, and no run reads an earlier run's. |
 
 The run ID is the run's execution name.
 Every object expires after [`SYNC.results_retention_days`](../reference/schemas.md#awsconfig.sync.results_retention_days).
@@ -113,7 +113,7 @@ Every object expires after [`SYNC.results_retention_days`](../reference/schemas.
 | `UNEXPECTED` | The folder holds the file, and the sidecar does not list it. |
 | `MISSING` | The sidecar lists the file, and the folder does not hold it. |
 | `SIZE_MISMATCH` | The file's size in S3 differs from the sidecar's `contentSize`. |
-| `ERROR` | The batch is rejected, and the sidecar's own row, first, gives every issue; or Sync failed on the file, as `indexing failed (<the error's type>)`; or the file's batch never ran, as `not processed`. |
+| `ERROR` | The batch is rejected, and the sidecar's own row, first, gives every issue; or Sync failed on the file, as `indexing failed (<the error's type>)`, and the row's `error` in `outcome.json` gives the error's type and message; or the file's batch never ran, as `not processed`. |
 
 Prepare writes each row of the receipt, with no status for a file to register.
 Finalize completes those rows from Sync's results, then gives the run's outcome ([`src/lambda_sync/finalize.py`][finalize.py]):
@@ -122,7 +122,7 @@ Finalize completes those rows from Sync's results, then gives the run's outcome 
 |---|---|
 | `SUCCEEDED` | Every row is `REGISTERED`. |
 | `SUCCEEDED_WITH_FINDINGS` | The batch is rejected, or a row is `UNEXPECTED`, `MISSING`, `SIZE_MISMATCH` or `UPLOADER_UNKNOWN`. |
-| `FAILED` | ResolveStorage, WaitForSubmitter or SyncFiles failed, a file of a batch that is not rejected is `ERROR`, or the report could not be published. The run fails as `SyncFailed`. |
+| `FAILED` | ResolveStorage, WaitForSubmitter or SyncFiles failed, a file of a batch that is not rejected is `ERROR`, or the report could not be published. The run fails as `SyncFailed`, with Finalize's cause: the caught step's error, the failed Map batches, the `ERROR` rows' most common messages, the failed files' most common errors, and why the report was not published, each cut to 300 characters. |
 
 ### The report and the message { #the-report-and-the-message }
 
@@ -143,13 +143,48 @@ The emails start once the SNS subscription email sent to that address is confirm
 | Failed run, the rule `rapid-<env>-sync-failed` | A run fails, times out or is aborted. The email gives the run's input, error and cause, and a link to the run in the AWS console. | – |
 | `rapid-<env>-sidecar-created-dlq-messages` | EventBridge could not start a run, so the event is in the queue. | – |
 | `rapid-<env>-sidecar-created-dlq-age` | An event is still in the queue an hour later. | Messaging queue message age monitored |
-| `<function name>-errors`, one per Lambda function | A function has at least [`LAMBDA_ERROR_ALARMS.errors_per_5_minutes`](../reference/schemas.md#awsconfig.lambda_error_alarms.errors_per_5_minutes) errors in 5 minutes, 1 by default. The alarm emails again when the function recovers. | Serverless function error rate monitored (AWS) |
+| `<function name>-errors`, one per Lambda function, and `rapid-<env>-explorer-errors` for the [run explorer](#the-run-explorer)'s | A function has at least [`LAMBDA_ERROR_ALARMS.errors_per_5_minutes`](../reference/schemas.md#awsconfig.lambda_error_alarms.errors_per_5_minutes) errors in 5 minutes, 1 by default. The alarm emails again when the function recovers. | Serverless function error rate monitored (AWS) |
 
 ??? note "Changing an alarm"
     - **Each Lambda function has its alarm.** `aws_cloudwatch_metric_alarm.function_errors` makes one for each function of `local.functions` in [`modules/sync-pipeline`][module], so a new function belongs in `local.functions`.
     - **A threshold of 1 is noisy on purpose.** A Sync error emails even when Step Functions retries it and the retry succeeds.
     - **Each SQS queue needs an age alarm.** Vanta wants an `ApproximateAgeOfOldestMessage` alarm at 5000 seconds or less on every queue, as `aws_cloudwatch_metric_alarm.sidecar_dlq_age` is.
     - **Each alarm stays a plain metric alarm,** with a top-level metric name and dimensions, since Vanta does not recognize a metric math alarm.
+
+## The dashboard { #the-dashboard }
+
+The CloudWatch dashboard `rapid-<env>-sync` ([`modules/sync-pipeline/dashboard.tf`][dashboard.tf]) shows every run of the environment, then the run explorer.
+No widget names a bucket.
+
+| Section | Widgets |
+|---|---|
+| Runs | The executions started, succeeded, failed, aborted and timed out; the runs by outcome, and the longest run; the alarms; the recent runs, each with its outcome, files by status and seconds; the failed, aborted and timed-out runs, each with its error and cause; the files indexed per minute; the files by status; each stage's p50, p95 and longest duration |
+| Functions, Synapse and queues | Each function's invocations, errors, longest duration and throttles; each function's cold starts, memory use and timeouts; Sync's concurrency against [`SYNC.max_concurrency`](../reference/schemas.md#awsconfig.sync.max_concurrency); Synapse's HTTP status codes; WaitForSubmitter's duration against its 5-minute wait; the dead-letter queue's depth and its oldest message's age |
+| One run | The [run explorer](#the-run-explorer) |
+
+Finalize's `run_finalized` line ([`run_metrics`][finalize.py]) is in CloudWatch's [embedded metric format](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch_Embedded_Metric_Format_Specification.html), so it gives the run's metrics in the namespace `rapid-<env>/intake`:
+
+- **`Runs`,** by `Outcome`.
+- **`Files`,** the run's rows but the sidecar's own, and one count of those files per status, such as `REGISTERED`.
+- **`DurationSeconds`,** from the run's start to Finalize.
+- **`BatchesFailed`,** the Map batches that failed every attempt.
+
+The line also names the run's `run_id`, `bucket`, `prefix` and `batch_id`, whether it was `rejected`, how its `uploader` was decided, and the `sidecar_status` of the sidecar's own row.
+
+### The run explorer { #the-run-explorer }
+
+The dashboard's last widget is the run explorer, a [custom widget](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/add_custom_widget_dashboard.html) whose Lambda function, `customWidget-rapid-<env>-explorer` ([`src/lambda_explorer/`][explorer]), returns HTML in Synapse's theme:
+
+- **Every run** that started in the dashboard's time range, newest first, with its batch folder, `batchId`, outcome, files registered, with findings and with errors, duration and uploader. Its filters keep the runs of a batch folder, a `batchId` or an outcome. A run whose `run_finalized` line has not reached Logs Insights yet says *details pending*.
+- **One run,** from its run ID:
+  - why it ended as it did, every issue of a rejected sidecar, the files by status, and the next step for each;
+  - its registered files and their Synapse entities, and the report's RecordSet at the version the run stored;
+  - who uploaded the sidecar, how that was decided, and whether the run took the batch's lock over;
+  - each stage's start, time, attempts and end, from the execution's history, and the run's failures, retries, Lambda timeouts, failed Map batches, and Synapse 429s and 5xx.
+
+Each column, label and badge gives its meaning on hover.
+The explorer reads Step Functions' executions and their histories, each run's `outcome.json`, and Logs Insights queries of the run functions' log groups over the run's own time only.
+It never signs in to Synapse, its role may read nothing else, and it escapes every value it shows.
 
 ## Watching a run { #watching-a-run }
 
@@ -166,8 +201,9 @@ aws stepfunctions list-executions --state-machine-arn \
 | The batch's report | The RecordSet `intake-report <sourceId> <batchId>` in the project's `intake-reports` folder, which the message about the run links |
 | The sidecar's issues and each file's status | The run's `runs/<run ID>/receipt.json` in the results bucket `rapid-<env>-sync-results-<account>` |
 | Each batch's results from Sync | The run's `runs/<run ID>/map/` in the results bucket |
-| One function's log | The log group `/aws/lambda/<function name>`, kept 365 days, with one `{"event": "file_sync", ...}` line per file from Sync |
-| The state machine's errors | The log group `/aws/vendedlogs/states/rapid-<env>-sync`, kept 365 days |
+| Every run, and any one of them | The [dashboard](#the-dashboard) `rapid-<env>-sync` |
+| One function's log | The log group `/aws/lambda/<function name>`, kept 365 days, each of whose lines names its run as `run_id`, with one `{"event": "file_sync", ...}` line per file from Sync |
+| Every event of every run, without any state's input or output | The log group `/aws/vendedlogs/states/rapid-<env>-sync`, kept 365 days |
 
 A run that fails at ResolveStorage finds no project, or no storage location of the service account on the bucket: the bucket's Synapse project has not been applied yet, or its apply failed.
 Fix the deploy and run it again, then upload the batch again under a new `batchId`, since the bucket refuses a second sidecar at the same key.
@@ -179,6 +215,8 @@ The port takes only the indexing core, and uses synapseclient's [object models](
 Each Synapse Lambda function runs with `PYTHONWARNINGS=default::DeprecationWarning`, so any deprecation in synapseclient shows up in the function's log.
 
 [finalize.py]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/lambda_sync/finalize.py
+[dashboard.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/modules/sync-pipeline/dashboard.tf
+[explorer]: https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/src/lambda_explorer
 [indexer.py]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/lambda_sync/indexer.py
 [prepare.py]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/lambda_prepare/prepare.py
 [report.py]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/lambda_sync/report.py

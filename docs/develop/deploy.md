@@ -26,7 +26,8 @@ Each stops first when the environment has no [`config/aws/<env>.yaml`](../refere
 Each then puts the Lambda functions' bundles, for arm64 Linux, in `build/lambda/<env>/`:
 
 - `sync/`, the sync functions' modules and wheels, each wheel checked against its pinned hash in [`src/lambda_sync/requirements.txt`][sync-requirements];
-- `prepare/`, Prepare's module and the [rddc-sidecar](https://github.com/Sage-Bionetworks/rddc-sidecar) validator, the static build of the release that [`infra/rddc-sidecar.sh`][rddc-sidecar.sh] pins, checked against its pinned hash.
+- `prepare/`, Prepare's module and the [rddc-sidecar](https://github.com/Sage-Bionetworks/rddc-sidecar) validator, the static build of the release that [`infra/rddc-sidecar.sh`][rddc-sidecar.sh] pins, checked against its pinned hash;
+- `explorer/`, the [run explorer](../how-it-works/sync.md#the-run-explorer)'s modules, with `src/web/`, the theme and logo it inlines.
 
 [`infra/pipeline.tf`][pipeline.tf] zips the Lambda bundles into `build/<env>/lambda/`.
 

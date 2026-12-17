@@ -29,7 +29,7 @@ by [`pages.yaml`](.github/workflows/pages.yaml).
 | [`infra/`](infra/) | The OpenTofu root module of an environment: its audit trail, its sync pipeline, and each provider bucket with its Synapse project; its [`modules/`](infra/modules/) and [`tests/`](infra/tests/) |
 | [`infra/deploy.sh`](infra/deploy.sh) | Plans, then applies, one environment |
 | [`infra/synapse-provider.sh`](infra/synapse-provider.sh) | Builds the Synapse provider with Go |
-| [`src/`](src/) | The sync pipeline's Lambda functions, and the bundler of the config's JSON Schemas |
+| [`src/`](src/) | The sync pipeline's Lambda functions, the run explorer's theme ([`src/web/`](src/web/)), and the bundler of the config's JSON Schemas |
 | [`tools/`](tools/) | `contribute.py` and the other scripts |
 | [`tests/`](tests/) | The unit tests |
 | [`docs/`](docs/) | The docs site's pages |
