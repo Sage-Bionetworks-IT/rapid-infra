@@ -40,9 +40,15 @@ esac
 cat > "$LOG.curl"
 echo "{\\"ownerId\\": \\"${TOKEN_USER:-3000001}\\"}"
 """,
-    # pip, which makes the bundle's directory
+    # pip, which makes the bundle with a console script and its wheel's metadata
     "python3": """
-while [ $# -gt 0 ]; do [ "$1" = --target ] && mkdir -p "$2"; shift; done
+while [ $# -gt 0 ]; do
+  if [ "$1" = --target ]; then
+    mkdir -p "$2/bin" "$2/tqdm-1.dist-info"
+    touch "$2/bin/tqdm" "$2/tqdm-1.dist-info/RECORD" "$2/tqdm-1.dist-info/METADATA"
+  fi
+  shift
+done
 """,
 }
 
@@ -115,7 +121,10 @@ def test_plan_builds_the_bundle_then_plans_once(repo):
         f"--target {repo}/build/lambda/dev/sync " in calls[1]
         and "manylinux_2_28_aarch64" in calls[1]
     )
-    assert (repo / "build" / "lambda" / "dev" / "sync" / "sync.py").exists()
+    bundle = repo / "build" / "lambda" / "dev" / "sync"
+    assert (bundle / "sync.py").exists() and (bundle / "tqdm-1.dist-info" / "METADATA").exists()
+    # Each names the Python that ran pip, so another machine's bundle would differ
+    assert not (bundle / "bin").exists() and not (bundle / "tqdm-1.dist-info" / "RECORD").exists()
     assert f"-out={repo}/build/dev/infra.tfplan" in calls[3] and "-detailed-exitcode" in calls[3]
     # The secret has no value yet, so it differs from the token
     assert (repo / "github_output").read_text() == "changes=true\nsecret_changes=true\n"

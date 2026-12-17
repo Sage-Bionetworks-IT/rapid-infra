@@ -69,8 +69,10 @@ rm -rf "$sync_bundle"
 python3 -m pip install --quiet --no-cache-dir --no-compile --require-hashes --no-deps \
   --platform manylinux2014_aarch64 --platform manylinux_2_28_aarch64 --implementation cp \
   --python-version 3.13 --only-binary=:all: --target "$sync_bundle" -r src/lambda_sync/requirements.txt
-# synapseclient's wheel installs a sample home/runner/.synapseConfig data file
-rm -rf "$sync_bundle/home"
+# synapseclient's wheel installs a sample home/runner/.synapseConfig data file. The console
+# scripts in bin/, and each RECORD that hashes them, name the Python that ran pip, so a build by
+# another Python, such as the apply job's after a long approval wait, would zip differently
+rm -rf "$sync_bundle/home" "$sync_bundle/bin" "$sync_bundle"/*.dist-info/RECORD
 cp src/lambda_sync/*.py "$sync_bundle"
 
 tofu -chdir=infra init -input=false -reconfigure -lockfile=readonly > /dev/null
