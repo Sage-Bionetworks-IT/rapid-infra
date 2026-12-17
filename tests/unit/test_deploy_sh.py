@@ -22,10 +22,14 @@ case "$1 $2" in
 esac
 """,
     "tofu": """
+# The state's secrets, and the plan's unless PLANNED_SECRETS is set
+secrets='{"3000001": "rapid-dev-synapse-pat-3000001"}'
 for arg; do case $arg in -var-file=*) cat "${arg#-var-file=}" > "$LOG.var-file" ;; esac; done
 case "$*" in
   *" plan "*) exit "${PLAN_RC:-0}" ;;
-  *"output -json synapse_pat_secrets"*) echo '{"3000001": "rapid-dev-synapse-pat-3000001"}' ;;
+  *"output -json synapse_pat_secrets"*) [ -z "${OUTPUT_RC:-}" ] || exit "$OUTPUT_RC"; echo "$secrets" ;;
+  *" show -json "*) printf '{"planned_values": {"outputs": {"synapse_pat_secrets": {"value": %s}}}}' \
+    "${PLANNED_SECRETS:-$secrets}" ;;
   *"output -raw synapse_endpoint"*) echo https://repo-prod.prod.sagebase.org ;;
   *"output -json projects"*) echo '{"rapid-dev-a": {"project_id": "syn1", "sts_folder_id": "syn2"}}' ;;
   *" state pull"*) echo "{\\"state\\": \\"${STATE_HOLDS:-}\\"}" ;;
@@ -104,7 +108,7 @@ def test_plan_builds_the_bundle_then_plans_once(repo):
         *BUILD,
         "tofu plan",
         "tofu show",
-        "tofu output",
+        "tofu show",
         "aws secretsmanager get-secret-value",
     ]
     assert (
@@ -127,6 +131,16 @@ def test_a_rotated_token_is_a_change_though_no_plan_shows_one(repo):
     done, _ = _run(repo, "plan", "dev", PLAN_RC="0", SECRET_VALUE="the token before")
     assert done.returncode == 0, done.stderr
     assert "secret_changes=true" in (repo / "github_output").read_text()
+
+
+def test_a_plan_checks_the_secrets_it_leaves_not_the_states(repo):
+    # A retired service account's token can go once the plan drops its last bucket
+    done, calls = _run(
+        repo, "plan", "dev", PLANNED_SECRETS="{}", SYNAPSE_SERVICE_ACCOUNT_TOKENS="{}"
+    )
+    assert done.returncode == 0, done.stderr
+    assert "tofu output" not in _commands(calls)
+    assert "secret_changes=false" in (repo / "github_output").read_text()
 
 
 def test_tofu_gets_the_tokens_on_a_pipe_and_no_process_in_its_environment(repo):
@@ -200,6 +214,12 @@ def test_a_service_account_without_a_token_fails_the_apply(repo):
     done, calls = _run(repo, "apply", "dev", SYNAPSE_SERVICE_ACCOUNT_TOKENS="{}")
     assert done.returncode != 0
     assert "tofu plan" not in _commands(calls)
+
+
+def test_an_unread_state_fails_the_apply_before_any_secret(repo):
+    done, calls = _run(repo, "apply", "dev", OUTPUT_RC="1")
+    assert done.returncode != 0
+    assert not {"aws secretsmanager get-secret-value", "tofu plan"} & set(_commands(calls))
 
 
 def test_a_secret_that_holds_its_token_is_left_as_it_is(repo):

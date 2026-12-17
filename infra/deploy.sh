@@ -49,11 +49,10 @@ tofu_with_tokens() {
   tofu -chdir=infra "$1" -input=false -var-file=<(jq -r '"synapse_tokens = \(tojson)"' <<< "$tokens") "${@:2}"
 }
 
-# Each "<service account> <secret>" whose secret differs from the service account's token. A
-# secret the state does not hold yet is in the plan
+# Of the map {"<service account>": "<secret>"} on stdin, each "<service account> <secret>" whose
+# secret differs from the service account's token, as a secret with no value yet does
 stale_secrets() {
-  { tofu -chdir=infra output -json synapse_pat_secrets 2> /dev/null || echo '{}'; } |
-    jq -r 'to_entries[] | "\(.key) \(.value)"' |
+  jq -r 'to_entries[] | "\(.key) \(.value)"' |
     while read -r service_account secret; do
       token=$(jq -er --arg a "$service_account" '.[$a]' <<< "$tokens") ||
         { echo "SYNAPSE_SERVICE_ACCOUNT_TOKENS has no token of $service_account" >&2; exit 1; }
@@ -86,7 +85,9 @@ plan)
     { echo "### Plan ($env_name)"; echo '```'; tofu -chdir=infra show -no-color "$build/infra.tfplan"; echo '```'; } \
       >> "$GITHUB_STEP_SUMMARY"
   fi
-  stale=$(stale_secrets)
+  # The service accounts the plan leaves, so a new one's secret is in it and a retired one's is not
+  stale=$(tofu -chdir=infra show -json "$build/infra.tfplan" |
+    jq '.planned_values.outputs.synapse_pat_secrets.value // {}' | stale_secrets)
   [ -z "$stale" ] || echo "These sync pipeline secrets differ from their tokens: $(cut -d' ' -f2 <<< "$stale" | tr '\n' ' ')"
   if [ -n "${GITHUB_OUTPUT:-}" ]; then
     echo "changes=$([ "$rc" -eq 2 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
@@ -95,7 +96,7 @@ plan)
   ;;
 apply)
   tofu_with_tokens apply "$build/infra.tfplan"
-  stale=$(stale_secrets)
+  stale=$(tofu -chdir=infra output -json synapse_pat_secrets | stale_secrets)
   endpoint=$(tofu -chdir=infra output -raw synapse_endpoint)
   while read -r service_account secret; do
     [ -n "$service_account" ] || continue
