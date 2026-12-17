@@ -3,14 +3,16 @@
 # Safer bash scripts
 set -euxo pipefail
 
-# Download a zip of $1's release into /tmp, check it against its pinned SHA-256 ($2), and unpack
-# $3 from it into ~/.local/bin
+# Download a zip of $1's release into a new private temporary file, check it against its pinned
+# SHA-256 ($2), and unpack $3 from it into ~/.local/bin
 install_zip() {
-  curl -fsSL -o /tmp/download.zip "$1"
-  echo "$2  /tmp/download.zip" | "${sha256[@]}" -c -
+  local zip
+  zip=$(mktemp)
+  curl -fsSL -o "$zip" "$1"
+  echo "$2  $zip" | "${sha256[@]}" -c -
   mkdir -p "$HOME/.local/bin"
-  unzip -o /tmp/download.zip "$3" -d "$HOME/.local/bin"
-  rm /tmp/download.zip
+  unzip -o "$zip" "$3" -d "$HOME/.local/bin"
+  rm "$zip"
 }
 # linux or darwin (macOS), and amd64 or arm64
 platform=$(uname -s | tr '[:upper:]' '[:lower:]')_$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
