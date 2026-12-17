@@ -60,7 +60,7 @@ The policy takes the roles' ARNs from [`module.sync_pipeline`][pipeline.tf], so 
 
 - **A push that changes nothing asks for no approval.** The `apply` job runs only when the plan changes something, or when a sync pipeline secret differs from its service account's token, as after a rotation.
 - **One deploy at a time.** One environment deploys one push at a time: a second push waits for the deploy in progress.
-- **The plan is encrypted.** OpenTofu encrypts the plan file with the environment's state key, and the workflow keeps it, with the Lambda bundles, as an artifact for a week, as long as an approval can wait.
+- **The plan is encrypted.** OpenTofu encrypts the plan file with the environment's state key, and the workflow keeps it, with the Lambda bundles, as an artifact for 30 days, as long as an approval can wait.
 - **Pinned and without credentials.** Every action is pinned by commit, and each job checks out the pushed commit without Git credentials.
 
 ## Prepare a new account { #prepare-a-new-account }
