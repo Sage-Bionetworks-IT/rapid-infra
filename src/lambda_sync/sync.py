@@ -96,7 +96,8 @@ def _synapse(pat_secret: str) -> synapseclient.Synapse:
         syn = synapseclient.Synapse(
             repoEndpoint=f"{endpoint}/repo/v1",
             authEndpoint=f"{endpoint}/auth/v1",
-            fileHandleEndpoint=f"{endpoint}/file/v1",
+            # The stack's file- host, such as file-prod.prod.sagebase.org, as infra/providers.tf's
+            fileHandleEndpoint=f"{endpoint.replace('//repo-', '//file-')}/file/v1",
             skip_checks=True,
             cache_root_dir="/tmp/.synapseCache",
             silent=True,

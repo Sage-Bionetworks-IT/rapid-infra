@@ -17,6 +17,7 @@ def env(monkeypatch):
     class FakeSynapse:
         def __init__(self, **kwargs):
             assert kwargs["repoEndpoint"] == "https://repo-prod.prod.sagebase.org/repo/v1"
+            assert kwargs["fileHandleEndpoint"] == "https://file-prod.prod.sagebase.org/file/v1"
             self.token = None
 
         def login(self, authToken, silent):
