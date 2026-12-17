@@ -207,6 +207,7 @@ Write only inside the batch's folder, [`s3://<bucket>/<sourceId>/<batchId>/`][rd
         BATCH=./batch-01  # your local batch folder
         DEST=s3://rapid-dev-provider-example/example-source/batch-01/  # the batch's folder in the bucket
 
+        ! find "$BATCH" -mindepth 2 -name sidecar.json | grep . &&
         aws s3 cp "$BATCH" "$DEST" --recursive \
           --exclude ".*" --exclude "*/.*" --exclude sidecar.json \
           --acl bucket-owner-full-control --no-overwrite &&
@@ -214,7 +215,8 @@ Write only inside the batch's folder, [`s3://<bucket>/<sourceId>/<batchId>/`][rd
           --acl bucket-owner-full-control --no-overwrite
         ```
 
-        The first command exits with an error when a file fails to go up, and `&&` then leaves the sidecar out, so a batch is never indexed without a file. A file skipped as already in the bucket is no error.
+        The `find` line stops before any upload when a subfolder holds a `sidecar.json`, and prints its path: each `sidecar.json` that arrives starts a run of its own folder.
+        The first `aws s3 cp` exits with an error when a file fails to go up, and `&&` then leaves the sidecar out, so a batch is never indexed without a file. A file skipped as already in the bucket is no error.
 
 **Running it again.** Each command skips a file already in the bucket, so an upload cut short, such as by the credentials' 12 hours, carries on where it stopped with new credentials, and uploads the sidecar once.
 A batch whose sidecar is in the bucket takes no new file, since its run has indexed the batch already: [`contribute.py`][contribute.py] and the boto3 script refuse one before any upload, and new files go up as a new batch, under a new `batchId`.
