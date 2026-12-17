@@ -153,6 +153,10 @@ Write only inside the batch's folder, [`s3://<bucket>/<sourceId>/<batchId>/`][rd
     # A batch whose sidecar is in the bucket is indexed already: a file added to it is never indexed
     if keys[SIDECAR] in existing and not existing >= set(keys.values()):
         raise SystemExit(f"{FOLDER} has its sidecar already: upload the batch under a new batchId")
+    # A file removed from BATCH after an upload cut short is still in the bucket: the sidecar
+    # would index it
+    if keys[SIDECAR] not in existing and existing - set(keys.values()):
+        raise SystemExit(f"{FOLDER} holds files that {BATCH} does not: upload under a new batchId")
     for path, key in keys.items():
         if key in existing:
             print(f"skipped {path}: it is in the bucket")
@@ -214,6 +218,7 @@ Write only inside the batch's folder, [`s3://<bucket>/<sourceId>/<batchId>/`][rd
 
 **Running it again.** Each command skips a file already in the bucket, so an upload cut short, such as by the credentials' 12 hours, carries on where it stopped with new credentials, and uploads the sidecar once.
 A batch whose sidecar is in the bucket takes no new file, since its run has indexed the batch already: [`contribute.py`][contribute.py] and the boto3 script refuse one before any upload, and new files go up as a new batch, under a new `batchId`.
+A file removed from the local folder after an upload cut short stays in the bucket, since upload credentials delete nothing, and the sidecar would index it: [`contribute.py`][contribute.py] and the boto3 script refuse to go on, and the batch goes up under a new `batchId`.
 [`contribute.py`][contribute.py] and the boto3 script list the batch's folder first, and send no byte of a file already there. A large file cut short goes up again from its first part.
 
 ## After the upload

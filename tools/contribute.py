@@ -19,7 +19,8 @@ object, with a sidecar.json in a subfolder (which would start a run of its own),
 named owner.txt (which the bucket refuses from any upload), fails before anything is uploaded, as
 does a batch location with an empty path segment, such as <sourceId>//<batchId>, under which the
 sync pipeline indexes no file, or a new file for a batch whose sidecar is in the bucket, which its
-finished run never indexes.
+finished run never indexes. So does a batch whose sidecar is not in the bucket yet and that holds a
+file the folder no longer has, which the sidecar would index.
 """
 
 import argparse
@@ -108,6 +109,14 @@ def contribute(syn, sts_folder_id: str, local_dir, prefix: str) -> str:
         raise ValueError(
             f"s3://{bucket}/{prefix}/ has its {SIDECAR} already, so it takes no new file: "
             "upload the batch under a new batchId"
+        )
+    # A file removed from local_dir after an upload cut short is still in the bucket, and upload
+    # credentials cannot delete it, so the sidecar would index it
+    removed = sorted(existing - set(keys.values()))
+    if keys[sidecar] not in existing and removed:
+        raise ValueError(
+            f"s3://{bucket}/{prefix}/ holds files that {local_dir} does not, which its "
+            f"{SIDECAR} would index: {', '.join(removed)}. Upload the batch under a new batchId"
         )
     for path, key in keys.items():
         if key not in existing and _create(s3, path, bucket, key):
