@@ -126,6 +126,7 @@ infra/deploy.sh apply <env>
 ```
 
 The environment's [`AWS_ACCOUNT`](../reference/schemas.md#awsconfig.aws_account) pins it to one account, so credentials for any other account fail the plan.
+A laptop deploys an environment only while no other deploy of it runs, CI's included: OpenTofu's state lock covers each `tofu` command, not the tokens that `infra/deploy.sh` puts into their secrets after the apply.
 
 ### The sandbox { #the-sandbox }
 
