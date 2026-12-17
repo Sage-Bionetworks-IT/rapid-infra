@@ -23,7 +23,7 @@ The state holds Synapse IDs from its environment's stack, so an environment's [`
 
 CI and a laptop deploy an environment with the same script, [`infra/deploy.sh`][deploy.sh], in two commands.
 Each stops first when the environment has no [`config/aws/<env>.yaml`](../reference/schemas.md#awsconfig), and builds the Synapse provider ([The Synapse provider](#the-synapse-provider)).
-Each then puts the sync function's modules and wheels, for arm64 Linux, in `build/lambda/sync/`, each wheel checked against its pinned hash in [`src/lambda_sync/requirements.txt`][sync-requirements].
+Each then puts the sync function's modules and wheels, for arm64 Linux, in `build/lambda/<env>/sync/`, each wheel checked against its pinned hash in [`src/lambda_sync/requirements.txt`][sync-requirements].
 [`infra/pipeline.tf`][pipeline.tf] zips the Lambda bundles into `build/<env>/lambda/`.
 
 `infra/deploy.sh plan <env>`:

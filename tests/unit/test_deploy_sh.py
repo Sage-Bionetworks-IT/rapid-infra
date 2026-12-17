@@ -112,9 +112,10 @@ def test_plan_builds_the_bundle_then_plans_once(repo):
         "aws secretsmanager get-secret-value",
     ]
     assert (
-        f"--target {repo}/build/lambda/sync " in calls[1] and "manylinux_2_28_aarch64" in calls[1]
+        f"--target {repo}/build/lambda/dev/sync " in calls[1]
+        and "manylinux_2_28_aarch64" in calls[1]
     )
-    assert (repo / "build" / "lambda" / "sync" / "sync.py").exists()
+    assert (repo / "build" / "lambda" / "dev" / "sync" / "sync.py").exists()
     assert f"-out={repo}/build/dev/infra.tfplan" in calls[3] and "-detailed-exitcode" in calls[3]
     # The secret has no value yet, so it differs from the token
     assert (repo / "github_output").read_text() == "changes=true\nsecret_changes=true\n"

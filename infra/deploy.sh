@@ -6,7 +6,7 @@
 #   infra/deploy.sh plan <env>     # review the plan it shows, then
 #   infra/deploy.sh apply <env>
 #
-# Both first put the sync function's modules and wheels in build/lambda/sync/, which
+# Both first put the sync function's modules and wheels in build/lambda/<env>/sync/, which
 # infra/pipeline.tf zips. Then:
 # plan:
 #   1. Plans into build/<env>/infra.tfplan and shows it. In CI, it also writes the plan to the job
@@ -64,7 +64,7 @@ stale_secrets() {
 
 # The sync function's modules and wheels, for Python 3.13 on arm64 Linux, each wheel checked
 # against its pinned hash
-sync_bundle="$PWD/build/lambda/sync"
+sync_bundle="$PWD/build/lambda/$env_name/sync"
 rm -rf "$sync_bundle"
 python3 -m pip install --quiet --no-cache-dir --no-compile --require-hashes --no-deps \
   --platform manylinux2014_aarch64 --platform manylinux_2_28_aarch64 --implementation cp \
