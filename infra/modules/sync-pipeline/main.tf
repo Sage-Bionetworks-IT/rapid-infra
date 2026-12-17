@@ -236,12 +236,13 @@ locals {
     PYTHONWARNINGS = "default::DeprecationWarning"
   }
   function_settings = {
-    # Reads the whole sidecar into memory, and runs the validator on it
+    # Lambda's most: Prepare holds the sidecar's bytes and its parsed JSON while the validator
+    # checks it in a process of its own
     prepare = {
       handler = "prepare.handler"
       zip     = var.lambda_zips.prepare
       timeout = 900
-      memory  = 2048
+      memory  = 10240
       environment = {
         SIDECAR_FILENAME  = var.sync.sidecar_filename
         BUCKET_PARAMETERS = local.bucket_parameters
@@ -275,12 +276,12 @@ locals {
         SYNAPSE_AWS_ACCOUNT_IDS = join(",", var.synapse_aws_account_ids)
       }
     }
-    # Reads the whole receipt into memory
+    # Lambda's most: Finalize holds the receipt, every file's result and the report
     finalize = {
       handler = "finalize.handler"
       zip     = var.lambda_zips.sync
       timeout = 300
-      memory  = 2048
+      memory  = 10240
       environment = merge(local.synapse_environment, {
         RESULTS_BUCKET    = module.results_bucket.bucket
         METRICS_NAMESPACE = local.metrics_namespace

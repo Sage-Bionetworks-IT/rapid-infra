@@ -92,6 +92,7 @@ A deploy that changes or clears [`ALARM_EMAIL`](../reference/schemas.md#awsconfi
 | One file | 5 TB | S3's limit on one object |
 | [Upload credentials](../reference/glossary.md#upload-credentials) | 12 hours | Synapse's STS credentials. An upload that outlasts them needs new credentials. |
 | One batch's run | 24 hours | The state machine's timeout ([The sync pipeline](sync.md)) |
+| Prepare's and Finalize's memory | 10,240 MB | Lambda's most. Prepare holds the sidecar's bytes and its parsed JSON while rddc-sidecar checks it in a process of its own, and rddc-sidecar's `validate --no-data` peaks at 657 MB on a sidecar of 120,000 files and 93 MB ([its measurements](https://github.com/Sage-Bionetworks/rddc-sidecar/blob/v0.1.0/docs/implementation.md#measurements)). Prepare's own peak, and so the largest sidecar it can check, is not measured. Finalize holds the run's receipt, every file's result and the report. |
 | A project's name | unique across Synapse | Synapse's project names are global, so an apply fails when another project has the name |
 | Buckets per environment | 150 | Each bucket's two sidecar rules are on the default event bus, which holds 300 rules unless its quota is raised. The audit trail's selector holds at most 500 values, one per bucket. |
 | One environment's Synapse stack | fixed | The environment's state holds Synapse IDs from [`SYNAPSE.endpoint`](../reference/schemas.md#awsconfig.synapse.endpoint)'s stack, which mean other entities, or none, on another stack |

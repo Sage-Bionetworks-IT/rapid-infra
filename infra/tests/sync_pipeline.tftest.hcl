@@ -156,6 +156,10 @@ run "each_function_reads_only_what_its_step_needs" {
     error_message = "The six functions must be the bundles' handlers, on arm64"
   }
   assert {
+    condition     = [for k in ["prepare", "finalize"] : aws_lambda_function.function[k].memory_size] == [10240, 10240]
+    error_message = "Prepare and Finalize must have Lambda's most memory, for the largest sidecar"
+  }
+  assert {
     condition = jsondecode(aws_iam_role_policy.function["explorer"].policy).Statement == [
       { Effect = "Allow", Action = "states:ListExecutions", Resource = "arn:aws:states:us-east-1:111111111111:stateMachine:rapid-test-sync" },
       { Effect = "Allow", Action = ["states:DescribeExecution", "states:GetExecutionHistory"], Resource = "arn:aws:states:us-east-1:111111111111:execution:rapid-test-sync:*" },
