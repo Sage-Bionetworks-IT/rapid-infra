@@ -74,7 +74,7 @@
         },
         "retention_days": {
           "title": "Retention",
-          "description": "Days each log file is locked; it expires when the lock ends. At least 90, the least that Synapse's System Security Plan keeps audit records (AU-11), and at most 36500, the longest default retention S3 allows.",
+          "description": "Days each log file is locked; it expires when the lock ends. At least 90, the least that Synapse's System Security Plan keeps audit records (AU-11), and at most 36500, the longest default retention S3 allows. Lowering it hides each log file older than the new value from listings, under a delete marker: the file stays locked, and readable by its version ID, until its own retention ends.",
           "type": "integer",
           "minimum": 90,
           "maximum": 36500,
@@ -599,7 +599,7 @@
             },
             "retention_days": {
               "title": "Retention",
-              "description": "Days each log file is locked; it expires when the lock ends. At least 90, the least that Synapse's System Security Plan keeps audit records (AU-11), and at most 36500, the longest default retention S3 allows.",
+              "description": "Days each log file is locked; it expires when the lock ends. At least 90, the least that Synapse's System Security Plan keeps audit records (AU-11), and at most 36500, the longest default retention S3 allows. Lowering it hides each log file older than the new value from listings, under a delete marker: the file stays locked, and readable by its version ID, until its own retention ends.",
               "type": "integer",
               "minimum": 90,
               "maximum": 36500,

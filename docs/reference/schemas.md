@@ -101,7 +101,7 @@ Values of [`object_lock_mode`](#audit.object_lock_mode):
 ???+ note "Details"
 
     [`retention_days`](#audit.retention_days)
-    :   At least 90, the least that Synapse's System Security Plan keeps audit records (AU-11), and at most 36500, the longest default retention S3 allows.
+    :   At least 90, the least that Synapse's System Security Plan keeps audit records (AU-11), and at most 36500, the longest default retention S3 allows. Lowering it hides each log file older than the new value from listings, under a delete marker: the file stays locked, and readable by its version ID, until its own retention ends.
 
 ### Bucket
 
