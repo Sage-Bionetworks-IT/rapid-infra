@@ -11,9 +11,10 @@ Output: the widget's HTML
 It reads Step Functions (ListExecutions, DescribeExecution, and GetExecutionHistory without any
 state's input or output), runs/<run_id>/outcome.json (finalize.write_outcome), and Logs Insights:
 for level 1, one query of Finalize's run_finalized lines; for level 2, over the run's start to
-its stop only, the run's own lines (run_lines) and its Synapse 429s and 5xx (run_calls). It never reads Synapse and caches nothing. Each query is
-stopped after QUERY_SECONDS, and a stopped one is shown as incomplete. A run ID goes into a query
-only if it has an execution name's form (RUN_ID), and a path never does.
+its stop only, the run's own lines (run_lines) and its Synapse 429s and 5xx (run_calls). It never
+reads Synapse and caches nothing. Each query is stopped after QUERY_SECONDS, and a stopped one is
+shown as incomplete. A run ID goes into a query only if it has an execution name's form (RUN_ID),
+and a path never does.
 """
 
 import json
