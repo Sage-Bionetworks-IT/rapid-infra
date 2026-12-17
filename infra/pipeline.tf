@@ -1,0 +1,41 @@
+# The sync pipeline (modules/sync-pipeline), which indexes each batch into its bucket's Synapse
+# project when the batch's sidecar arrives. An environment with no provider bucket has none.
+module "sync_pipeline" {
+  source = "./modules/sync-pipeline"
+  count  = length(module.config.buckets) > 0 ? 1 : 0
+
+  prefix  = "rapid-${var.env}"
+  account = local.config.AWS_ACCOUNT
+  region  = local.region
+  buckets = {
+    for name, b in module.config.buckets : name => {
+      project_name       = b.project_name
+      service_account_id = b.service_account_id
+    }
+  }
+  synapse_endpoint            = local.config.SYNAPSE.endpoint
+  sync                        = local.config.SYNC
+  alarm_email                 = local.config.ALARM_EMAIL
+  lambda_errors_per_5_minutes = local.config.LAMBDA_ERROR_ALARMS.errors_per_5_minutes
+  lambda_zips = {
+    for name, zip in data.archive_file.lambda : name => { path = zip.output_path, hash = zip.output_base64sha256 }
+  }
+  data_store_tags = local.config.DATA_STORE_TAGS
+}
+
+# The functions' bundles, in build/<env>/lambda/, which the apply job gets with the plan: prepare
+# holds src/lambda_prepare, and sync the modules and wheels infra/deploy.sh puts in build/lambda/sync/.
+# A zip of the same files is the same bytes every time, so a plan changes a function only when its
+# code or a pinned wheel does
+data "archive_file" "lambda" {
+  for_each = {
+    prepare = "${path.root}/../src/lambda_prepare"
+    sync    = "${path.root}/../build/lambda/sync"
+  }
+
+  type             = "zip"
+  source_dir       = each.value
+  excludes         = ["__pycache__"]
+  output_path      = "${path.root}/../build/${var.env}/lambda/${each.key}.zip"
+  output_file_mode = "0644"
+}

@@ -1,15 +1,11 @@
 """
 The JSON Schemas (draft-07) of the config files and the objects in them: one per object in
 schema/src/<Name>.schema.json, each $ref naming another as #/definitions/<Name>. bundle()
-returns them all in one document, under definitions; check() validates a config against one.
+returns them all in one document, under definitions.
 """
 
 import json
 from pathlib import Path
-from typing import Any
-
-from jsonschema import Draft7Validator
-from jsonschema.exceptions import best_match
 
 SCHEMA_DIR = Path(__file__).parents[1] / "schema"
 DRAFT_07 = "http://json-schema.org/draft-07/schema#"
@@ -32,15 +28,3 @@ def bundle() -> dict:
         ),
         "definitions": definitions,
     }
-
-
-def check(name: str, instance: Any) -> None:
-    """
-    Raise ValueError if the instance does not follow the schema named name, naming the place of
-    the most relevant error, such as BUCKETS[0].bucket_name.
-    """
-    validator = Draft7Validator({**bundle(), "$ref": f"#/definitions/{name}"})
-    error = best_match(validator.iter_errors(instance))
-    if error is not None:
-        where = error.json_path.removeprefix("$").removeprefix(".")
-        raise ValueError(f"{where}: {error.message}" if where else error.message)

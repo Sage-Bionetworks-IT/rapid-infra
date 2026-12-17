@@ -43,10 +43,10 @@ The keys of [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rap
 
 ### AwsConfig
 
-**AWS config.** The config of an environment's AWS resources ([`infra/aws`](https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/infra/aws)): [`config/aws/base.yaml`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/config/aws/base.yaml) deep-merged with [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/config/aws).
+**AWS config.** The config of an environment's AWS resources ([`infra`](https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/infra)): [`config/aws/base.yaml`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/config/aws/base.yaml) merged with [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/config/aws).
 
-- The env file wins, nested mappings merge key by key, and lists are replaced.
-- Each deploy validates the merged config.
+- The env file wins, each top-level mapping merges key by key, and anything else is replaced.
+- The tests of each pull request check every config file.
 - Each default is the value in [`base.yaml`](https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/config/aws/base.yaml).
 
 | Field | Type | Default | Description |
@@ -105,7 +105,7 @@ Values of [`object_lock_mode`](#audit.object_lock_mode):
 
 ### Bucket
 
-**Bucket.** A [`BUCKETS`](#awsconfig.buckets) entry: a provider's S3 bucket, made by the AWS resources' OpenTofu root ([`infra/aws`](https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/infra/aws)). The bucket's Synapse project is in [`config/synapse/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/config/synapse).
+**Bucket.** A [`BUCKETS`](#awsconfig.buckets) entry: a provider's S3 bucket, made by the OpenTofu root module ([`infra`](https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/infra)). The bucket's Synapse project is in [`config/synapse/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/config/synapse).
 
 | Field | Type | Description |
 |---|---|---|

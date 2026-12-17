@@ -1,111 +1,124 @@
 #!/usr/bin/env bash
-# Plans, then applies, one environment's audit trail and sync pipeline (infra/aws), then each
-# bucket's root (infra/bucket): its bucket, then its Synapse project. CI does it
+# Plans, then applies, one environment in one OpenTofu root (infra/): its audit trail, its sync
+# pipeline, and each provider bucket with its Synapse project. CI does it
 # (.github/workflows/aws-deploy.yaml), and a laptop does:
 #   export AWS_PROFILE=<profile> SYNAPSE_SERVICE_ACCOUNT_TOKENS='{"<user ID>": "<token>"}'
 #   infra/deploy.sh plan <env>     # review the plan it shows, then
 #   infra/deploy.sh apply <env>
 #
+# Both first put the sync function's modules and wheels in build/lambda/sync/, which
+# infra/pipeline.tf zips. Then:
 # plan:
-#   1. Writes build/<env>/: the root module's variables, rendered from config/aws/ (which loading
-#      validates), and the sync pipeline's Lambda bundles (src/tfvars.py)
-#   2. Checks that SYNAPSE_SERVICE_ACCOUNT_TOKENS holds each bucket's service account's own token
-#      (src/tokens.py), before anything changes
-#   3. Plans the root into build/<env>/aws.tfplan and shows it. In CI, it also writes the plan to
-#      the job summary and sets the step output aws_changes to true or false
-#   4. Sets the step output secret_changes: true when a sync pipeline secret differs from its
+#   1. Plans into build/<env>/infra.tfplan and shows it. In CI, it also writes the plan to the job
+#      summary and sets the step output changes to true or false
+#   2. Sets the step output secret_changes: true when a sync pipeline secret differs from its
 #      service account's token, which a rotated token does
-#   5. Plans each bucket's root into build/<env>/buckets/ (src/projects.py), and sets the step
-#      output bucket_changes
 # apply:
-#   1. Checks the tokens again: the apply job's are its own GitHub environment's copy
-#   2. Applies build/<env>/aws.tfplan: exactly the changes plan showed. When the state has moved
+#   1. Applies build/<env>/infra.tfplan: exactly the changes plan showed. When the state has moved
 #      on since, tofu refuses the plan, and plan must run again
-#   3. Puts each service account's token into the secret the sync pipeline signs in with, where it
-#      differs
-#   4. Plans again, which must show no change
-#   5. Applies each bucket's plan that changes something, with its service account's token, and
-#      checks what it leaves (src/projects.py). It comes after the AWS apply: each bucket's policy
-#      names the sync pipeline's roles, and S3 refuses a policy that names a role that does not
-#      exist
+#   2. Puts each service account's token into the secret the sync pipeline signs in with, where
+#      it differs, once Synapse says the token is that account's
+#   3. Plans again, which must show no change, and checks that the state holds no token
 #
-# The state is in infra/state.yaml's bucket and key, which are deployed by hand, once per
-# account. The Synapse provider is built from its repository (infra/synapse-provider.sh), with Go.
-# Only src/tokens.py, src/projects.py and the secret writes get SYNAPSE_SERVICE_ACCOUNT_TOKENS.
+# Each service account's Synapse provider gets its token only, and refuses it unless Synapse says
+# it is that account's (infra/providers.tf). tofu gets the tokens on a pipe, as an ephemeral
+# variable that no state or plan file holds, so no process's environment holds them. The state
+# is in infra/state.yaml's bucket, which is deployed by hand, once per account. The Synapse
+# provider is built from its repository (infra/synapse-provider.sh), with Go.
 set -euo pipefail
 usage="usage: infra/deploy.sh plan|apply <env>"
 command=${1:?$usage}
 env_name=${2:?$usage}
+[[ $command == plan || $command == apply ]] || { echo "$usage" >&2; exit 1; }
 cd "$(dirname "$0")/.."
-# Before anything is built: config/aws/<env>.yaml, .yml or .json
-[ -n "$(compgen -G "config/aws/${env_name}.*")" ] || { echo "no config/aws/${env_name}.yaml" >&2; exit 1; }
+[ -f "config/aws/${env_name}.yaml" ] || { echo "no config/aws/${env_name}.yaml" >&2; exit 1; }
 build="$PWD/build/$env_name"
-# The state and plan encryption's key is the environment's, so every tofu command needs env
+tokens=${SYNAPSE_SERVICE_ACCOUNT_TOKENS:-"{}"}
+unset SYNAPSE_SERVICE_ACCOUNT_TOKENS SYNAPSE_AUTH_TOKEN
+if [ "${GITHUB_ACTIONS:-}" = true ]; then
+  # GitHub masks the secret's whole JSON value, not each token in it
+  jq -r '.[] | "::add-mask::\(.)"' <<< "$tokens"
+fi
 export AWS_REGION=us-east-1 TF_VAR_env=$env_name TF_IN_AUTOMATION=1
-account=$(aws sts get-caller-identity --query Account --output text)
 # An assignment, so a failed build stops the deploy
 provider_config=$(infra/synapse-provider.sh "$PWD/build/providers")
 eval "$provider_config"
 
-aws_tofu() { env -u SYNAPSE_SERVICE_ACCOUNT_TOKENS tofu -chdir=infra/aws "$@"; }
+# tofu with the tokens, as synapse_tokens on a pipe, after the subcommand
+tofu_with_tokens() {
+  tofu -chdir=infra "$1" -input=false -var-file=<(jq -r '"synapse_tokens = \(tojson)"' <<< "$tokens") "${@:2}"
+}
 
 # Each "<service account> <secret>" whose secret differs from the service account's token. A
 # secret the state does not hold yet is in the plan
 stale_secrets() {
-  { aws_tofu output -json synapse_pat_secrets 2> /dev/null || echo '{}'; } |
+  { tofu -chdir=infra output -json synapse_pat_secrets 2> /dev/null || echo '{}'; } |
     jq -r 'to_entries[] | "\(.key) \(.value)"' |
     while read -r service_account secret; do
-      token=$(jq -er --arg a "$service_account" '.[$a]' <<< "$SYNAPSE_SERVICE_ACCOUNT_TOKENS") ||
+      token=$(jq -er --arg a "$service_account" '.[$a]' <<< "$tokens") ||
         { echo "SYNAPSE_SERVICE_ACCOUNT_TOKENS has no token of $service_account" >&2; exit 1; }
       current=$(aws secretsmanager get-secret-value --secret-id "$secret" \
         --query SecretString --output text 2> /dev/null || true)
       [ "$current" = "$token" ] || echo "$service_account $secret"
     done
 }
-aws_tofu init -input=false -reconfigure -lockfile=readonly \
-  -backend-config="bucket=rapid-${env_name}-tofu-state-${account}" \
-  -backend-config="key=aws/${env_name}.tfstate" > /dev/null
+
+# The sync function's modules and wheels, for Python 3.13 on arm64 Linux, each wheel checked
+# against its pinned hash
+sync_bundle="$PWD/build/lambda/sync"
+rm -rf "$sync_bundle"
+python3 -m pip install --quiet --no-cache-dir --no-compile --require-hashes --no-deps \
+  --platform manylinux2014_aarch64 --platform manylinux_2_28_aarch64 --implementation cp \
+  --python-version 3.13 --only-binary=:all: --target "$sync_bundle" -r src/lambda_sync/requirements.txt
+# synapseclient's wheel installs a sample home/runner/.synapseConfig data file
+rm -rf "$sync_bundle/home"
+cp src/lambda_sync/*.py "$sync_bundle"
+
+tofu -chdir=infra init -input=false -reconfigure -lockfile=readonly > /dev/null
 
 case $command in
 plan)
   mkdir -p "$build"
-  env -u SYNAPSE_SERVICE_ACCOUNT_TOKENS python -m src.tfvars "$env_name" "$build"
-  python -m src.tokens "$env_name"
   rc=0
-  aws_tofu plan -input=false -detailed-exitcode -var-file="$build/aws.tfvars.json" \
-    -out="$build/aws.tfplan" || rc=$?
+  tofu_with_tokens plan -detailed-exitcode -out="$build/infra.tfplan" || rc=$?
   [ "$rc" -ne 1 ] || exit 1
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-    { echo "### AWS plan ($env_name)"; echo '```'; aws_tofu show -no-color "$build/aws.tfplan"; echo '```'; } \
+    { echo "### Plan ($env_name)"; echo '```'; tofu -chdir=infra show -no-color "$build/infra.tfplan"; echo '```'; } \
       >> "$GITHUB_STEP_SUMMARY"
   fi
   stale=$(stale_secrets)
   [ -z "$stale" ] || echo "These sync pipeline secrets differ from their tokens: $(cut -d' ' -f2 <<< "$stale" | tr '\n' ' ')"
   if [ -n "${GITHUB_OUTPUT:-}" ]; then
-    echo "aws_changes=$([ "$rc" -eq 2 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+    echo "changes=$([ "$rc" -eq 2 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
     echo "secret_changes=$([ -n "$stale" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
   fi
-  python -m src.projects plan "$env_name" "$build"
   ;;
 apply)
-  python -m src.tokens "$env_name"
-  aws_tofu apply -input=false "$build/aws.tfplan"
+  tofu_with_tokens apply "$build/infra.tfplan"
   stale=$(stale_secrets)
+  endpoint=$(tofu -chdir=infra output -raw synapse_endpoint)
   while read -r service_account secret; do
     [ -n "$service_account" ] || continue
-    # From stdin, so the token is never in a process's arguments
-    jq -jer --arg a "$service_account" '.[$a]' <<< "$SYNAPSE_SERVICE_ACCOUNT_TOKENS" |
-      aws secretsmanager put-secret-value --secret-id "$secret" \
-        --secret-string file:///dev/stdin > /dev/null
+    token=$(jq -jr --arg a "$service_account" '.[$a]' <<< "$tokens")
+    # The pipeline signs in with it as the service account, so it must be that account's. The
+    # header goes to curl on stdin, so the token is never in a process's arguments
+    owner=$(printf 'Authorization: Bearer %s\n' "$token" |
+      curl -fsS -H @- "$endpoint/repo/v1/userProfile" | jq -r .ownerId)
+    [ "$owner" = "$service_account" ] ||
+      { echo "SYNAPSE_SERVICE_ACCOUNT_TOKENS' token of $service_account is user $owner's" >&2; exit 1; }
+    printf %s "$token" | aws secretsmanager put-secret-value --secret-id "$secret" \
+      --secret-string file:///dev/stdin > /dev/null
     echo "Put the token of $service_account into $secret"
   done <<< "$stale"
   rc=0
-  aws_tofu plan -input=false -detailed-exitcode -var-file="$build/aws.tfvars.json" || rc=$?
+  tofu_with_tokens plan -detailed-exitcode || rc=$?
   [ "$rc" -eq 0 ] || { echo "The plan after the apply is not empty (exit code $rc)" >&2; exit 1; }
-  python -m src.projects apply "$env_name" "$build"
-  ;;
-*)
-  echo "$usage" >&2
-  exit 1
+  state=$(tofu -chdir=infra state pull)
+  ! grep -qFf <(jq -r '.[]' <<< "$tokens") <<< "$state" || { echo "The state holds a token" >&2; exit 1; }
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    tofu -chdir=infra output -json projects | jq -r --arg env "$env_name" \
+      '"### Synapse projects (\($env))", "| Bucket | Project | sts folder |", "|---|---|---|",
+       (to_entries[] | "| `\(.key)` | \(.value.project_id) | \(.value.sts_folder_id) |")' >> "$GITHUB_STEP_SUMMARY"
+  fi
   ;;
 esac

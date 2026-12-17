@@ -3,10 +3,12 @@
 import pytest
 import yaml
 
-from src.utils import VALID_ENVS, load_context_config
 from tests.conftest import ROOT
 
 RESOURCES = yaml.safe_load((ROOT / "infra/state.yaml").read_text())["Resources"]
+ENVS = sorted(
+    p.stem for p in (ROOT / "config/aws").glob("*.yaml") if p.stem not in ("base", "example")
+)
 
 
 def test_every_resource_is_kept_when_the_stack_is_deleted_or_replaces_it():
@@ -39,9 +41,12 @@ def test_the_state_key_rotates_and_has_the_alias_tofu_reads():
     }
 
 
-@pytest.mark.parametrize("env", sorted(VALID_ENVS))
+@pytest.mark.parametrize("env", ENVS)
 def test_the_state_bucket_and_key_carry_the_environments_cost_center(env):
-    cost_center = load_context_config(env)["TAGS"]["CostCenter"]
+    configs = [
+        yaml.safe_load((ROOT / f"config/aws/{name}.yaml").read_text()) for name in ("base", env)
+    ]
+    cost_center = {**configs[0]["TAGS"], **(configs[1].get("TAGS") or {})}["CostCenter"]
     for kept in ("StateBucket", "StateKey"):
         tags = {t["Key"]: t["Value"] for t in RESOURCES[kept]["Properties"]["Tags"]}
         assert tags["CostCenter"] == cost_center, (env, kept)

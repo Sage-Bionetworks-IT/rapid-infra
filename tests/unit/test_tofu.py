@@ -1,36 +1,46 @@
 """
-The OpenTofu root modules under infra/, through the plans their tofu tests make: every resource
-but a bucket's sidecar rule, target and parameter is kept when config drops it, the bucket
-policies, the order AWS and Synapse need, the Synapse ACLs, and the pins of the Synapse provider
-and of the state's encryption.
+The OpenTofu root module, infra/, through the plans its tofu tests make: every resource but a
+bucket's sidecar rule, target and parameter is kept when config drops it, the bucket policies,
+the order AWS and Synapse need, the Synapse ACLs and providers, and the pins of the Synapse
+provider and of the state's encryption.
 
-Needs tofu (the version in infra/aws/versions.tf) on PATH, and TF_CLI_CONFIG_FILE from
+Needs tofu (the version in infra/versions.tf) on PATH, and TF_CLI_CONFIG_FILE from
 infra/synapse-provider.sh: the tests run `tofu test` with mock providers, which needs no
 credentials.
 """
 
 import fnmatch
 import json
+import os
 import re
 import subprocess
 
 import pytest
 
-from src.synapse_template import PERMISSIONS
 from tests.conftest import ROOT
 
-AWS = ROOT / "infra" / "aws"
-BUCKET = ROOT / "infra" / "bucket"
+INFRA = ROOT / "infra"
 # Each bucket's sidecar rule, its target and its parameter: a bucket that config drops starts no
 # run, and adding it back makes them again
 DESTROYED_WITH_THEIR_BUCKET = {
-    f"infra/aws/modules/sync-pipeline/main.tf: {r}"
+    f"infra/modules/sync-pipeline/main.tf: {r}"
     for r in (
         "aws_cloudwatch_event_rule.sidecar_created",
         "aws_cloudwatch_event_target.sidecar_created",
         "aws_ssm_parameter.bucket",
     )
 }
+# The admin level's access types
+ADMIN = [
+    "READ",
+    "DOWNLOAD",
+    "CREATE",
+    "UPDATE",
+    "DELETE",
+    "CHANGE_PERMISSIONS",
+    "CHANGE_SETTINGS",
+    "MODERATE",
+]
 RESOURCE = re.compile(r'^resource\s+"([^"]+)"\s+"([^"]+)"\s*\{', re.MULTILINE)
 
 
@@ -66,15 +76,19 @@ def test_every_resource_but_a_buckets_sidecar_wiring_is_kept_when_config_drops_i
         ), f"{where}'s lifecycle must set destroy = false"
 
 
-def _tofu(*args: str, cwd=AWS) -> subprocess.CompletedProcess:
-    return subprocess.run(["tofu", *args], cwd=cwd, capture_output=True, text=True, check=False)
+def _tofu(*args: str) -> subprocess.CompletedProcess:
+    # The tests' environment, which the backend and the Synapse providers read before any run
+    env = {**os.environ, "TF_VAR_env": "test", "TF_VAR_config_dir": "tests/config"}
+    return subprocess.run(
+        ["tofu", *args], cwd=INFRA, env=env, capture_output=True, text=True, check=False
+    )
 
 
-def _test_plans(cwd, test_file: str) -> dict:
-    """By run, the plans of a root's test file's plan runs, each as tofu show -json gives it."""
-    init = _tofu("init", "-backend=false", "-input=false", "-lockfile=readonly", cwd=cwd)
+def _test_plans(test_file: str) -> dict:
+    """By run, the plans of a test file's plan runs, each as tofu show -json gives it."""
+    init = _tofu("init", "-backend=false", "-input=false", "-lockfile=readonly")
     assert init.returncode == 0, init.stdout + init.stderr
-    run = _tofu("test", "-json", "-verbose", f"-filter={test_file}", cwd=cwd)
+    run = _tofu("test", "-json", "-verbose", f"-filter={test_file}")
     assert run.returncode == 0, run.stdout + run.stderr
     messages = [json.loads(line) for line in run.stdout.splitlines()]
     return {m["@testrun"]: m["test_plan"] for m in messages if m.get("type") == "test_plan"}
@@ -82,17 +96,17 @@ def _test_plans(cwd, test_file: str) -> dict:
 
 @pytest.fixture(scope="module")
 def plans() -> dict:
-    """The plans of infra/aws/tests/retention.tftest.hcl's plan runs."""
-    return _test_plans(AWS, "tests/retention.tftest.hcl")
+    """The plans of infra/tests/root.tftest.hcl's plan runs."""
+    return _test_plans("tests/root.tftest.hcl")
 
 
 @pytest.fixture(scope="module")
 def bucket_plan() -> dict:
     """
-    A plan of the bucket root's tests (tests/bucket.tftest.hcl), with the Synapse provider from
-    infra/synapse-provider.sh's mirror, which TF_CLI_CONFIG_FILE names.
+    A plan of modules/provider-bucket's tests (tests/provider_bucket.tftest.hcl), with the Synapse
+    provider from infra/synapse-provider.sh's mirror, which TF_CLI_CONFIG_FILE names.
     """
-    return _test_plans(BUCKET, "tests/bucket.tftest.hcl")[
+    return _test_plans("tests/provider_bucket.tftest.hcl")[
         "owner_txt_lists_the_owners_then_the_service_account"
     ]
 
@@ -107,14 +121,16 @@ def _destroyed_with_their_bucket(address: str) -> bool:
 
 def test_a_dropped_bucket_destroys_only_its_sidecar_rule_target_and_parameter(plans):
     actions = _actions(plans["bucket_b_dropped"])
-    dropped = {address for address in actions if '"rapid-test-b"' in address}
-    assert {a.split(".")[-2] for a in dropped} == {
+    deleted = {address for address, act in actions.items() if "delete" in act}
+    assert {a.split(".")[-2] for a in deleted} == {
         "aws_cloudwatch_event_rule",
         "aws_cloudwatch_event_target",
         "aws_ssm_parameter",
     }
-    assert {address: actions[address] for address in dropped} == {a: ["delete"] for a in dropped}
-    assert not [a for a, act in actions.items() if "delete" in act and a not in dropped]
+    assert all('"rapid-test-b"' in a and actions[a] == ["delete"] for a in deleted)
+    # Its bucket, policy, owner.txt and project are kept in AWS and Synapse
+    module = [a for a in actions if a.startswith('module.provider_bucket["rapid-test-b"]')]
+    assert module and {a: actions[a] for a in module} == {a: ["forget"] for a in module}
     # The bucket's service account served no other bucket: its secret is forgotten
     secret = 'module.sync_pipeline[0].aws_secretsmanager_secret.synapse_pat["3000002"]'
     assert actions[secret] == ["forget"]
@@ -138,7 +154,7 @@ def _depends(plan: dict) -> dict:
     depends = {r["address"]: r.get("depends_on") for r in root["resources"]}
     for name, call in root.get("module_calls", {}).items():
         depends[f"module.{name}"] = call.get("depends_on")
-        for r in call["module"]["resources"]:
+        for r in call["module"].get("resources", []):
             depends[f"module.{name}.{r['address']}"] = r.get("depends_on")
     return depends
 
@@ -157,7 +173,6 @@ def test_a_project_is_made_only_once_its_bucket_and_storage_locations_are(bucket
     # No project without the S3 side and both its locations, so none without its upload
     # destination
     assert depends["synapse_project.this"] == [
-        "data.synapse_user_profile.applier",
         "module.provider_bucket",
         "aws_s3_object.owner_txt",
         "synapse_storage_location.bucket",
@@ -310,12 +325,27 @@ def test_every_bucket_is_a_hardened_bucket():
         for m in RESOURCE.finditer(path.read_text())
         if m[1] == "aws_s3_bucket"
     ]
-    assert buckets == ["infra/aws/modules/hardened-bucket/main.tf"]
+    assert buckets == ["infra/modules/hardened-bucket/main.tf"]
 
 
-@pytest.mark.parametrize("root", ["aws", "bucket"])
-def test_every_state_and_plan_is_encrypted_with_the_bootstraps_key(root):
-    versions = (ROOT / "infra" / root / "versions.tf").read_text()
+def test_every_synapse_resource_uses_its_service_accounts_provider():
+    # Only modules/provider-bucket, which buckets.tf hands one service account's provider, makes
+    # Synapse resources: none falls back to a provider without a token or allowed_user_ids
+    synapse = {
+        path.relative_to(ROOT).as_posix()
+        for path in (ROOT / "infra").rglob("*.tf")
+        if ".terraform" not in path.parts
+        for m in RESOURCE.finditer(path.read_text())
+        if m[1].startswith("synapse_")
+    }
+    assert synapse == {"infra/modules/provider-bucket/main.tf"}
+    providers = (ROOT / "infra" / "providers.tf").read_text()
+    assert "auth_token       = var.synapse_tokens[each.key]" in providers
+    assert "allowed_user_ids = [each.key]" in providers
+
+
+def test_every_state_and_plan_is_encrypted_with_the_bootstraps_key():
+    versions = (ROOT / "infra" / "versions.tf").read_text()
     alias = (ROOT / "infra" / "state.yaml").read_text()
     assert "alias/rapid-${Environment}-tofu-state" in alias
     assert 'kms_key_id = "alias/rapid-${var.env}-tofu-state"' in versions
@@ -343,9 +373,9 @@ def test_the_synapse_provider_build_is_the_version_the_root_requires_and_locks()
     build = (ROOT / "infra" / "synapse-provider.sh").read_text()
     (version,) = re.findall(r"^version=(\S+)$", build, re.M)
     assert re.search(r"^commit=[0-9a-f]{40}$", build, re.M)
-    versions = (ROOT / "infra" / "bucket" / "versions.tf").read_text()
+    versions = (ROOT / "infra" / "versions.tf").read_text()
     assert f'version = "= {version}"' in versions
-    lock = (ROOT / "infra" / "bucket" / ".terraform.lock.hcl").read_text()
+    lock = (ROOT / "infra" / ".terraform.lock.hcl").read_text()
     synapse = lock[lock.index('provider "registry.opentofu.org/sage-bionetworks/synapse"') :]
     assert f'version     = "{version}"' in synapse
     # linux_amd64 for CI, linux_arm64 for an arm64 dev container, darwin_arm64 for Apple silicon
@@ -355,10 +385,10 @@ def test_the_synapse_provider_build_is_the_version_the_root_requires_and_locks()
 @pytest.fixture(scope="module")
 def synapse_plan() -> dict:
     """
-    A plan of the bucket root's Synapse tests (tests/project.tftest.hcl), with the provider from
-    infra/synapse-provider.sh's mirror, which TF_CLI_CONFIG_FILE names.
+    A plan of modules/provider-bucket's Synapse tests (tests/provider_bucket_project.tftest.hcl),
+    with the provider from infra/synapse-provider.sh's mirror, which TF_CLI_CONFIG_FILE names.
     """
-    plans = _test_plans(BUCKET, "tests/project.tftest.hcl")
+    plans = _test_plans("tests/provider_bucket_project.tftest.hcl")
     return plans["each_sharing_setting_is_its_configs_plus_the_service_account_as_administrator"]
 
 
@@ -384,4 +414,4 @@ def test_the_service_account_is_each_acls_administrator(synapse_plan):
     assert {a["address"] for a in acls} == {"synapse_acl.project", "synapse_acl.sts_folder"}
     for acl in acls:
         access = {a["principal_id"]: a["access_type"] for a in acl["values"]["resource_access"]}
-        assert sorted(access["3000001"]) == sorted(PERMISSIONS["admin"]), acl["address"]
+        assert sorted(access["3000001"]) == sorted(ADMIN), acl["address"]

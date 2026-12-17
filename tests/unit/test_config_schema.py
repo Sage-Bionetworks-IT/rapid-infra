@@ -4,17 +4,16 @@ and site tools/make_schema_docs.py generates from them.
 """
 
 import json
+import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
-import pytest
 import yaml
 from jsonschema import Draft7Validator
 
 from src import config_schema
-from src.synapse_template import PERMISSIONS, find_refs
 
 sys.path.insert(0, str(Path(__file__).parents[2] / "tools"))
 import make_schema_docs  # noqa: E402
@@ -50,28 +49,27 @@ def test_every_object_property_and_value_has_a_title_and_description():
 
 def test_each_example_bucket_follows_the_bucket_schema():
     (bucket,) = EXAMPLE_CONFIG["BUCKETS"]
-    config_schema.check("Bucket", bucket)
+    assert _validator("Bucket").is_valid(bucket)
+    assert not _validator("Bucket").is_valid({**bucket, "service_account_id": "jdoe"})
+    assert not _validator("Bucket").is_valid({**bucket, "bukcet_name": "typo"})
 
 
 def test_the_example_template_follows_its_schema_and_names_the_example_buckets():
-    config_schema.check("SynapseTemplate", EXAMPLE_TEMPLATE)
+    assert _validator("SynapseTemplate").is_valid(EXAMPLE_TEMPLATE)
     buckets = {b["bucket_name"] for b in EXAMPLE_CONFIG["BUCKETS"]}
-    assert {ref.bucket for _, ref in find_refs(EXAMPLE_TEMPLATE, "")} == buckets
+    refs = {p["bucket"].removeprefix("$ref.BucketName.") for p in EXAMPLE_TEMPLATE["projects"]}
+    assert refs == buckets
 
 
-def test_check_names_where_the_config_breaks_the_schema():
-    (bucket,) = EXAMPLE_CONFIG["BUCKETS"]
-    with pytest.raises(ValueError, match=r"^service_account_id: 'jdoe' does not match"):
-        config_schema.check("Bucket", {**bucket, "service_account_id": "jdoe"})
-    with pytest.raises(ValueError, match="'bukcet_name' was unexpected"):
-        config_schema.check("Bucket", {**bucket, "bukcet_name": "typo"})
-
-
-def test_the_acl_levels_are_the_permissions():
+def test_the_acl_levels_are_the_permissions_infra_grants():
+    # The permissions map of infra/modules/config, one level per line
+    module = Path("infra/modules/config/main.tf").read_text()
+    block = re.search(r"permissions = \{\n(.*?)\n  \}", module, re.S)[1]
+    permissions = dict(re.findall(r"^\s*(\w+)\s*= \[(.*)\]$", block, re.M))
     levels = DEFINITIONS["Acl"]["properties"]
-    assert list(levels) == list(PERMISSIONS)
-    for level, access in PERMISSIONS.items():
-        assert levels[level]["description"] == f"Access types: {', '.join(access)}."
+    assert list(levels) == list(permissions)
+    for level, access in permissions.items():
+        assert levels[level]["description"] == f"Access types: {access.replace('\"', '')}."
 
 
 def test_no_principal_is_synapses_public_groups():
@@ -168,6 +166,15 @@ def test_each_config_file_follows_the_schema_its_first_line_names():
         assert not list(validator.iter_errors(yaml.safe_load(path.read_text()) or {})), path
 
 
+def test_no_service_account_serves_two_environments():
+    # One account may serve many buckets, all of one environment
+    envs = {}
+    for path in sorted(Path("config/aws").glob("*.yaml")):
+        for bucket in (yaml.safe_load(path.read_text()) or {}).get("BUCKETS") or []:
+            envs.setdefault(bucket["service_account_id"], set()).add(path.stem)
+    assert {account: e for account, e in envs.items() if len(e - {"example"}) > 1} == {}
+
+
 def test_an_aws_config_file_requires_only_a_list_items_keys():
     document = json.loads(Path("schema/rapid-config.schema.json").read_text())
     validator = Draft7Validator({**document, "$ref": "#/definitions/AwsEnvConfig"})
@@ -184,7 +191,7 @@ def test_the_reference_links_each_code_span_to_what_it_names():
     assert linker.target("AUDIT.retention_days") == "#audit.retention_days"
     assert linker.target("sts_acl.edit_delete") == "#acl.edit_delete"
     assert linker.target("GOVERNANCE") == "#audit.object_lock_mode.governance"
-    assert linker.target("infra/aws") == make_schema_docs.LINKS["infra/aws"]
+    assert linker.target("infra") == make_schema_docs.LINKS["infra"]
     # The owner's own key first; never the row the span is in
     assert linker.target("bucket_name", "Bucket") == "#bucket.bucket_name"
     assert linker.target("retention_days", "Audit", "retention_days") is None

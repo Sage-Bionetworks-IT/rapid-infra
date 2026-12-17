@@ -1,11 +1,10 @@
-# Reusable: deploy one environment with OpenTofu (infra/deploy.sh): its audit trail and sync
-# pipeline, then each bucket and its Synapse project, with the bucket's service account's token. It deploys nothing until the
-# repository variable TOFU_DEPLOY_ENABLED is true.
+# Reusable: deploy one environment with OpenTofu (infra/deploy.sh): its audit trail, its sync
+# pipeline, and each bucket with its Synapse project, each made with its bucket's service
+# account's token. It deploys nothing until the repository variable TOFU_DEPLOY_ENABLED is true.
 #
-# - plan: plans the audit trail and sync pipeline, then each bucket and its Synapse project, and
-#   writes each plan to the job summary. It runs in the GitHub environment <env>-plan, whose branch policy is the
-#   environment's branch
-# - apply: only when a plan changes something. It applies exactly those plans, in the GitHub
+# - plan: plans the environment and writes the plan to the job summary. It runs in the GitHub
+#   environment <env>-plan, whose branch policy is the environment's branch
+# - apply: only when the plan changes something. It applies exactly that plan, in the GitHub
 #   environment <env>, whose required reviewers approve it first ("Review deployments")
 #
 # Both jobs assume the environment's deploy role through GitHub's OIDC token: its subject is
@@ -47,14 +46,13 @@ jobs:
       contents: read
     outputs:
       # A rotated token changes no plan, but its sync pipeline secret is stale until applied
-      changes: >-
-        ${{ steps.plan.outputs.aws_changes == 'true' || steps.plan.outputs.secret_changes == 'true'
-        || steps.plan.outputs.bucket_changes == 'true' }}
+      changes: ${{ steps.plan.outputs.changes == 'true' || steps.plan.outputs.secret_changes == 'true' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      # pip builds the sync function's bundle
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
         with:
           python-version: "3.13"
@@ -67,34 +65,29 @@ jobs:
         with:
           go-version: "1.25.8"
           cache: false
-      # Every package pinned with its hashes (requirements.lock, compiled from requirements.txt)
-      - run: pip install --require-hashes -r requirements.lock
       - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708  # v5.1.1
         with:
           aws-region: ${{ inputs.aws-region }}
           role-to-assume: ${{ inputs.role-to-assume }}
           role-session-name: ${{ inputs.role-session-name }}
           role-duration-seconds: ${{ inputs.role-duration-seconds }}
-      # A Synapse project that fails to plan fails the job only once every plan is made
       - id: plan
         run: infra/deploy.sh plan ${{ inputs.environment }}
         env:
           OPENTOFU_ENFORCE_GPG_VALIDATION: "true"
           SYNAPSE_SERVICE_ACCOUNT_TOKENS: ${{ secrets.SYNAPSE_SERVICE_ACCOUNT_TOKENS }}
-      # Each plan file is encrypted with the environment's state key; the repo is public, so they
-      # are kept for a week only, the longest an approval waits
-      - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+      # The plan file is encrypted with the environment's state key; the repo is public, so it is
+      # kept for a week only, the longest an approval waits. The Lambda bundles come with it
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: plan-${{ inputs.environment }}
           path: build/${{ inputs.environment }}/
           retention-days: 7
 
-  # A push that changes nothing asks for no approval. A failed plan job still applies the plans it
-  # made, and the run fails
+  # A push that changes nothing asks for no approval
   apply:
     needs: plan
-    if: ${{ !cancelled() && needs.plan.outputs.changes == 'true' }}
+    if: ${{ needs.plan.outputs.changes == 'true' }}
     runs-on: ubuntu-latest
     environment: ${{ inputs.environment }}
     permissions:
@@ -105,6 +98,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      # pip builds the sync function's bundle
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
         with:
           python-version: "3.13"
@@ -116,8 +110,6 @@ jobs:
         with:
           go-version: "1.25.8"
           cache: false
-      # Every package pinned with its hashes (requirements.lock, compiled from requirements.txt)
-      - run: pip install --require-hashes -r requirements.lock
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
         with:
           name: plan-${{ inputs.environment }}

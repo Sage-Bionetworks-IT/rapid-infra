@@ -75,7 +75,7 @@ LINKS = {
     "prod": "../develop/deploy.md#environments",
     "owner.txt": "glossary.md#owner-txt",
     "sts": "glossary.md#sts-folder",
-    "infra/aws": "https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/infra/aws",
+    "infra": "https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/infra",
     "Errors": "https://docs.aws.amazon.com/lambda/latest/dg/monitoring-metrics-types.html",
 }
 # Names in plain text that link to what they name, each target only at its first name in a
@@ -120,15 +120,15 @@ def outputs() -> dict:
 def env_config(definitions: dict) -> dict:
     """
     The schema of one file of config/aws/ on its own: AwsConfig with no key of a mapping
-    required, since the deploy deep-merges config/aws/{env}.yaml over base.yaml before it checks
-    AwsConfig. A list item keeps its required keys, since the env file's list replaces base.yaml's.
+    required, since the deploy merges config/aws/{env}.yaml over base.yaml. A list item keeps its
+    required keys, since the env file's list replaces base.yaml's.
     """
     found = _optional(definitions["AwsConfig"], definitions)
     found["title"] = "AWS config file"
     found["description"] = (
         "One file of `config/aws/`, `base.yaml` or an environment's `config/aws/{env}.yaml`: the "
-        "AwsConfig keys the file sets, each optional. The deploy deep-merges the environment's "
-        "file over `config/aws/base.yaml`, then checks the result against AwsConfig."
+        "AwsConfig keys the file sets, each optional. The deploy merges the environment's file "
+        "over `config/aws/base.yaml`."
     )
     return found
 

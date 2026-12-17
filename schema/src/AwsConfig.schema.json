@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "AWS config",
-  "description": "The config of an environment's AWS resources (`infra/aws`): `config/aws/base.yaml` deep-merged with `config/aws/{env}.yaml`. The env file wins, nested mappings merge key by key, and lists are replaced. Each deploy validates the merged config. Each default is the value in `base.yaml`.",
+  "description": "The config of an environment's AWS resources (`infra`): `config/aws/base.yaml` merged with `config/aws/{env}.yaml`. The env file wins, each top-level mapping merges key by key, and anything else is replaced. The tests of each pull request check every config file. Each default is the value in `base.yaml`.",
   "type": "object",
   "properties": {
     "AWS_ACCOUNT": {

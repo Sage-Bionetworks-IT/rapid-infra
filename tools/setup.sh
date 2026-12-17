@@ -38,7 +38,7 @@ install_zip "https://github.com/terraform-linters/tflint/releases/download/v0.66
 python -m venv .venv
 source .venv/bin/activate
 pip install --upgrade pip
-pip install -r requirements.txt -r requirements-dev.txt
+pip install -r requirements-dev.txt
 
 # Install git hooks
 git config --global --add safe.directory "$PWD"

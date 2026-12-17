@@ -38,7 +38,7 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
         with:
           python-version: "3.13"
-      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - run: pip install -r requirements-dev.txt
       - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4  # v2.0.2
         with:
           tofu_version_file: .opentofu-version
@@ -49,18 +49,19 @@ jobs:
         with:
           go-version: "1.25.8"
           cache: false
-      # Each OpenTofu root's providers, checked against its lock file's hashes (and the aws
-      # provider's signature), then its own tests with mock providers: no credentials, no state
+      # The root's providers, checked against its lock file's hashes (and the signatures of the
+      # registry's), then its tests with mock providers: no credentials, no state. The backend
+      # and the Synapse providers read env and config_dir before any test does
       - name: tofu validate and test
         env:
           OPENTOFU_ENFORCE_GPG_VALIDATION: "true"
+          TF_VAR_env: test
+          TF_VAR_config_dir: tests/config
         run: |
           eval "$(infra/synapse-provider.sh build/providers)"
           echo "TF_CLI_CONFIG_FILE=$TF_CLI_CONFIG_FILE" >> "$GITHUB_ENV"
-          for root in infra/aws infra/bucket; do
-            tofu -chdir=$root init -backend=false -input=false -lockfile=readonly
-            tofu -chdir=$root validate
-            tofu -chdir=$root test
-          done
+          tofu -chdir=infra init -backend=false -input=false -lockfile=readonly
+          tofu -chdir=infra validate
+          tofu -chdir=infra test
       # Includes tests/unit/test_tofu.py, which reads the plans tofu test makes
       - run: python -m pytest tests/ -v

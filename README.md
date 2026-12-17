@@ -22,15 +22,14 @@ by [`pages.yaml`](.github/workflows/pages.yaml).
 
 | Path | Holds |
 |---|---|
-| [`config/aws/`](config/aws/) | Each environment's AWS config: `base.yaml`, deep-merged with `<env>.yaml` |
+| [`config/aws/`](config/aws/) | Each environment's AWS config: `base.yaml`, merged with `<env>.yaml` |
 | [`config/synapse/`](config/synapse/) | Each environment's Synapse projects, one per bucket |
 | [`schema/src/`](schema/src/) | The JSON Schema of each config object |
 | [`infra/state.yaml`](infra/state.yaml) | The CloudFormation template of an account's OpenTofu state bucket and key |
-| [`infra/aws/`](infra/aws/) | The OpenTofu root module of an environment's audit trail and sync pipeline, with its modules and tests |
-| [`infra/bucket/`](infra/bucket/) | The OpenTofu root module of one provider bucket and its Synapse project, with its tests |
+| [`infra/`](infra/) | The OpenTofu root module of an environment: its audit trail, its sync pipeline, and each provider bucket with its Synapse project; its [`modules/`](infra/modules/) and [`tests/`](infra/tests/) |
 | [`infra/deploy.sh`](infra/deploy.sh) | Plans, then applies, one environment |
 | [`infra/synapse-provider.sh`](infra/synapse-provider.sh) | Builds the Synapse provider with Go |
-| [`src/`](src/) | The deploy's Python, and the sync pipeline's Lambda functions |
+| [`src/`](src/) | The sync pipeline's Lambda functions, and the bundler of the config's JSON Schemas |
 | [`tools/`](tools/) | `contribute.py` and the other scripts |
 | [`tests/`](tests/) | The unit tests |
 | [`docs/`](docs/) | The docs site's pages |
@@ -46,7 +45,7 @@ Containers: Open Folder in Container...") or in a GitHub Codespace. Outside it, 
 
 ```console
 uv venv --python 3.13 .venv && source .venv/bin/activate   # or python3.13 -m venv .venv
-pip install -r requirements.txt -r requirements-dev.txt
+pip install -r requirements-dev.txt
 pre-commit install                       # needs tofu and tflint on PATH, and tflint --init
 ```
 
@@ -54,10 +53,9 @@ pre-commit install                       # needs tofu and tflint on PATH, and tf
 
 ```console
 eval "$(infra/synapse-provider.sh build/providers)"   # needs Go: builds the Synapse provider
-for root in infra/aws infra/bucket; do
-  tofu -chdir=$root init -backend=false -lockfile=readonly
-  tofu -chdir=$root test                 # each root's tests, with mock providers
-done
+export TF_VAR_env=test TF_VAR_config_dir=tests/config   # the tests' config, infra/tests/config/
+tofu -chdir=infra init -backend=false -lockfile=readonly
+tofu -chdir=infra test                   # the root's and modules' tests, with mock providers
 python -m pytest tests/ -v               # unit tests, no Docker or AWS needed
 pre-commit run --all-files
 ```

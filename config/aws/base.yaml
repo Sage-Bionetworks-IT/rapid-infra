@@ -1,8 +1,8 @@
 # yaml-language-server: $schema=../../schema/rapid-config.schema.json#/definitions/AwsEnvConfig
-# AWS resources (the OpenTofu root module infra/aws). This file is loaded for every environment,
-# then deep-merged with config/aws/{env}.yaml: the env file wins, nested mappings merge key by
-# key (an env file only lists the keys it changes), and lists are replaced. Synapse resources are
-# in config/synapse/{env}.yaml. schema/src/AwsConfig.schema.json describes every key.
+# AWS resources (the OpenTofu root module infra/). This file is loaded for every environment,
+# then merged with config/aws/{env}.yaml: the env file wins, each top-level mapping merges key by
+# key (an env file only lists the keys it changes), and anything else is replaced. Synapse
+# resources are in config/synapse/{env}.yaml. schema/src/AwsConfig.schema.json describes every key.
 
 # Tags added to every resource
 TAGS:
