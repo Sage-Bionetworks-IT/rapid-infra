@@ -38,7 +38,7 @@ provider "registry.opentofu.org/hashicorp/aws" {
   ]
 }
 
-provider "registry.opentofu.org/thomasyu888/synapse" {
+provider "registry.opentofu.org/sage-bionetworks/synapse" {
   version     = "0.2.0-alpha.2"
   constraints = "0.2.0-alpha.2"
   hashes = [

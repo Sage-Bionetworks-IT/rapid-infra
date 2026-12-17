@@ -60,4 +60,4 @@ Every resource of [`infra/bucket`][infra-bucket] has `lifecycle { destroy = fals
 [infra-bucket]: https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/infra/bucket
 [main.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/bucket/main.tf
 [projects.py]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/projects.py
-[provider]: https://github.com/thomasyu888/terraform-provider-synapse
+[provider]: https://github.com/Sage-Bionetworks/terraform-provider-synapse

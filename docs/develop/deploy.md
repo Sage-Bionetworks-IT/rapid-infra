@@ -221,7 +221,7 @@ eval "$(infra/synapse-provider.sh build/providers)"   # exports TF_CLI_CONFIG_FI
 [pat]: https://help.synapse.org/docs/Managing-Your-Account.2055405596.html#ManagingYourAccount-PersonalAccessTokens(PATs)
 [pr-check]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/.github/workflows/pr-check.yaml
 [projects.py]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/projects.py
-[provider]: https://github.com/thomasyu888/terraform-provider-synapse
+[provider]: https://github.com/Sage-Bionetworks/terraform-provider-synapse
 [requirements.txt]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/requirements.txt
 [sandbox]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/config/aws/sandbox.yaml
 [setup.sh]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/setup.sh

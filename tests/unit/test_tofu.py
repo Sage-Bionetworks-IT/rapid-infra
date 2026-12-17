@@ -346,7 +346,7 @@ def test_the_synapse_provider_build_is_the_version_the_root_requires_and_locks()
     versions = (ROOT / "infra" / "bucket" / "versions.tf").read_text()
     assert f'version = "= {version}"' in versions
     lock = (ROOT / "infra" / "bucket" / ".terraform.lock.hcl").read_text()
-    synapse = lock[lock.index('provider "registry.opentofu.org/thomasyu888/synapse"') :]
+    synapse = lock[lock.index('provider "registry.opentofu.org/sage-bionetworks/synapse"') :]
     assert f'version     = "{version}"' in synapse
     # linux_amd64 for CI, linux_arm64 for an arm64 dev container, darwin_arm64 for Apple silicon
     assert len(re.findall(r'"h1:', synapse)) == 3

@@ -9,14 +9,14 @@
 #
 # Needs git and Go. GOOS and GOARCH build it for another platform, as the lock file's hashes need.
 set -euo pipefail
-repository=https://github.com/thomasyu888/terraform-provider-synapse
+repository=https://github.com/Sage-Bionetworks/terraform-provider-synapse
 commit=1f29bb077d5198b66579b58e41d9847df00bc187
 # The version infra/bucket/versions.tf requires: a pre-release, so no registry version matches
 version=0.2.0-alpha.2
 export GOTOOLCHAIN=go1.25.8
 mirror=$(mkdir -p "${1:?usage: infra/synapse-provider.sh <mirror directory>}" && cd "$1" && pwd)
 platform="$(go env GOOS)_$(go env GOARCH)"
-package="$mirror/registry.opentofu.org/thomasyu888/synapse/$version/$platform"
+package="$mirror/registry.opentofu.org/sage-bionetworks/synapse/$version/$platform"
 
 if [ ! -x "$package/terraform-provider-synapse_v$version" ]; then
   source=$(mktemp -d)
@@ -33,10 +33,10 @@ cat > "$mirror/tofurc" <<CONFIG
 provider_installation {
   filesystem_mirror {
     path    = "$mirror"
-    include = ["registry.opentofu.org/thomasyu888/synapse"]
+    include = ["registry.opentofu.org/sage-bionetworks/synapse"]
   }
   direct {
-    exclude = ["registry.opentofu.org/thomasyu888/synapse"]
+    exclude = ["registry.opentofu.org/sage-bionetworks/synapse"]
   }
 }
 CONFIG
