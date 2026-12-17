@@ -227,6 +227,7 @@ run "only_the_trail_writes_the_audit_bucket" {
       CloudTrailWrite       = "Allow"
       DenyNonTrailWrite     = "Deny"
       DenyRetentionBypass   = "Deny"
+      DenyDelete            = "Deny"
     }
     error_message = "The audit bucket's policy must have exactly these statements"
   }
@@ -243,5 +244,12 @@ run "only_the_trail_writes_the_audit_bucket" {
       if s.Sid == "DenyRetentionBypass"
     ] == [["s3:BypassGovernanceRetention", "s3:PutObjectRetention"]]
     error_message = "No one may bypass or change a log file's retention"
+  }
+  assert {
+    condition = [
+      for s in jsondecode(module.audit_bucket[0].policy).Statement : [s.Principal, s.Action]
+      if s.Sid == "DenyDelete"
+    ] == [["*", ["s3:DeleteObject", "s3:DeleteObjectVersion"]]]
+    error_message = "No one may delete a log file, nor hide one under a delete marker"
   }
 }

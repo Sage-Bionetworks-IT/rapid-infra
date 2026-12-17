@@ -109,7 +109,7 @@ A new bucket is in the trail's selector before the deploy makes it, so the trail
 
 - **Locked.** Each log file is locked with S3 Object Lock in [`AUDIT.object_lock_mode`](../reference/schemas.md#audit.object_lock_mode) for [`AUDIT.retention_days`](../reference/schemas.md#audit.retention_days): 365 days by default, and 2,555 days, 7 years, in `prod`.
   A log file expires when its retention ends.
-- **Only CloudTrail writes it, and no one bypasses its lock.** The audit bucket's policy denies every write but this trail's, under its `aws:SourceArn`, and denies `s3:BypassGovernanceRetention` and `s3:PutObjectRetention` to every principal, the account's administrators and the deploy role included.
+- **Only CloudTrail writes it, and no one bypasses its lock.** The audit bucket's policy denies every write but this trail's, under its `aws:SourceArn`, and denies `s3:BypassGovernanceRetention`, `s3:PutObjectRetention`, `s3:DeleteObject` and `s3:DeleteObjectVersion` to every principal, the account's administrators and the deploy role included, so no one hides a log file under a delete marker either.
   Undoing either takes changing the bucket's policy, which the next deploy puts back.
 - **Governance mode, not compliance.** In [`GOVERNANCE`](../reference/schemas.md#audit.object_lock_mode.governance) mode, only that policy stops an early delete.
   [`COMPLIANCE`](../reference/schemas.md#audit.object_lock_mode.compliance) mode would stop even the account's root user, and cannot be undone for a file written in it, so every environment keeps `GOVERNANCE`.

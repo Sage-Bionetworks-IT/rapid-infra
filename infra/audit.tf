@@ -2,7 +2,7 @@
 # of every read and write of the provider buckets' objects (S3 data events), and its Object Lock
 # bucket rapid-<env>-audit-<account>. Each log file is locked in AUDIT.object_lock_mode for
 # AUDIT.retention_days, and expires when its lock ends. Only the trail may write the bucket, and no one may bypass or change a log file's
-# retention. An environment with no provider bucket has no audit trail.
+# retention, or delete one. An environment with no provider bucket has no audit trail.
 
 locals {
   audited = length(module.config.buckets) > 0
@@ -61,6 +61,15 @@ module "audit_bucket" {
       Effect    = "Deny"
       Principal = "*"
       Action    = ["s3:BypassGovernanceRetention", "s3:PutObjectRetention"]
+      Resource  = "${local.audit_arn}/*"
+    },
+    # Object Lock still lets a delete add a delete marker, which hides a locked log file from
+    # listings and reads. The lifecycle rule's expiration is S3's own, which no bucket policy stops
+    {
+      Sid       = "DenyDelete"
+      Effect    = "Deny"
+      Principal = "*"
+      Action    = ["s3:DeleteObject", "s3:DeleteObjectVersion"]
       Resource  = "${local.audit_arn}/*"
     },
   ]
