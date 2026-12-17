@@ -6,6 +6,7 @@ pytest~=8.4
 # Builds the GitHub Pages site (mkdocs.yml)
 zensical==0.1.6
 -r tools/requirements.txt
-# The sync Lambda's own dependencies, for its unit tests (unhashed: the hashed set is the
+# The run functions' own dependencies, for their unit tests (unhashed: each hashed set is its
 # bundle's, for arm64 Linux)
 -r src/lambda_sync/requirements.in
+-r src/lambda_prepare/requirements.in

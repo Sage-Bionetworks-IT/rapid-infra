@@ -106,6 +106,8 @@ def test_a_valid_batch_registers_every_file_it_lists(aws):
         "run_id": "run-1",
         "execution_arn": RUN,
         "start_time": START,
+        # Tracing is off in the tests
+        "traceparent": "",
         "bucket": "provider-a",
         "prefix": PREFIX,
         "sidecar_key": SIDECAR,

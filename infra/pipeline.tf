@@ -27,10 +27,26 @@ module "sync_pipeline" {
   data_store_tags = local.config.DATA_STORE_TAGS
 }
 
+# X-Ray makes aws/spans when an account's Transaction Search is first turned on, so a group that
+# exists already becomes the pipeline's (modules/sync-pipeline/tracing.tf)
+data "aws_cloudwatch_log_groups" "spans" {
+  # As module.sync_pipeline's
+  count = length(module.config.buckets) > 0 ? 1 : 0
+
+  log_group_name_prefix = "aws/spans"
+}
+
+import {
+  for_each = toset([for name in flatten(data.aws_cloudwatch_log_groups.spans[*].log_group_names) : name if name == "aws/spans"])
+  to       = module.sync_pipeline[0].aws_cloudwatch_log_group.spans
+  id       = each.value
+}
+
 # The functions' bundles, in build/<env>/lambda/, which the apply job gets with the plan: the
 # folders infra/deploy.sh puts in build/lambda/<env>/, so that deploys of two environments never
-# share them. prepare holds src/lambda_prepare and the rddc-sidecar validator, sync
-# src/lambda_sync with its wheels, and explorer src/lambda_explorer with src/web. A zip of the same files is the same bytes every time, so a plan
+# share them. prepare holds src/lambda_prepare with its wheels and the rddc-sidecar validator,
+# sync src/lambda_sync with its wheels, each with src/telemetry.py, and explorer
+# src/lambda_explorer with src/web. A zip of the same files is the same bytes every time, so a plan
 # changes a function only when its code, the validator or a pinned wheel does. Every file can be
 # run, as the validator must be
 data "archive_file" "lambda" {

@@ -179,6 +179,41 @@ run "each_function_reads_only_what_its_step_needs" {
   }
 }
 
+run "each_run_function_sends_its_spans_to_xray_which_keeps_them_365_days" {
+  command = plan
+
+  module {
+    source = "./modules/sync-pipeline"
+  }
+
+  assert {
+    condition = {
+      for k, f in aws_lambda_function.function : k => lookup(f.environment[0].variables, "OTEL_SERVICE_NAME", "")
+      } == {
+      prepare            = "rapid-test-sync-prepare"
+      resolve_storage    = "rapid-test-sync-resolve-storage"
+      wait_for_submitter = "rapid-test-sync-wait-for-submitter"
+      sync               = "rapid-test-sync-file"
+      finalize           = "rapid-test-sync-finalize"
+      explorer           = ""
+    }
+    error_message = "Each run function, and not the explorer, must trace under its own name"
+  }
+  assert {
+    condition = alltrue([
+      for k, f in aws_lambda_function.function : lookup(f.environment[0].variables, "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "https://xray.us-east-1.amazonaws.com/v1/traces") == "https://xray.us-east-1.amazonaws.com/v1/traces"
+    ]) && keys(aws_iam_role_policy_attachment.function_traces) == ["finalize", "prepare", "resolve_storage", "sync", "wait_for_submitter"]
+    error_message = "Each run function must send its spans to the region's X-Ray OTLP endpoint, which its role may write to"
+  }
+  assert {
+    condition = (
+      aws_cloudwatch_log_group.spans.retention_in_days == 365 &&
+      aws_xray_trace_segment_destination.transaction_search.destination == "CloudWatchLogs"
+    )
+    error_message = "Transaction Search must keep every span in aws/spans for 365 days, as Vanta requires"
+  }
+}
+
 run "the_dashboard_ends_with_the_run_explorer_and_names_no_bucket" {
   command = plan
 
@@ -276,6 +311,7 @@ run "a_run_maps_over_the_files_prepare_lists_then_finalizes" {
       MaxItemsPerBatch = 3
       BatchInput = {
         "run_id.$"              = "$.run_id"
+        "traceparent.$"         = "$.traceparent"
         "bucket.$"              = "$.bucket"
         "pat_secret.$"          = "$.pat_secret"
         "project_id.$"          = "$.storage.project_id"
@@ -284,7 +320,7 @@ run "a_run_maps_over_the_files_prepare_lists_then_finalizes" {
         "submitted_by.$"        = "$.uploader.submitted_by"
       }
     }
-    error_message = "Each Sync must get SYNC.files_per_batch files, with their run, bucket, secret, project, location, activity and uploader"
+    error_message = "Each Sync must get SYNC.files_per_batch files, with their run, its trace, bucket, secret, project, location, activity and uploader"
   }
   assert {
     condition = (

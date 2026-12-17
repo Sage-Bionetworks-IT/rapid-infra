@@ -27,6 +27,7 @@ CONTEXT = {
     "batch_id": "fx-01",
     "rejected": False,
     "start_time": STARTED.isoformat(),
+    "traceparent": "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
     "uploader": {"submitted_by": "7000001", "recorded": True},
     "storage": {"activity_id": "42"},
 }
@@ -331,6 +332,8 @@ def test_a_run_with_an_outcome_record_answers_each_question(aws):
     assert {
         "https://www.synapse.org/Synapse:syn20.3",
         "https://www.synapse.org/Synapse:syn9001.1",
+        "https://us-east-1.console.aws.amazon.com/cloudwatch/home?region=us-east-1"
+        "#xray:traces/1-0af76519-16cd43dd8448eb211c80319c",
     } <= links
     assert {"view": "runs"} in page.calls
     assert (

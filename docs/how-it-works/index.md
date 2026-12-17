@@ -44,7 +44,7 @@ What every bucket shares is made with the deploy's AWS role.
 | Part | Holds | Code |
 |---|---|---|
 | The [audit bucket](../reference/glossary.md#audit-bucket) and its trail | CloudTrail's record of every read and write of the provider buckets' objects, each log file locked ([The audit trail](access.md#the-audit-trail)) | [`audit.tf`][audit.tf] |
-| The [sync pipeline](sync.md) | The state machine `rapid-<env>-sync`, its Lambda functions, each service account's token secret, the [results bucket](../reference/glossary.md#results-bucket), the alarms and the [dashboard](sync.md#the-dashboard), the log group of the sidecars' uploads, and each bucket's two sidecar rules and parameter | [`pipeline.tf`][pipeline.tf], [`modules/sync-pipeline`][sync-pipeline] |
+| The [sync pipeline](sync.md) | The state machine `rapid-<env>-sync`, its Lambda functions, each service account's token secret, the [results bucket](../reference/glossary.md#results-bucket), the alarms, the [dashboard](sync.md#the-dashboard), the account's [Transaction Search](sync.md#traces), the log group of the sidecars' uploads, and each bucket's two sidecar rules and parameter | [`pipeline.tf`][pipeline.tf], [`modules/sync-pipeline`][sync-pipeline] |
 
 ## Each bucket and its project { #each-bucket-and-its-project }
 

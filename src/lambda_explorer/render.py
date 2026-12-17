@@ -472,6 +472,10 @@ class Page:
         return section("Who sent it", pairs)
 
     def _how(self, run: dict) -> str:
+        trace = "none recorded"
+        if run["trace_url"]:
+            url = esc(run["trace_url"])
+            trace = f'<a href="{url}" target="_blank" rel="noopener">in CloudWatch</a>'
         pairs = [
             ("Execution", "The execution's Step Functions status", esc(run["status"])),
             ("Retries", "Failed Lambda attempts that were retried", run["retries"]),
@@ -479,6 +483,7 @@ class Page:
             ("Lambda timeouts", "Lambda attempts that ran out of time", run["timeouts"]),
             ("Synapse 429s", "Throttled Synapse calls in the run's requests", run["throttled"]),
             ("Synapse 5xx", "Synapse server errors in the run's requests", run["server_errors"]),
+            ("Trace", "The run's trace: each stage, file and AWS and Synapse call", trace),
         ]
         stages = [
             [cell(s["name"]), cell(when(s["entered"], self.tz)), cell(duration(s["seconds"]))]

@@ -25,8 +25,8 @@ CI and a laptop deploy an environment with the same script, [`infra/deploy.sh`][
 Each stops first when the environment has no [`config/aws/<env>.yaml`](../reference/schemas.md#awsconfig), and builds the Synapse provider ([The Synapse provider](#the-synapse-provider)).
 Each then puts the Lambda functions' bundles, for arm64 Linux, in `build/lambda/<env>/`:
 
-- `sync/`, the sync functions' modules and wheels, each wheel checked against its pinned hash in [`src/lambda_sync/requirements.txt`][sync-requirements];
-- `prepare/`, Prepare's module and the [rddc-sidecar](https://github.com/Sage-Bionetworks/rddc-sidecar) validator, the static build of the release that [`infra/rddc-sidecar.sh`][rddc-sidecar.sh] pins, checked against its pinned hash;
+- `sync/`, the sync functions' modules and wheels, each wheel checked against its pinned hash in [`src/lambda_sync/requirements.txt`][sync-requirements], and [`src/telemetry.py`][telemetry.py];
+- `prepare/`, Prepare's modules, wheels and `src/telemetry.py`, each wheel checked against its pinned hash in [`src/lambda_prepare/requirements.txt`][prepare-requirements], and the [rddc-sidecar](https://github.com/Sage-Bionetworks/rddc-sidecar) validator, the static build of the release that [`infra/rddc-sidecar.sh`][rddc-sidecar.sh] pins, checked against its pinned hash;
 - `explorer/`, the [run explorer](../how-it-works/sync.md#the-run-explorer)'s modules, with `src/web/`, the theme and logo it inlines.
 
 [`infra/pipeline.tf`][pipeline.tf] zips the Lambda bundles into `build/<env>/lambda/`.
@@ -254,6 +254,8 @@ eval "$(infra/synapse-provider.sh build/providers)"   # exports TF_CLI_CONFIG_FI
 [state.yaml]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/state.yaml
 [sync-pipeline]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/modules/sync-pipeline/main.tf
 [sync-requirements]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/lambda_sync/requirements.txt
+[prepare-requirements]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/lambda_prepare/requirements.txt
+[telemetry.py]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/telemetry.py
 [synapse-provider.sh]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/synapse-provider.sh
 [test.yaml]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/.github/workflows/test.yaml
 [test_tofu.py]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tests/unit/test_tofu.py

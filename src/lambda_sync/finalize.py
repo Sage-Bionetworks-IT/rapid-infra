@@ -35,10 +35,13 @@ import boto3
 from synapseclient.core.async_utils import wrap_async_to_sync
 
 import report
+import telemetry
 from sync import _reset, error_text, sign_in
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
+
+telemetry.setup()
 
 s3 = boto3.client("s3")
 
@@ -49,6 +52,7 @@ METRICS_NAMESPACE = os.environ["METRICS_NAMESPACE"]
 NOT_PROCESSED = {"status": "ERROR", "message": "not processed"}
 
 
+@telemetry.traced("finalize")
 def handler(event, _context):
     try:
         rows, failed_batches = report_rows(event)
@@ -221,6 +225,8 @@ def write_outcome(event: dict, rows: list, result: dict, published: dict | None)
         "uploader": uploader(event),
         "submitted_by": event.get("uploader", {}).get("submitted_by"),
         "activity_id": event.get("storage", {}).get("activity_id"),
+        # A traceparent is 00-<trace ID>-<span ID>-<flags>
+        "trace_id": event["traceparent"].split("-")[1] if event.get("traceparent") else None,
         "published": published,
         "rows": rows,
     }

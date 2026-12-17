@@ -4,7 +4,8 @@ Created" event into the run context, the only input the later steps read.
 
 Input:  {"detail": <the event's detail: {"bucket": {"name"}, "object": {"key"}, "request-id",
          ...}>, "run_id", "execution_arn", "start_time"}
-Output, the run context: {"run_id", "execution_arn", "start_time", "bucket", "prefix", "sidecar_key",
+Output, the run context: {"run_id", "execution_arn", "start_time", "traceparent", "bucket",
+         "prefix", "sidecar_key",
          "sidecar_request_id", "source_id", "contributor_id", "batch_id", "project_name",
          "pat_secret", "notify", "receipt_key", "items_key", "results_prefix", "rejected",
          "busy"}
@@ -37,8 +38,12 @@ from urllib.parse import unquote_plus
 import boto3
 from botocore.exceptions import ClientError
 
+import telemetry
+
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
+
+telemetry.setup()
 
 s3 = boto3.client("s3")
 ssm = boto3.client("ssm")
@@ -69,6 +74,7 @@ class InvalidSidecarError(Exception):
     """The event is not a configured bucket's sidecar in a folder; retrying will not help."""
 
 
+@telemetry.traced("prepare")
 def handler(event, _context):
     bucket, key = event["detail"]["bucket"]["name"], event["detail"]["object"]["key"]
     sidecar_name = os.environ["SIDECAR_FILENAME"]
@@ -89,6 +95,8 @@ def handler(event, _context):
         "run_id": run_id,
         "execution_arn": event["execution_arn"],
         "start_time": event["start_time"],
+        # Prepare's span, the parent of each later step's (telemetry.py)
+        "traceparent": telemetry.traceparent(),
         "bucket": bucket,
         "prefix": prefix,
         "sidecar_key": key,

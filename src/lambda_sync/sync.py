@@ -26,6 +26,8 @@ handler          one batch of the Distributed Map, SYNC.files_per_batch files of
     which a file indexed already leaves unchanged, then counts it against the map's tolerated
     failure percentage.
 
+Each file is an "index file" span, a child of its batch's span (telemetry.py).
+
 Both sign in to Synapse as the bucket's service account, with the token in the secret pat_secret
 names: the service account created the bucket's storage locations, and only a storage
 location's creator may register files in it.
@@ -38,14 +40,17 @@ from urllib.parse import quote
 
 import boto3
 import synapseclient
-
+from opentelemetry import trace
 from synapseclient.operations import find_entity_id
 
+import telemetry
 from indexer import IndexingError, create_activity, folder_ids, index_file
 from indexer import resolve_storage as resolve_synapse_storage
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
+
+telemetry.setup()
 
 secrets = boto3.client("secretsmanager")
 
@@ -62,6 +67,7 @@ synapseclient.client.STANDARD_RETRY_ASYNC_PARAMS["retry_max_wait_before_failure"
 _syns = {}
 
 
+@telemetry.traced("resolve storage")
 def resolve_storage(event, _context):
     bucket, project_name = event["bucket"], event["project_name"]
     try:
@@ -104,11 +110,13 @@ def resolve_storage(event, _context):
     return result
 
 
+@telemetry.traced("sync batch")
 def handler(event, _context):
     batch = event["BatchInput"]
     return {"results": [_sync(batch, item) for item in event["Items"]]}
 
 
+@telemetry.tracer.start_as_current_span("index file")
 def _sync(batch: dict, item: dict) -> dict:
     # Not caught: a failed sign-in fails the batch, which Step Functions retries
     syn = sign_in(batch["pat_secret"])
@@ -136,8 +144,11 @@ def _sync(batch: dict, item: dict) -> dict:
             "error": error_text(e),
         }
         logger.exception(json.dumps({"event": "file_sync", "run_id": batch["run_id"], **result}))
+        trace.get_current_span().set_attribute("rapid.file.status", "ERROR")
         return result
     logger.info(json.dumps({"event": "file_sync", "run_id": batch["run_id"], **result}))
+    # What Sync did: created, new version, annotations updated, provenance linked or unchanged
+    trace.get_current_span().set_attribute("rapid.file.status", result["message"])
     return result
 
 

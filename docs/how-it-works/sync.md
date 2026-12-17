@@ -101,7 +101,7 @@ Each run writes to the [results bucket](../reference/glossary.md#results-bucket)
 | `runs/<run ID>/receipt.json` | Prepare's run context, the sidecar's issues, and one row per file that the sidecar lists or the folder holds, with its status |
 | `runs/<run ID>/items.json` | The files to register, each with its key, its size and its MD5 from the sidecar; none when the batch is rejected |
 | `runs/<run ID>/map/` | Each file's result from Sync, as Step Functions' [result writer](https://docs.aws.amazon.com/step-functions/latest/dg/input-output-resultwriter.html) lays it out, which Finalize reads |
-| `runs/<run ID>/outcome.json` | Finalize's record of the run: its outcome and a `FAILED` run's cause, how its uploader was decided, its activity, its report's RecordSet and version, and every row, a failed file's with its `error`. The [run explorer](#the-run-explorer) reads it, and no run reads an earlier run's. |
+| `runs/<run ID>/outcome.json` | Finalize's record of the run: its outcome and a `FAILED` run's cause, how its uploader was decided, its activity, its trace's ID, its report's RecordSet and version, and every row, a failed file's with its `error`. The [run explorer](#the-run-explorer) reads it, and no run reads an earlier run's. |
 
 The run ID is the run's execution name.
 Every object expires after [`SYNC.results_retention_days`](../reference/schemas.md#awsconfig.sync.results_retention_days).
@@ -180,11 +180,23 @@ The dashboard's last widget is the run explorer, a [custom widget](https://docs.
   - why it ended as it did, every issue of a rejected sidecar, the files by status, and the next step for each;
   - its registered files and their Synapse entities, and the report's RecordSet at the version the run stored;
   - who uploaded the sidecar, how that was decided, and whether the run took the batch's lock over;
-  - each stage's start, time, attempts and end, from the execution's history, and the run's failures, retries, Lambda timeouts, failed Map batches, and Synapse 429s and 5xx.
+  - each stage's start, time, attempts and end, from the execution's history, and the run's failures, retries, Lambda timeouts, failed Map batches, and Synapse 429s and 5xx, with a link to [the run's trace](#traces).
 
 Each column, label and badge gives its meaning on hover.
 The explorer reads Step Functions' executions and their histories, each run's `outcome.json`, and Logs Insights queries of the run functions' log groups over the run's own time only.
 It never signs in to Synapse, its role may read nothing else, and it escapes every value it shows.
+
+## Traces { #traces }
+
+Each run is one [OpenTelemetry](https://opentelemetry.io/) trace ([`src/telemetry.py`][telemetry.py]), in every environment:
+
+- **Its spans.** Each step is a span: `prepare`, `resolve storage`, `wait for submitter`, one `sync batch` per Map batch, and `finalize`. Each file is an `index file` span of its batch's, and each AWS call and Synapse call is a span of the step that made it. Prepare's span is the trace's root, and Prepare passes its `traceparent` to every later step in the run context.
+- **Where they go.** Each run function sends its spans to X-Ray's [OTLP endpoint](https://docs.aws.amazon.com/xray/latest/devguide/xray-opentelemetry.html), signed with the function's own role, which `AWSXrayWriteOnlyAccess` lets write. X-Ray keeps them in the log group `aws/spans`, 365 days, and indexes 1% of them as traces.
+- **What they never hold.** A span names no path, file name or sidecar key: each span name is cut at its first `: `, each URL loses its query string, and each exception keeps its type, not its message. The run's own log lines hold those values.
+- **Finding a run's trace.** `outcome.json` gives the run's `trace_id`, and the [run explorer](#the-run-explorer) links it.
+
+[Transaction Search](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch-Transaction-Search.html), which sends X-Ray's spans to `aws/spans`, is a setting of the whole account and region, and the deploy owns it ([`modules/sync-pipeline/tracing.tf`][tracing.tf]): the trace segment destination, the log group `aws/spans`, and the account's log resource policy that lets X-Ray write to it.
+A first deploy in an account whose Transaction Search is on already imports its `aws/spans` ([`infra/pipeline.tf`][pipeline.tf]).
 
 ## Watching a run { #watching-a-run }
 
@@ -204,6 +216,7 @@ aws stepfunctions list-executions --state-machine-arn \
 | Every run, and any one of them | The [dashboard](#the-dashboard) `rapid-<env>-sync` |
 | One function's log | The log group `/aws/lambda/<function name>`, kept 365 days, each of whose lines names its run as `run_id`, with one `{"event": "file_sync", ...}` line per file from Sync |
 | Every event of every run, without any state's input or output | The log group `/aws/vendedlogs/states/rapid-<env>-sync`, kept 365 days |
+| A run's steps, files and calls, and how long each took | The run's [trace](#traces), which the run explorer links |
 
 A run that fails at ResolveStorage finds no project, or no storage location of the service account on the bucket: the bucket's Synapse project has not been applied yet, or its apply failed.
 Fix the deploy and run it again, then upload the batch again under a new `batchId`, since the bucket refuses a second sidecar at the same key.
@@ -215,6 +228,8 @@ The port takes only the indexing core, and uses synapseclient's [object models](
 Each Synapse Lambda function runs with `PYTHONWARNINGS=default::DeprecationWarning`, so any deprecation in synapseclient shows up in the function's log.
 
 [finalize.py]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/lambda_sync/finalize.py
+[telemetry.py]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/telemetry.py
+[tracing.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/modules/sync-pipeline/tracing.tf
 [dashboard.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/modules/sync-pipeline/dashboard.tf
 [explorer]: https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/src/lambda_explorer
 [indexer.py]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/lambda_sync/indexer.py

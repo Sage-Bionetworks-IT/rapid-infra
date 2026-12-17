@@ -52,8 +52,9 @@ locals {
     # function
     explorer = "customWidget-${var.prefix}-explorer"
   }
-  # The log groups of the functions whose lines name a run
-  run_log_groups = [for k, name in local.functions : "/aws/lambda/${name}" if k != "explorer"]
+  # The functions of a run, whose lines name it, each of which is traced (src/telemetry.py)
+  run_functions  = { for k, name in local.functions : k => name if k != "explorer" }
+  run_log_groups = [for name in values(local.run_functions) : "/aws/lambda/${name}"]
   # How long WaitForSubmitter waits for the CloudTrail event of the sidecar's upload, which
   # CloudTrail usually delivers within 5 minutes
   submitter_wait_seconds = 300
@@ -136,6 +137,18 @@ resource "aws_iam_role" "function" {
       Action    = "sts:AssumeRole"
     }]
   })
+
+  lifecycle {
+    destroy = false
+  }
+}
+
+# Each run function sends its spans to X-Ray's OTLP endpoint, which takes xray:PutTraceSegments
+resource "aws_iam_role_policy_attachment" "function_traces" {
+  for_each = local.run_functions
+
+  role       = aws_iam_role.function[each.key].name
+  policy_arn = "arn:aws:iam::aws:policy/AWSXrayWriteOnlyAccess"
 
   lifecycle {
     destroy = false
@@ -316,8 +329,12 @@ resource "aws_lambda_function" "function" {
   source_code_hash = local.function_settings[each.key].zip.hash
   timeout          = local.function_settings[each.key].timeout
   memory_size      = local.function_settings[each.key].memory
+  # A run function's spans go to X-Ray, under the function's name
   environment {
-    variables = local.function_settings[each.key].environment
+    variables = merge(local.function_settings[each.key].environment, contains(keys(local.run_functions), each.key) ? {
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT = "https://xray.${var.region}.amazonaws.com/v1/traces"
+      OTEL_SERVICE_NAME                  = each.value
+    } : {})
   }
   logging_config {
     log_format = "Text"
@@ -530,6 +547,7 @@ resource "aws_sfn_state_machine" "sync" {
           MaxItemsPerBatch = var.sync.files_per_batch
           BatchInput = {
             "run_id.$"              = "$.run_id"
+            "traceparent.$"         = "$.traceparent"
             "bucket.$"              = "$.bucket"
             "pat_secret.$"          = "$.pat_secret"
             "project_id.$"          = "$.storage.project_id"
