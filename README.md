@@ -41,7 +41,8 @@ with Python, Go and the AWS CLI. Its [`tools/setup.sh`](tools/setup.sh) installs
 ([`.opentofu-version`](.opentofu-version)) and tflint, each checked against a pinned SHA-256,
 creates `.venv` and installs the pre-commit hooks. Open the folder in it from VS Code ("Dev
 Containers: Open Folder in Container...") or in a GitHub Codespace. Outside it, run
-`./tools/setup.sh`, or by hand:
+`./tools/setup.sh`, which puts tofu and tflint in `~/.local/bin` and says how to put that on
+`PATH` when it is not, or by hand:
 
 ```console
 uv venv --python 3.13 .venv && source .venv/bin/activate   # or python3.13 -m venv .venv

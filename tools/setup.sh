@@ -50,3 +50,11 @@ pip install -r requirements-dev.txt
 # Install git hooks
 git config --global --add safe.directory "$PWD"
 pre-commit install --install-hooks
+
+# tofu and tflint are in ~/.local/bin, which the tflint hook and every tofu command need on PATH
+set +x
+case ":$PATH:" in
+  *":$HOME/.local/bin:"*) ;;
+  *) echo "~/.local/bin is not on PATH: run  export PATH=\"\$HOME/.local/bin:\$PATH\"  in this shell," \
+       "and add that line to your shell's profile, such as ~/.zshrc or ~/.bashrc" ;;
+esac
