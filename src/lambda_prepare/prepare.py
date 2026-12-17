@@ -45,13 +45,14 @@ def handler(event, _context):
         # The rule only matches */{sidecar_name}; a root-level sidecar would sync the whole
         # bucket, and s3-synapse-sync never syncs root-level files anyway
         raise InvalidSidecarError(f"'{key}' is not a {sidecar_name} inside a folder")
-    if "" in folder.split("/"):
-        # Sync skips every file under a//b, so the run would index nothing
+
+    key, body = _read(bucket, key)
+    # Checked on the key read, which may be the decoded one: Sync skips every file under a//b, so
+    # the run would index nothing
+    if "" in key.rpartition("/")[0].split("/"):
         raise InvalidSidecarError(
             f"'{key}' has an empty path segment, under which nothing is indexed"
         )
-
-    key, body = _read(bucket, key)
     try:
         sidecar = json.loads(body)
     except (UnicodeDecodeError, json.JSONDecodeError) as e:

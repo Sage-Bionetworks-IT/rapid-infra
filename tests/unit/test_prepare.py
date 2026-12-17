@@ -80,14 +80,23 @@ def test_url_encoded_key_falls_back_to_decoded(monkeypatch):
         (_event("b/sidecar.json", bucket="unknown"), "no Synapse project"),
         (_event("sidecar.json"), "inside a folder"),
         (_event("b/other.json"), "inside a folder"),
-        (_event("a//b/sidecar.json"), "empty path segment"),
-        (_event("/b/sidecar.json"), "empty path segment"),
     ],
 )
 def test_rejected_events(monkeypatch, event, message):
     monkeypatch.setattr(prepare, "s3", FakeS3({}))
     with pytest.raises(prepare.InvalidSidecarError, match=message):
         prepare.handler(event, None)
+
+
+@pytest.mark.parametrize(
+    "event_key", ["a//b/sidecar.json", "/b/sidecar.json", "a%2F%2Fb/sidecar.json"]
+)
+def test_a_sidecar_under_an_empty_path_segment_fails_its_run(monkeypatch, event_key):
+    # Sync indexes no file under a//b, the encoded key's decoded folder too
+    sidecars = {("provider-a", k): b"{}" for k in ("a//b/sidecar.json", "/b/sidecar.json")}
+    monkeypatch.setattr(prepare, "s3", FakeS3(sidecars))
+    with pytest.raises(prepare.InvalidSidecarError, match="empty path segment"):
+        prepare.handler(_event(event_key), None)
 
 
 @pytest.mark.parametrize("body", [b"not json", b"[1, 2]", b"\xff\xfe"])
