@@ -45,7 +45,7 @@ variables {
     rapid-test-b = { project_name = "RAPID test B", service_account_id = "3000001", source_id = "source-b", contributor_id = "contributor-b" }
     rapid-test-c = { project_name = "RAPID test C", service_account_id = "3000002", source_id = "source-c", contributor_id = "contributor-c" }
   }
-  sync                        = { sidecar_filename = "_sidecar.json", max_concurrency = 7, tolerated_failure_percentage = 5, results_retention_days = 30 }
+  sync                        = { sidecar_filename = "_sidecar.json", files_per_batch = 3, max_concurrency = 7, tolerated_failure_percentage = 5, results_retention_days = 30 }
   alarm_email                 = "alerts@example.org"
   lambda_errors_per_5_minutes = 2
   lambda_zips = {
@@ -125,7 +125,7 @@ run "each_function_reads_only_what_its_step_needs" {
         Resource = "arn:aws:secretsmanager:us-east-1:111111111111:secret:rapid-test-synapse-pat-*"
       }]
     ])
-    error_message = "ResolveStorage and Sync must read the token secrets only"
+    error_message = "ResolveStorage and Sync must read the token secrets only, and no object"
   }
   assert {
     condition = {
@@ -207,14 +207,16 @@ run "a_run_maps_over_the_files_prepare_lists_then_finalizes" {
     error_message = "Missing setup must fail the run at once"
   }
   assert {
-    condition = jsondecode(aws_sfn_state_machine.sync.definition).States.SyncFiles.ItemSelector == {
-      "bucket.$"              = "$.bucket"
-      "pat_secret.$"          = "$.pat_secret"
-      "project_id.$"          = "$.storage.project_id"
-      "storage_location_id.$" = "$.storage.storage_location_id"
-      "key.$"                 = "$$.Map.Item.Value.key"
+    condition = jsondecode(aws_sfn_state_machine.sync.definition).States.SyncFiles.ItemBatcher == {
+      MaxItemsPerBatch = 3
+      BatchInput = {
+        "bucket.$"              = "$.bucket"
+        "pat_secret.$"          = "$.pat_secret"
+        "project_id.$"          = "$.storage.project_id"
+        "storage_location_id.$" = "$.storage.storage_location_id"
+      }
     }
-    error_message = "Each file's Sync must get its bucket, secret, project, location and key"
+    error_message = "Each Sync must get SYNC.files_per_batch files, with their bucket, secret, project and location"
   }
   assert {
     condition = (
@@ -224,8 +226,10 @@ run "a_run_maps_over_the_files_prepare_lists_then_finalizes" {
     error_message = "The map must run SYNC's files at once and tolerate SYNC's failures"
   }
   assert {
-    condition     = jsondecode(aws_sfn_state_machine.sync.definition).States.SyncFiles.ResultWriter.Parameters.Bucket == "rapid-test-sync-results-111111111111"
-    error_message = "Each run's results must go to the results bucket"
+    condition = jsondecode(aws_sfn_state_machine.sync.definition).States.SyncFiles.ResultWriter.Parameters == {
+      Bucket = "rapid-test-sync-results-111111111111", "Prefix.$" = "$.results_prefix"
+    }
+    error_message = "Each run's results must go to its folder in the results bucket, where Finalize reads them"
   }
   assert {
     condition = alltrue([

@@ -45,8 +45,8 @@ Project names are global in Synapse, so the apply fails when another project alr
 The sync pipeline indexes each file that a batch's sidecar lists at the same path in the project as its key in the bucket: Synapse folders for each part of the key's path, then a Synapse file that points at the S3 object, through an external S3 file handle in the project's storage location without STS ([The sync pipeline](sync.md)).
 No data is copied.
 
-- **An unchanged file is left alone.** A file whose MD5 is the Synapse file's already stays as it is.
-- **A changed file is a new version.** A file whose MD5 differs, written to the bucket by a route other than upload credentials, becomes a new version of its Synapse file.
+- **An unchanged file is left alone.** A file whose sidecar MD5 and size are the Synapse file's already stays as it is.
+- **A changed file is a new version.** A file whose sidecar MD5 or size differs from its Synapse file's becomes a new version of that file.
 - **Deleting from S3 deletes nothing in Synapse.** Upload credentials cannot delete an object, and no run removes a Synapse file.
 
 A user with [`edit`](../reference/schemas.md#acl.edit) on the project can also upload a new file through Synapse, which stores it in the bucket through the project's storage location ([Uploading and reading are separate grants](access.md#uploading-and-reading-are-separate-grants)).

@@ -76,7 +76,6 @@ Write only inside the batch's folder, [`s3://<bucket>/<sourceId>/<batchId>/`][rd
     It uploads each file with [`put_object`][put_object], or in parts if the file is larger than `PART_SIZE`, skips a file already in the bucket, and uploads the sidecar last:
 
     ```python
-    import base64
     import hashlib
     import os
     from pathlib import Path
@@ -115,14 +114,8 @@ Write only inside the batch's folder, [`s3://<bucket>/<sourceId>/<batchId>/`][rd
 
     def upload_in_parts(path, key):
         size = part_size(path)
-        # The file's MD5, which the sync pipeline otherwise reads the whole object to compute
-        with path.open("rb") as f:
-            md5 = base64.b64encode(hashlib.file_digest(f, "md5").digest()).decode()
         upload_id = s3.create_multipart_upload(
-            Bucket=BUCKET,
-            Key=key,
-            ACL="bucket-owner-full-control",
-            Metadata={"content-md5": md5},
+            Bucket=BUCKET, Key=key, ACL="bucket-owner-full-control"
         )["UploadId"]
         try:
             parts = []
@@ -196,7 +189,7 @@ Write only inside the batch's folder, [`s3://<bucket>/<sourceId>/<batchId>/`][rd
             print(f"skipped {path}: it is in the bucket")
     ```
 
-    A single [`put_object`][put_object] takes at most 5 GB, so a file larger than `PART_SIZE` goes up in parts, with its MD5 in its `content-md5` metadata: a file in parts has an ETag that is not its MD5.
+    A single [`put_object`][put_object] takes at most 5 GB, so a file larger than `PART_SIZE` goes up in parts.
     Only [`complete_multipart_upload`][complete] takes `IfNoneMatch="*"`, so S3 refuses a file that another upload creates meanwhile at the end of its upload, and the script then aborts the upload so that no parts are left behind.
 
 === "AWS CLI v2"

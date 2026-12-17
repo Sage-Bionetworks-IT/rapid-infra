@@ -38,13 +38,16 @@ A bucket's rule matches an `Object Created` event of a key in that bucket that e
 |---|---|---|---|
 | Prepare | `rapid-<env>-sync-prepare` | Takes the batch's lock, checks the sidecar and compares it with the batch's folder ([What Prepare checks](#what-prepare-checks)), and writes the run's receipt and the files to register to the results bucket. It takes the bucket's project, source, contributor and the secret of its service account's token from the bucket's SSM parameter, `/rapid-<env>-sync/buckets/<bucket_name>`, which the deploy writes from config, never from the sidecar. | An event of no configured bucket's sidecar fails the run, without a retry. |
 | ResolveStorage | `rapid-<env>-sync-resolve-storage` | Signs in as the bucket's [service account](../reference/glossary.md#service-account), and finds the project by name and the project's storage location on the bucket, without STS, that the service account created. It creates neither. A rejected batch then goes on to Finalize. | A missing project or storage location goes to Finalize at once. Any other error is retried 3 times first. |
-| SyncFiles | `rapid-<env>-sync-file`, once per file | Runs Sync on each file to register, at most [`SYNC.max_concurrency`](../reference/schemas.md#awsconfig.sync.max_concurrency) at once. | A failed file is retried 3 times. SyncFiles fails when more than [`SYNC.tolerated_failure_percentage`](../reference/schemas.md#awsconfig.sync.tolerated_failure_percentage) of the files fail, and goes on to Finalize. |
+| SyncFiles | `rapid-<env>-sync-file`, once per batch of [`SYNC.files_per_batch`](../reference/schemas.md#awsconfig.sync.files_per_batch) files | Runs Sync on each batch of the files to register, at most [`SYNC.max_concurrency`](../reference/schemas.md#awsconfig.sync.max_concurrency) batches at once. | A file that fails is its batch's `ERROR` result, and the batch goes on. A batch that fails, when Sync cannot sign in or times out, is retried 3 times. SyncFiles fails when more than [`SYNC.tolerated_failure_percentage`](../reference/schemas.md#awsconfig.sync.tolerated_failure_percentage) of the batches fail, and goes on to Finalize. |
 | Finalize | `rapid-<env>-sync-finalize` | Gives the run's outcome from the receipt ([The receipt and the outcome](#the-receipt-and-the-outcome)), then releases the batch's lock. | A `FAILED` outcome fails the run, as `SyncFailed`. |
 
-Sync, the function `rapid-<env>-sync-file`, signs in as the service account, then:
+Sync, the function `rapid-<env>-sync-file`, signs in as the service account, then, for each file of its batch:
 
-1. makes the Synapse folders of the key's path in the project, where they are missing;
-2. makes the object a Synapse file at the same path: an external S3 file handle in the project's storage location, then a file entity that points at it ([`src/lambda_sync/indexer.py`][indexer.py]).
+1. makes the Synapse folders of the key's path in the project, where they are missing, and remembers each folder for the rest of its warm container's life;
+2. makes the object a Synapse file at the same path: an external S3 file handle in the project's storage location, with the sidecar's MD5 and size, then a file entity that points at it ([`src/lambda_sync/indexer.py`][indexer.py]).
+
+Sync reads no object: the file handle's MD5 and size are the sidecar's, and its content type comes from the file's name.
+A Synapse call that keeps failing is retried for about a minute, then fails its file.
 
 ### What Prepare checks { #what-prepare-checks }
 
@@ -66,7 +69,7 @@ Prepare then compares the sidecar's files with the batch's folder.
 A file that the sidecar lists and the folder holds at the sidecar's size is registered.
 Any other file is a finding of the receipt, and is not registered: the batch's other files still are.
 
-A file with the same name and MD5 in Synapse is left alone, and a file whose MD5 differs becomes a new version of its Synapse file ([The files](synapse.md#the-files)).
+A file with the same name, MD5 and size in Synapse is left alone, and a file whose MD5 or size differs becomes a new version of its Synapse file ([The files](synapse.md#the-files)).
 A run that lasts more than 24 hours times out.
 
 ### Why the service account
@@ -74,7 +77,7 @@ A run that lasts more than 24 hours times out.
 The pipeline signs in to Synapse as the bucket's service account, the creator of the bucket's storage locations, and the only user who may register files in them.
 Each service account's [personal access token](../reference/glossary.md#personal-access-token) is in the Secrets Manager secret `rapid-<env>-synapse-pat-<user ID>`, which the deploy keeps equal to its token in the GitHub secret [`SYNAPSE_SERVICE_ACCOUNT_TOKENS`](../develop/deploy.md#synapse-service-accounts-and-their-tokens).
 Only ResolveStorage and Sync may read the secrets.
-Each bucket's policy gives the pipeline its S3 access ([`infra/modules/provider-bucket/bucket.tf`][bucket.tf]): Prepare reads only sidecars in a folder and lists the bucket, and Sync reads each object's metadata, and its content only to compute its MD5 when neither the object's ETag nor its `content-md5` metadata is one.
+Each bucket's policy gives the pipeline its S3 access ([`infra/modules/provider-bucket/bucket.tf`][bucket.tf]): Prepare reads only sidecars in a folder and lists the bucket, and no other function reads an object of the bucket.
 
 ## The receipt and the outcome { #the-receipt-and-the-outcome }
 
@@ -84,33 +87,27 @@ Each run writes to the [results bucket](../reference/glossary.md#results-bucket)
 |---|---|
 | `runs/<run ID>/receipt.json` | Prepare's run context, the sidecar's issues, and one row per file that the sidecar lists or the folder holds, with its status |
 | `runs/<run ID>/items.json` | The files to register, each with its key, its size and its MD5 from the sidecar; none when the batch is rejected |
-| `runs/<Map Run ID>/` | Each file's result from Sync, as Step Functions' [result writer](https://docs.aws.amazon.com/step-functions/latest/dg/input-output-resultwriter.html) lays it out |
+| `runs/<run ID>/map/` | Each file's result from Sync, as Step Functions' [result writer](https://docs.aws.amazon.com/step-functions/latest/dg/input-output-resultwriter.html) lays it out, which Finalize reads |
 
 The run ID is the run's execution name.
 Every object expires after [`SYNC.results_retention_days`](../reference/schemas.md#awsconfig.sync.results_retention_days).
 
-| A receipt row's status | Means |
+| A row's status | Means |
 |---|---|
-| none | The file is to be registered. |
+| `REGISTERED` | Sync made the file a Synapse file, or found it there already, as the row's `message` says: `created`, `new version` or `unchanged`. `entityId` is the file's Synapse ID and version, such as `syn123.1`. |
 | `UNEXPECTED` | The folder holds the file, and the sidecar does not list it. |
 | `MISSING` | The sidecar lists the file, and the folder does not hold it. |
 | `SIZE_MISMATCH` | The file's size in S3 differs from the sidecar's `contentSize`. |
-| `ERROR` | The batch is rejected. The sidecar's own row, first, gives every issue. |
+| `ERROR` | The batch is rejected, and the sidecar's own row, first, gives every issue; or Sync failed on the file, as `indexing failed (<the error's type>)`; or the file's batch never ran, as `not processed`. |
 
-Finalize gives the run's outcome ([`src/lambda_sync/finalize.py`][finalize.py]):
+Prepare writes each row of the receipt, with no status for a file to register.
+Finalize completes those rows from Sync's results, then gives the run's outcome ([`src/lambda_sync/finalize.py`][finalize.py]):
 
 | Outcome | When |
 |---|---|
-| `SUCCEEDED` | Every file is registered. |
-| `SUCCEEDED_WITH_FINDINGS` | The batch is rejected, or a row has a status. |
-| `FAILED` | ResolveStorage or SyncFiles failed. The run fails as `SyncFailed`. |
-
-| A file's result from Sync | Means |
-|---|---|
-| `created` | The object is a new Synapse file. |
-| `updated` | The object's MD5 differs from its Synapse file's, so the file has a new version. |
-| `unchanged` | The Synapse file has the object's MD5 already. |
-| an error | Sync failed on the object, after its retries. |
+| `SUCCEEDED` | Every row is `REGISTERED`. |
+| `SUCCEEDED_WITH_FINDINGS` | The batch is rejected, or a row is `UNEXPECTED`, `MISSING` or `SIZE_MISMATCH`. |
+| `FAILED` | ResolveStorage or SyncFiles failed, or a file of a batch that is not rejected is `ERROR`. The run fails as `SyncFailed`. |
 
 ## The alarms { #the-alarms }
 
@@ -143,7 +140,7 @@ aws stepfunctions list-executions --state-machine-arn \
 |---|---|
 | A run's steps, input and error | The run's page in the Step Functions console, which the failed-run email links |
 | The sidecar's issues and each file's status | The run's `runs/<run ID>/receipt.json` in the results bucket `rapid-<env>-sync-results-<account>` |
-| Each file's result | The run's Map Run folder under `runs/` in the results bucket |
+| Each batch's results from Sync | The run's `runs/<run ID>/map/` in the results bucket |
 | One function's log | The log group `/aws/lambda/<function name>`, kept 365 days, with one `{"event": "file_sync", ...}` line per file from Sync |
 | The state machine's errors | The log group `/aws/vendedlogs/states/rapid-<env>-sync`, kept 365 days |
 

@@ -61,8 +61,9 @@ The keys of [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rap
 | <a id="awsconfig.synapse.aws_account_ids"></a>`SYNAPSE.aws_account_ids` (required) | array of string<br>at least 1 items<br>no duplicates<br>each matches `^[0-9]{12}$` | `["325565585839"]` | **Synapse's AWS accounts.** The AWS account IDs of the Synapse stacks that read and write the provider buckets for Synapse uploads and downloads: <https://help.synapse.org/docs/Custom-Storage-Locations.2048327803.html> |
 | <a id="awsconfig.sync"></a>`SYNC` (required) | object |  | **Sync.** The sync pipeline, which indexes a batch into its bucket's Synapse project when the batch's [sidecar](glossary.md#sidecar) arrives. |
 | <a id="awsconfig.sync.sidecar_filename"></a>`SYNC.sidecar_filename` (required) | string<br>matches `^[^/]+$` | `"_sidecar.json"` | **Sidecar file name.** The name of a batch's RDDC sidecar, which the batch's folder gets last: its arrival indexes the files it lists. |
-| <a id="awsconfig.sync.max_concurrency"></a>`SYNC.max_concurrency` (required) | integer<br>1 to 1000 | `10` | **Files at once.** The sync Lambdas running at once for one sidecar. Synapse's request rate is the limit. |
-| <a id="awsconfig.sync.tolerated_failure_percentage"></a>`SYNC.tolerated_failure_percentage` (required) | number<br>0 to 100 | `0` | **Tolerated failures.** The percentage of a batch's files that may fail to index before its run fails. 0 fails the run on any failure. |
+| <a id="awsconfig.sync.files_per_batch"></a>`SYNC.files_per_batch` (required) | integer<br>1 to 1000 | `25` | **Files per batch.** The files each sync Lambda indexes, one after another, in one invocation: a batch of the run's Distributed Map. 1 indexes each file in an invocation of its own. |
+| <a id="awsconfig.sync.max_concurrency"></a>`SYNC.max_concurrency` (required) | integer<br>1 to 1000 | `10` | **Batches at once.** The sync Lambdas running at once for one sidecar, each on a batch of `files_per_batch` files. Synapse's request rate is the limit. |
+| <a id="awsconfig.sync.tolerated_failure_percentage"></a>`SYNC.tolerated_failure_percentage` (required) | number<br>0 to 100 | `0` | **Tolerated failures.** The percentage of the run's batches of files that may fail before SyncFiles stops starting the rest: a batch fails when its sync Lambda cannot sign in or times out. |
 | <a id="awsconfig.sync.results_retention_days"></a>`SYNC.results_retention_days` (required) | integer<br>at least 1 | `90` | **Results retention.** Days each run's receipt and per-file results are kept in the [results bucket](glossary.md#results-bucket). |
 | <a id="awsconfig.alarm_email"></a>`ALARM_EMAIL` (required) | string<br>matches `^([^@\s]+@[^@\s]+)?$` | `""` | **Alarm email.** Where the alarms are emailed: a failed sync run, a sidecar event the pipeline could not start a run for, and a Lambda error. Example: `"aws-rapid-dev@sagebase.org"`. |
 | <a id="awsconfig.lambda_error_alarms"></a>`LAMBDA_ERROR_ALARMS` (required) | object |  | **Lambda error alarms.** Every Lambda function has an [`Errors`](https://docs.aws.amazon.com/lambda/latest/dg/monitoring-metrics-types.html) alarm, which Vanta requires. |
@@ -80,6 +81,9 @@ The keys of [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rap
 
     [`SYNC.sidecar_filename`](#awsconfig.sync.sidecar_filename)
     :   A sidecar at the bucket's root is ignored. `_sidecar.json` is the name rddc-sidecar writes.
+
+    [`SYNC.tolerated_failure_percentage`](#awsconfig.sync.tolerated_failure_percentage)
+    :   A file that fails on its own is an `ERROR` row of the receipt, and fails the run, whatever this is.
 
     [`ALARM_EMAIL`](#awsconfig.alarm_email)
     :   Confirm the SNS subscription email once. Empty: no email.

@@ -12,8 +12,9 @@
 #         ResolveStorage  the project's ID and its storage location on the bucket, looked up as
 #                         the service account and never made here (modules/provider-bucket).
 #                         A rejected batch goes on to Finalize
-#         SyncFiles       a Distributed Map over the files to register: one Sync Lambda per file
-#                         makes it a Synapse file at the same path, as the service account
+#         SyncFiles       a Distributed Map over the files to register, SYNC.files_per_batch to
+#                         each Sync Lambda, which makes each a Synapse file at the same path with
+#                         the sidecar's MD5 and size, as the service account, and reads no object
 #         Finalize        the run's outcome from the receipt, then the lock released. A FAILED
 #                         outcome, which a caught ResolveStorage or SyncFiles error gives, fails
 #                         the run
@@ -138,8 +139,7 @@ locals {
   }
   # A missing lock or receipt reads as NoSuchKey, not AccessDenied
   list_results = { Effect = "Allow", Action = "s3:ListBucket", Resource = local.results_arn }
-  # Each bucket's policy (modules/provider-bucket) gives Prepare its sidecars and its listing,
-  # and Sync its objects
+  # Each bucket's policy (modules/provider-bucket) gives Prepare its sidecars and its listing
   function_policies = {
     prepare = [
       {
@@ -214,7 +214,7 @@ locals {
       memory      = 512
       environment = local.synapse_environment
     }
-    # A multipart upload without a content-md5 header is read in full to compute its MD5
+    # Each invocation indexes SYNC.files_per_batch files, a few Synapse calls each
     sync = {
       handler     = "sync.handler"
       zip         = var.lambda_zips.sync
@@ -283,8 +283,8 @@ resource "aws_cloudwatch_metric_alarm" "function_errors" {
   }
 }
 
-# The results bucket: each run's receipt, files and per-file results, under runs/<run ID>/ and
-# runs/<Map Run ID>/, and each batch's lock while a run holds it, under locks/
+# The results bucket: each run's receipt, files and per-file results, under runs/<run ID>/, and
+# each batch's lock while a run holds it, under locks/
 
 module "results_bucket" {
   source = "../hardened-bucket"
@@ -440,18 +440,20 @@ resource "aws_sfn_state_machine" "sync" {
       }
       SyncFiles = {
         Type = "Map"
-        # Prepare's items.json: the files to register
+        # Prepare's items.json: the files to register, each with its key, size and MD5
         ItemReader = {
           Resource     = "arn:aws:states:::s3:getObject"
           ReaderConfig = { InputType = "JSON" }
           Parameters   = { Bucket = module.results_bucket.bucket, "Key.$" = "$.items_key" }
         }
-        ItemSelector = {
-          "bucket.$"              = "$.bucket"
-          "pat_secret.$"          = "$.pat_secret"
-          "project_id.$"          = "$.storage.project_id"
-          "storage_location_id.$" = "$.storage.storage_location_id"
-          "key.$"                 = "$$.Map.Item.Value.key"
+        ItemBatcher = {
+          MaxItemsPerBatch = var.sync.files_per_batch
+          BatchInput = {
+            "bucket.$"              = "$.bucket"
+            "pat_secret.$"          = "$.pat_secret"
+            "project_id.$"          = "$.storage.project_id"
+            "storage_location_id.$" = "$.storage.storage_location_id"
+          }
         }
         ItemProcessor = {
           ProcessorConfig = { Mode = "DISTRIBUTED", ExecutionType = "STANDARD" }
@@ -467,10 +469,11 @@ resource "aws_sfn_state_machine" "sync" {
         }
         MaxConcurrency             = var.sync.max_concurrency
         ToleratedFailurePercentage = var.sync.tolerated_failure_percentage
-        # Without a writer, every file's result goes into the state output (256 KiB limit)
+        # Without a writer, every file's result goes into the state output (256 KiB limit).
+        # Finalize reads them from runs/<run ID>/map/
         ResultWriter = {
           Resource   = "arn:aws:states:::s3:putObject"
-          Parameters = { Bucket = module.results_bucket.bucket, Prefix = "runs" }
+          Parameters = { Bucket = module.results_bucket.bucket, "Prefix.$" = "$.results_prefix" }
         }
         ResultPath = "$.results"
         Catch      = [local.catch]

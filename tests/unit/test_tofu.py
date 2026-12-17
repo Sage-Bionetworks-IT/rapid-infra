@@ -293,21 +293,13 @@ def test_the_provider_bucket_policy_is_exactly_these_statements(bucket_plan):
             "Resource": [f"{A}/owner.txt", f"{A}/*/owner.txt"],
             "Condition": {"StringEquals": {"aws:PrincipalAccount": SYNAPSE_ACCOUNTS}},
         },
-        # The sync pipeline: Prepare reads only sidecars in a folder and lists the bucket, and
-        # Sync reads the objects
+        # The sync pipeline: Prepare reads only sidecars in a folder and lists the bucket
         {
             "Sid": "SyncPipelineReadSidecars",
             "Effect": "Allow",
             "Principal": {"AWS": f"{PIPELINE_ROLE}-prepare"},
             "Action": "s3:GetObject",
             "Resource": f"{A}/*/_sidecar.json",
-        },
-        {
-            "Sid": "SyncPipelineReadObjects",
-            "Effect": "Allow",
-            "Principal": {"AWS": f"{PIPELINE_ROLE}-file"},
-            "Action": "s3:GetObject",
-            "Resource": f"{A}/*",
         },
         {
             "Sid": "SyncPipelineList",

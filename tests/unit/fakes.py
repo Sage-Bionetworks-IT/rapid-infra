@@ -41,6 +41,9 @@ class FakeS3:
     def delete_object(self, Bucket, Key):
         self.objects.pop((Bucket, Key), None)
 
+    def list_objects_v2(self, Bucket, Prefix):
+        return next(self.paginate(Bucket, Prefix))
+
     def get_paginator(self, name):
         assert name == "list_objects_v2"
         return self
