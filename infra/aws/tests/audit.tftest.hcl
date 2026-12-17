@@ -40,7 +40,7 @@ variables {
   tags                        = {}
   data_store_tags             = { VantaContainsUserData = "true" }
   audit                       = { object_lock_mode = "COMPLIANCE", retention_days = 2555 }
-  sync                        = { sidecar_filename = "sidecar.json", max_concurrency = 5, tolerated_failure_percentage = 0, results_retention_days = 30 }
+  sync                        = { sidecar_filename = "sidecar.json", max_concurrency = 5, tolerated_failure_percentage = 0, results_retention_days = 30, lambda_architecture = "arm64" }
   alarm_email                 = ""
   lambda_errors_per_5_minutes = 1
   lambda_zips                 = { prepare = "tests/lambda.zip", sync = "tests/lambda.zip" }

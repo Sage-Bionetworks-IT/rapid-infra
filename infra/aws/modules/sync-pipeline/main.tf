@@ -195,21 +195,26 @@ locals {
   }
 }
 
-# arm64, the architecture the sync bundle's compiled wheels are built for
+# SYNC.lambda_architecture, which the sync bundle's compiled wheels are built for
 resource "aws_lambda_function" "function" {
   for_each = local.functions
 
   function_name    = each.value
   role             = aws_iam_role.function[each.key].arn
   runtime          = "python3.13"
-  architectures    = ["arm64"]
+  architectures    = [var.sync.lambda_architecture]
   handler          = local.function_settings[each.key].handler
   filename         = local.function_settings[each.key].zip
   source_code_hash = filebase64sha256(local.function_settings[each.key].zip)
   timeout          = local.function_settings[each.key].timeout
   memory_size      = local.function_settings[each.key].memory
   environment {
-    variables = local.function_settings[each.key].environment
+    # On a synapse-in-a-box sandbox, every AWS call but Lambda's goes to its AWS emulator, which
+    # this name reaches on the sandbox's Docker network
+    variables = merge(
+      local.function_settings[each.key].environment,
+      var.synapse_in_a_box ? { AWS_ENDPOINT_URL = "http://localhost.localstack.cloud:4566" } : {},
+    )
   }
   logging_config {
     log_format = "Text"
@@ -349,6 +354,23 @@ resource "aws_iam_role_policy" "state_machine" {
   }
 }
 
+# On a synapse-in-a-box sandbox, the AWS emulator's Step Functions cannot invoke the functions,
+# which its LocalStack runs: each task names the function's activity, lambda-<function name>, whose
+# tasks the sandbox runs on the function
+resource "aws_sfn_activity" "function" {
+  for_each = var.synapse_in_a_box ? local.functions : {}
+
+  name = "lambda-${each.value}"
+
+  lifecycle {
+    destroy = false
+  }
+}
+
+locals {
+  task_arns = var.synapse_in_a_box ? { for k, a in aws_sfn_activity.function : k => a.id } : local.function_arns
+}
+
 resource "aws_cloudwatch_log_group" "state_machine" {
   name              = "/aws/vendedlogs/states/${local.run_name}"
   retention_in_days = 365
@@ -368,7 +390,7 @@ resource "aws_sfn_state_machine" "sync" {
     States = {
       Prepare = {
         Type     = "Task"
-        Resource = local.function_arns.prepare
+        Resource = local.task_arns.prepare
         Retry    = [local.lambda_retry]
         Next     = "ResolveStorage"
       }
@@ -376,7 +398,7 @@ resource "aws_sfn_state_machine" "sync" {
       # is retried. The first matching retrier applies
       ResolveStorage = {
         Type       = "Task"
-        Resource   = local.function_arns.resolve_storage
+        Resource   = local.task_arns.resolve_storage
         ResultPath = "$.storage"
         Retry      = [local.lambda_retry, { ErrorEquals = ["IndexingError"], MaxAttempts = 0 }, local.task_retry]
         Next       = "SyncFiles"
@@ -400,7 +422,7 @@ resource "aws_sfn_state_machine" "sync" {
           States = {
             SyncFile = {
               Type     = "Task"
-              Resource = local.function_arns.sync
+              Resource = local.task_arns.sync
               Retry    = [local.lambda_retry, local.task_retry]
               End      = true
             }

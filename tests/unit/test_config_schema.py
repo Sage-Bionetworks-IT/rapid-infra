@@ -126,7 +126,7 @@ def test_the_schema_files_are_json_with_a_draft_07_schema_each():
         assert json.loads(path.read_text())["$schema"] == config_schema.DRAFT_07, path
 
 
-def test_the_synapse_endpoint_is_an_https_base_url():
+def test_the_synapse_endpoint_is_an_https_base_url_or_a_localhost_url():
     endpoint = DEFINITIONS["AwsConfig"]["properties"]["SYNAPSE"]["properties"]["endpoint"]
     validator = Draft7Validator(endpoint)
     endpoints = {
@@ -134,6 +134,10 @@ def test_the_synapse_endpoint_is_an_https_base_url():
         "http://repo-prod.prod.sagebase.org": False,
         "https://repo-prod.prod.sagebase.org/repo/v1": False,
         "https://repo-prod.prod.sagebase.org/": False,
+        # A synapse-in-a-box sandbox's
+        "http://localhost:8080/services-repository-develop-SNAPSHOT": True,
+        "http://localhost:8080/services-repository-develop-SNAPSHOT/": False,
+        "http://localhost.example.org": False,
     }
     for value, valid in endpoints.items():
         assert validator.is_valid(value) == valid, value

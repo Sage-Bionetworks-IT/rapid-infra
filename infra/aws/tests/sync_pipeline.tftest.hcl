@@ -45,7 +45,7 @@ variables {
     rapid-test-b = { project_name = "RAPID test B", service_account_id = "3000001" }
     rapid-test-c = { project_name = "RAPID test C", service_account_id = "3000002" }
   }
-  sync                        = { sidecar_filename = "sidecar.json", max_concurrency = 7, tolerated_failure_percentage = 5, results_retention_days = 30 }
+  sync                        = { sidecar_filename = "sidecar.json", max_concurrency = 7, tolerated_failure_percentage = 5, results_retention_days = 30, lambda_architecture = "arm64" }
   alarm_email                 = "alerts@example.org"
   lambda_errors_per_5_minutes = 2
   lambda_zips                 = { prepare = "tests/lambda.zip", sync = "tests/lambda.zip" }
@@ -131,6 +131,10 @@ run "a_run_maps_over_the_sidecars_folder" {
   assert {
     condition     = jsondecode(aws_sfn_state_machine.sync.definition).StartAt == "Prepare"
     error_message = "A run must start with Prepare"
+  }
+  assert {
+    condition     = jsondecode(aws_sfn_state_machine.sync.definition).States.Prepare.Resource == "arn:aws:lambda:us-east-1:111111111111:function:rapid-test-sync-prepare" && length(aws_sfn_activity.function) == 0
+    error_message = "A task must invoke its function, with no activity"
   }
   assert {
     condition = [
@@ -306,5 +310,46 @@ run "no_alarm_email_no_subscription" {
   assert {
     condition     = length(aws_sns_topic_subscription.alarm_email) == 0
     error_message = "An empty ALARM_EMAIL must email no one"
+  }
+}
+
+run "on_synapse_in_a_box_each_task_runs_its_function_through_its_activity" {
+  command = plan
+
+  module {
+    source = "./modules/sync-pipeline"
+  }
+
+  variables {
+    synapse_in_a_box = true
+    sync             = { sidecar_filename = "sidecar.json", max_concurrency = 7, tolerated_failure_percentage = 5, results_retention_days = 30, lambda_architecture = "x86_64" }
+  }
+
+  assert {
+    condition = [
+      jsondecode(aws_sfn_state_machine.sync.definition).States.Prepare.Resource,
+      jsondecode(aws_sfn_state_machine.sync.definition).States.ResolveStorage.Resource,
+      jsondecode(aws_sfn_state_machine.sync.definition).States.SyncFiles.ItemProcessor.States.SyncFile.Resource,
+      ] == [
+      aws_sfn_activity.function["prepare"].id,
+      aws_sfn_activity.function["resolve_storage"].id,
+      aws_sfn_activity.function["sync"].id,
+    ]
+    error_message = "Each task must name its function's activity"
+  }
+  assert {
+    condition = { for k, a in aws_sfn_activity.function : k => a.name } == {
+      prepare         = "lambda-rapid-test-sync-prepare"
+      resolve_storage = "lambda-rapid-test-sync-resolve-storage"
+      sync            = "lambda-rapid-test-sync-file"
+    }
+    error_message = "Each activity must be lambda-<function name>, which the sandbox runs on that function"
+  }
+  assert {
+    condition = alltrue([
+      for f in aws_lambda_function.function :
+      f.environment[0].variables.AWS_ENDPOINT_URL == "http://localhost.localstack.cloud:4566" && f.architectures[0] == "x86_64"
+    ])
+    error_message = "Each function must call AWS at the sandbox's emulator, on SYNC.lambda_architecture"
   }
 }

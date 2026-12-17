@@ -55,17 +55,20 @@ The keys of [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rap
 | <a id="awsconfig.tags"></a>`TAGS` | map of string<br>each value at most 256 characters | `{"CostCenter": "RAPID - ARPA-H - BP01 / 126500"}` | **Tags.** Tags added to every resource. |
 | <a id="awsconfig.data_store_tags"></a>`DATA_STORE_TAGS` | map of string<br>each value matches `^[A-Za-z0-9 +=._:/@-]*$`<br>each value at most 256 characters | `{"VantaContainsUserData": "true", "VantaUserDataStored": "Data provider contributions that can contain controlled access data"}` | **Data store tags.** Tags added to every bucket the deploy makes, and to the [audit trail](../how-it-works/access.md#the-audit-trail): the provider buckets hold contributed data, and the audit trail's log files list its file paths. |
 | <a id="awsconfig.synapse"></a>`SYNAPSE` (required) | object |  | **Synapse.** The Synapse stack the environment works with: its endpoint and its AWS accounts. |
-| <a id="awsconfig.synapse.endpoint"></a>`SYNAPSE.endpoint` (required) | string<br>matches `^https://[^/?#]+$` | `"https://repo-prod.prod.sagebase.org"` | **Endpoint.** The Synapse stack's base URL: its REST API is at `/repo/v1`. Each deploy checks the service accounts' tokens and sets up each project there, and the [sync pipeline](../how-it-works/sync.md) indexes there. Example: `"https://repo-prod.dev.sagebase.org"`. |
+| <a id="awsconfig.synapse.endpoint"></a>`SYNAPSE.endpoint` (required) | string | `"https://repo-prod.prod.sagebase.org"` | **Endpoint.** The Synapse stack's base URL: its REST API is at `/repo/v1`. Example: `"https://repo-prod.dev.sagebase.org"`. |
+| <a id="awsconfig.synapse.api_url"></a>`SYNAPSE.api_url` | string<br>matches `^https?://[^?#]+[^/?#]$` |  | **API URL.** Where the sync pipeline's functions call Synapse, when they reach it at another address than `endpoint`: a synapse-in-a-box sandbox's functions reach its backend on the sandbox's Docker network. None: `endpoint`. Example: `"http://backend:8080/services-repository-develop-SNAPSHOT"`. |
 | <a id="awsconfig.synapse.aws_account_ids"></a>`SYNAPSE.aws_account_ids` (required) | array of string<br>at least 1 items<br>no duplicates<br>each matches `^[0-9]{12}$` | `["325565585839"]` | **Synapse's AWS accounts.** The AWS account IDs of the Synapse stacks that read and write the provider buckets for Synapse uploads and downloads: <https://help.synapse.org/docs/Custom-Storage-Locations.2048327803.html> |
 | <a id="awsconfig.sync"></a>`SYNC` (required) | object |  | **Sync.** The sync pipeline, which indexes a batch into its bucket's Synapse project when the batch's [sidecar](glossary.md#sidecar) arrives. |
 | <a id="awsconfig.sync.sidecar_filename"></a>`SYNC.sidecar_filename` (required) | string<br>matches `^[^/]+$` | `"sidecar.json"` | **Sidecar file name.** The completion sentinel: uploading `<folder>/<sidecar_filename>` indexes everything under `<folder>/`. A sidecar at the bucket's root is ignored. |
 | <a id="awsconfig.sync.max_concurrency"></a>`SYNC.max_concurrency` (required) | integer<br>1 to 1000 | `10` | **Files at once.** The sync Lambdas running at once for one sidecar. Synapse's request rate is the limit. |
 | <a id="awsconfig.sync.tolerated_failure_percentage"></a>`SYNC.tolerated_failure_percentage` (required) | number<br>0 to 100 | `0` | **Tolerated failures.** The percentage of a batch's files that may fail to index before its run fails. 0 fails the run on any failure. |
 | <a id="awsconfig.sync.results_retention_days"></a>`SYNC.results_retention_days` (required) | integer<br>at least 1 | `90` | **Results retention.** Days each run's per-file results are kept in the [results bucket](glossary.md#results-bucket). |
+| <a id="awsconfig.sync.lambda_architecture"></a>`SYNC.lambda_architecture` (required) | string | `"arm64"` | **Lambda architecture.** The sync pipeline's functions' architecture, which their bundles' compiled wheels are built for. A synapse-in-a-box sandbox's is its machine's, which runs them. |
 | <a id="awsconfig.alarm_email"></a>`ALARM_EMAIL` (required) | string<br>matches `^([^@\s]+@[^@\s]+)?$` | `""` | **Alarm email.** Where the alarms are emailed: a failed sync run, a sidecar event the pipeline could not start a run for, and a Lambda error. Example: `"aws-rapid-dev@sagebase.org"`. |
 | <a id="awsconfig.lambda_error_alarms"></a>`LAMBDA_ERROR_ALARMS` (required) | object |  | **Lambda error alarms.** Every Lambda function has an [`Errors`](https://docs.aws.amazon.com/lambda/latest/dg/monitoring-metrics-types.html) alarm, which Vanta requires. |
 | <a id="awsconfig.lambda_error_alarms.errors_per_5_minutes"></a>`LAMBDA_ERROR_ALARMS.errors_per_5_minutes` (required) | integer<br>at least 1 | `1` | **Errors per 5 minutes.** The alarm goes off when a function has at least this many errors in 5 minutes. |
 | <a id="awsconfig.audit"></a>`AUDIT` (required) | [Audit](#audit) |  | **Audit.** The audit trail of the buckets that hold controlled data. |
+| <a id="awsconfig.synapse_in_a_box"></a>`SYNAPSE_IN_A_BOX` | boolean | `false` | **synapse-in-a-box.** Deploy to a synapse-in-a-box sandbox (<https://github.com/Sage-Bionetworks/synapse-in-a-box>), up with `./sandbox.sh lambda on`, rather than to AWS. |
 | <a id="awsconfig.buckets"></a>`BUCKETS` | array of [Bucket](#bucket) | `[]` | **Buckets.** The Synapse-connected provider buckets. |
 
 ???+ note "Details"
@@ -73,11 +76,17 @@ The keys of [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rap
     [`DATA_STORE_TAGS`](#awsconfig.data_store_tags)
     :   The compliance tool [Vanta](glossary.md#vanta) reads them to classify the data.
 
+    [`SYNAPSE.endpoint`](#awsconfig.synapse.endpoint)
+    :   Each deploy checks the service accounts' tokens and sets up each project there, and the [sync pipeline](../how-it-works/sync.md) indexes there. A synapse-in-a-box sandbox's is `http://localhost` with a port and a path. Matches `^(https://[^/?#]+|http://localhost(:[0-9]+)?(/[^?#]*[^/?#])?)$`.
+
     [`SYNC`](#awsconfig.sync)
     :   Each file becomes a Synapse file at the same path as its S3 key, pointing at the S3 object: no data is copied. The pipeline signs in to Synapse as the bucket's [service account](glossary.md#service-account).
 
     [`ALARM_EMAIL`](#awsconfig.alarm_email)
     :   Confirm the SNS subscription email once. Empty: no email.
+
+    [`SYNAPSE_IN_A_BOX`](#awsconfig.synapse_in_a_box)
+    :   Its LocalStack runs the functions, and its AWS emulator every other service, as one account that is also Synapse's. So each state machine task names the activity `lambda-<function name>`, whose tasks the sandbox runs on the function; each function calls AWS at the emulator, `http://localhost.localstack.cloud:4566`; and each provider bucket's policy has no `s3:ObjectCreationOperation` condition, which the emulator refuses, and no `DenySynapseOwnerFileWrite`, which would also deny the deploy its [`owner.txt`](glossary.md#owner-txt).
 
 ### Audit
 

@@ -3,8 +3,8 @@
 import pytest
 import yaml
 
-from src.utils import VALID_ENVS, load_context_config
-from tests.conftest import ROOT
+from src.utils import load_context_config
+from tests.conftest import ENVS, ROOT
 
 RESOURCES = yaml.safe_load((ROOT / "infra/state.yaml").read_text())["Resources"]
 
@@ -39,7 +39,7 @@ def test_the_state_key_rotates_and_has_the_alias_tofu_reads():
     }
 
 
-@pytest.mark.parametrize("env", sorted(VALID_ENVS))
+@pytest.mark.parametrize("env", ENVS)
 def test_the_state_bucket_and_key_carry_the_environments_cost_center(env):
     cost_center = load_context_config(env)["TAGS"]["CostCenter"]
     for kept in ("StateBucket", "StateKey"):

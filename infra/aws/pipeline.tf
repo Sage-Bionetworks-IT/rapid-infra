@@ -14,6 +14,7 @@ module "sync_pipeline" {
     }
   }
   synapse_endpoint            = var.synapse_endpoint
+  synapse_in_a_box            = var.synapse_in_a_box
   sync                        = var.sync
   alarm_email                 = var.alarm_email
   lambda_errors_per_5_minutes = var.lambda_errors_per_5_minutes

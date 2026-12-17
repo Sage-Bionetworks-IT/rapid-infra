@@ -9,7 +9,7 @@ before every plan:
   the variables repeat none of its rules. bucket_vars() renders each bucket's root's
   (infra/bucket), which src/projects.py writes.
 - <build dir>/lambda/prepare.zip and sync.zip: the sync pipeline's Lambda bundles, built for
-  Python 3.13 on arm64, sync.zip with src/lambda_sync/requirements.txt.
+  Python 3.13 on SYNC.lambda_architecture, sync.zip with src/lambda_sync/requirements.txt.
 """
 
 import json
@@ -24,17 +24,25 @@ from src.synapse_template import compile_projects, ids, load_template
 from src.utils import load_context_config
 
 ROOT = Path(__file__).parents[1]
+# The wheel platforms of each Lambda architecture (SYNC.lambda_architecture)
+PLATFORMS = {
+    "arm64": ["manylinux2014_aarch64", "manylinux_2_28_aarch64"],
+    "x86_64": ["manylinux2014_x86_64", "manylinux_2_28_x86_64"],
+}
 
 
 def aws_vars(env: str, config: dict, template: dict, lambda_zips: dict) -> dict:
     """The AWS root module's variables; every bucket must have a project to index into."""
     projects = compile_projects(template, config.get("BUCKETS") or [])
+    synapse = config["SYNAPSE"]
     return {
         "env": env,
         "aws_account": config["AWS_ACCOUNT"],
         "tags": config.get("TAGS") or {},
         "data_store_tags": config.get("DATA_STORE_TAGS") or {},
-        "synapse_endpoint": config["SYNAPSE"]["endpoint"],
+        # Where the functions call Synapse
+        "synapse_endpoint": synapse.get("api_url") or synapse["endpoint"],
+        "synapse_in_a_box": config.get("SYNAPSE_IN_A_BOX", False),
         "buckets": {
             b["bucket_name"]: {
                 "service_account_id": b["service_account_id"],
@@ -71,25 +79,27 @@ def bucket_vars(env: str, config: dict, template: dict) -> dict:
                 str(principal) for principal in ids(buckets[bucket].get("synapse_owners") or {})
             ],
             "sidecar_filename": config["SYNC"]["sidecar_filename"],
+            "synapse_in_a_box": config.get("SYNAPSE_IN_A_BOX", False),
             **project,
         }
         for bucket, project in compile_projects(template, list(buckets.values())).items()
     }
 
 
-def bundle(source: Path, zip_path: Path, requirements: Path = None) -> None:
+def bundle(
+    source: Path, zip_path: Path, requirements: Path = None, architecture: str = "arm64"
+) -> None:
     """
-    Zip source's modules, with requirements' wheels for Python 3.13 on arm64 Linux, each checked
-    against its pinned hash. The zip of the same files is the same bytes every time, so a plan
-    changes a function only when its code or a pinned wheel does.
+    Zip source's modules, with requirements' wheels for Python 3.13 on Linux on architecture,
+    each checked against its pinned hash. The zip of the same files is the same bytes every time,
+    so a plan changes a function only when its code or a pinned wheel does.
     """
     with tempfile.TemporaryDirectory() as tmp:
         if requirements:
-            platforms = ["manylinux2014_aarch64", "manylinux_2_28_aarch64"]
             subprocess.run(
                 [sys.executable, "-m", "pip", "install", "--quiet", "--no-cache-dir"]
                 + ["--require-hashes", "--no-deps"]
-                + [arg for platform in platforms for arg in ("--platform", platform)]
+                + [arg for platform in PLATFORMS[architecture] for arg in ("--platform", platform)]
                 + ["--implementation", "cp", "--python-version", "3.13"]
                 + ["--only-binary=:all:", "--target", tmp, "-r", str(requirements)],
                 check=True,
@@ -116,7 +126,12 @@ def main(env: str, build_dir: str) -> None:
     variables = aws_vars(env, config, template, {k: str(v) for k, v in zips.items()})
     bundle(ROOT / "src" / "lambda_prepare", zips["prepare"])
     lambda_sync = ROOT / "src" / "lambda_sync"
-    bundle(lambda_sync, zips["sync"], lambda_sync / "requirements.txt")
+    bundle(
+        lambda_sync,
+        zips["sync"],
+        lambda_sync / "requirements.txt",
+        config["SYNC"]["lambda_architecture"],
+    )
     (build / "aws.tfvars.json").write_text(json.dumps(variables, indent=2) + "\n")
 
 

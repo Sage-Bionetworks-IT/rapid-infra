@@ -4,7 +4,8 @@ import json
 import pytest
 import yaml
 
-from src.utils import VALID_ENVS, _deep_merge, load_context_config, validate_config
+from src.utils import _deep_merge, load_context_config, validate_config
+from tests.conftest import ENVS
 
 VALID = {
     "AWS_ACCOUNT": "111111111111",
@@ -17,6 +18,7 @@ VALID = {
         "max_concurrency": 10,
         "tolerated_failure_percentage": 0,
         "results_retention_days": 90,
+        "lambda_architecture": "arm64",
     },
     "ALARM_EMAIL": "",
     "LAMBDA_ERROR_ALARMS": {"errors_per_5_minutes": 1},
@@ -163,7 +165,7 @@ def test_invalid_config_rejected(changes, message):
 def test_no_service_account_serves_two_environments():
     # One account may serve many buckets, all of one environment
     envs = {}
-    for env in sorted(VALID_ENVS):
+    for env in ENVS:
         for bucket in load_context_config(env)["BUCKETS"]:
             envs.setdefault(bucket["service_account_id"], set()).add(env)
     assert {account: e for account, e in envs.items() if len(e) > 1} == {}
