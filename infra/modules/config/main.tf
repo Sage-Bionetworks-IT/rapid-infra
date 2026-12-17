@@ -33,7 +33,7 @@ locals {
   # Each project's principals: the ACL, the level, team or user, and the ID
   principals = {
     for bucket, ps in local.projects : bucket => flatten([
-      for acl in ["project_acl", "sts_acl"] : [
+      for acl in ["project_acl", "sts_acl", "report_acl"] : [
         for level, members in coalesce(try(ps[0][acl], null), {}) : [
           for kind in ["team", "user"] : [
             for id in try(members["${kind}_ids"], []) : { acl = acl, level = level, kind = kind, id = tostring(id) }
@@ -43,6 +43,14 @@ locals {
     ])
   }
   names = [for p in local.all_projects : p.name]
+  # Each project's notify lists, each the IDs of its teams then its users
+  notify = {
+    for bucket, ps in local.projects : bucket => {
+      for list in ["contributors", "failure", "success"] : list => flatten([
+        for kind in ["team", "user"] : [for id in try(ps[0].notify[list]["${kind}_ids"], []) : tostring(id)]
+      ])
+    }
+  }
 
   problems = {
     "BUCKETS has more than one bucket named" = [for name, bs in local.buckets : name if length(bs) > 1]
@@ -68,6 +76,10 @@ locals {
         if length(distinct([for p in ps : p.kind if p.id == id])) > 1
       ]
     ])
+    # Synapse's most recipients of one message, counting a team as one
+    "These projects' notify lists hold more than 50 distinct IDs, the most one Synapse message takes" = [
+      for name, lists in local.notify : "'${local.projects[name][0].name}'" if length(distinct(flatten(values(lists)))) > 50
+    ]
     "A principal gets one level in each ACL" = flatten([
       for name, ps in local.principals : [
         for key in distinct([for p in ps : "${p.acl} ${p.id}"]) : "${split(" ", key)[1]} in '${local.projects[name][0].name}' ${split(" ", key)[0]}"
@@ -90,6 +102,15 @@ output "buckets" {
       sts_folder   = try(local.projects[name][0].sts_folder, "sts")
       project_acl  = [for p in local.principals[name] : { principal_id = p.id, access_type = local.permissions[p.level] } if p.acl == "project_acl"]
       sts_acl      = [for p in local.principals[name] : { principal_id = p.id, access_type = local.permissions[p.level] } if p.acl == "sts_acl"]
+      # The intake-reports folder's: project_acl's and report_acl's principals, each at the higher
+      # of its levels, whose access types hold the lower level's
+      report_acl = [
+        for id in distinct([for p in local.principals[name] : p.id if p.acl != "sts_acl"]) : {
+          principal_id = id
+          access_type  = distinct(flatten([for p in local.principals[name] : local.permissions[p.level] if p.id == id && p.acl != "sts_acl"]))
+        }
+      ]
+      notify = local.notify[name]
     }
   }
 

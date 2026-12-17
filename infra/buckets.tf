@@ -14,6 +14,7 @@ module "provider_bucket" {
   sts_folder              = each.value.sts_folder
   project_acl             = each.value.project_acl
   sts_acl                 = each.value.sts_acl
+  report_acl              = each.value.report_acl
   synapse_aws_account_ids = local.config.SYNAPSE.aws_account_ids
   sidecar_filename        = local.config.SYNC.sidecar_filename
   data_store_tags         = local.config.DATA_STORE_TAGS

@@ -41,10 +41,10 @@ variables {
   synapse_endpoint        = "https://repo-prod.prod.sagebase.org"
   synapse_aws_account_ids = ["325565585839", "222222222222"]
   buckets = {
-    rapid-test-a = { project_name = "RAPID test A", service_account_id = "3000001", source_id = "source-a", contributor_id = "contributor-a" }
+    rapid-test-a = { project_name = "RAPID test A", service_account_id = "3000001", source_id = "source-a", contributor_id = "contributor-a", notify = { contributors = [], failure = ["1000005"], success = [] } }
     # One service account may serve many buckets: it has one secret
-    rapid-test-b = { project_name = "RAPID test B", service_account_id = "3000001", source_id = "source-b", contributor_id = "contributor-b" }
-    rapid-test-c = { project_name = "RAPID test C", service_account_id = "3000002", source_id = "source-c", contributor_id = "contributor-c" }
+    rapid-test-b = { project_name = "RAPID test B", service_account_id = "3000001", source_id = "source-b", contributor_id = "contributor-b", notify = { contributors = [], failure = [], success = [] } }
+    rapid-test-c = { project_name = "RAPID test C", service_account_id = "3000002", source_id = "source-c", contributor_id = "contributor-c", notify = { contributors = [], failure = [], success = [] } }
   }
   sync                        = { sidecar_filename = "_sidecar.json", files_per_batch = 3, max_concurrency = 7, tolerated_failure_percentage = 5, results_retention_days = 30 }
   alarm_email                 = "alerts@example.org"
@@ -75,11 +75,11 @@ run "each_bucket_signs_in_as_its_service_account_from_its_own_secret" {
     condition = jsonencode({
       for name, p in aws_ssm_parameter.bucket : name => [p.name, jsondecode(p.insecure_value)]
       }) == jsonencode({
-      rapid-test-a = ["/rapid-test-sync/buckets/rapid-test-a", { project_name = "RAPID test A", source_id = "source-a", contributor_id = "contributor-a", pat_secret = "rapid-test-synapse-pat-3000001" }]
-      rapid-test-b = ["/rapid-test-sync/buckets/rapid-test-b", { project_name = "RAPID test B", source_id = "source-b", contributor_id = "contributor-b", pat_secret = "rapid-test-synapse-pat-3000001" }]
-      rapid-test-c = ["/rapid-test-sync/buckets/rapid-test-c", { project_name = "RAPID test C", source_id = "source-c", contributor_id = "contributor-c", pat_secret = "rapid-test-synapse-pat-3000002" }]
+      rapid-test-a = ["/rapid-test-sync/buckets/rapid-test-a", { project_name = "RAPID test A", source_id = "source-a", contributor_id = "contributor-a", notify = { contributors = [], failure = ["1000005"], success = [] }, pat_secret = "rapid-test-synapse-pat-3000001" }]
+      rapid-test-b = ["/rapid-test-sync/buckets/rapid-test-b", { project_name = "RAPID test B", source_id = "source-b", contributor_id = "contributor-b", notify = { contributors = [], failure = [], success = [] }, pat_secret = "rapid-test-synapse-pat-3000001" }]
+      rapid-test-c = ["/rapid-test-sync/buckets/rapid-test-c", { project_name = "RAPID test C", source_id = "source-c", contributor_id = "contributor-c", notify = { contributors = [], failure = [], success = [] }, pat_secret = "rapid-test-synapse-pat-3000002" }]
     })
-    error_message = "Each bucket's parameter must hold its project, source, contributor and service account's secret, from config"
+    error_message = "Each bucket's parameter must hold its project, source, contributor, notify lists and service account's secret, from config"
   }
   assert {
     condition     = aws_lambda_function.function["prepare"].environment[0].variables.BUCKET_PARAMETERS == "/rapid-test-sync/buckets"
@@ -118,10 +118,10 @@ run "each_function_reads_only_what_its_step_needs" {
         Resource = "arn:aws:secretsmanager:us-east-1:111111111111:secret:rapid-test-synapse-pat-*"
       },
       { Effect = "Allow", Action = ["s3:GetObject", "s3:DeleteObject"], Resource = "arn:aws:s3:::rapid-test-sync-results-111111111111/locks/*" },
-      { Effect = "Allow", Action = "s3:GetObject", Resource = "arn:aws:s3:::rapid-test-sync-results-111111111111/runs/*" },
+      { Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject"], Resource = "arn:aws:s3:::rapid-test-sync-results-111111111111/runs/*" },
       { Effect = "Allow", Action = "s3:ListBucket", Resource = "arn:aws:s3:::rapid-test-sync-results-111111111111" },
     ]
-    error_message = "Finalize must read the token secrets and runs/, and release the batches' locks, only"
+    error_message = "Finalize must read the token secrets, read and write runs/, and release the batches' locks, only"
   }
   assert {
     condition = jsondecode(aws_iam_role_policy.function["wait_for_submitter"].policy).Statement == [{
@@ -352,7 +352,7 @@ run "a_rules_name_fits_for_the_longest_bucket_name" {
 
   variables {
     prefix  = "rapid-sandbox"
-    buckets = { "${join("", [for i in range(63) : "a"])}" = { project_name = "RAPID long", service_account_id = "3000001", source_id = "s", contributor_id = "c" } }
+    buckets = { "${join("", [for i in range(63) : "a"])}" = { project_name = "RAPID long", service_account_id = "3000001", source_id = "s", contributor_id = "c", notify = { contributors = [], failure = [], success = [] } } }
   }
 
   assert {

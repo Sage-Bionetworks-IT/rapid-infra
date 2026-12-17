@@ -13,6 +13,7 @@ module "sync_pipeline" {
       service_account_id = b.service_account_id
       source_id          = b.source_id
       contributor_id     = b.contributor_id
+      notify             = b.notify
     }
   }
   synapse_endpoint            = local.config.SYNAPSE.endpoint

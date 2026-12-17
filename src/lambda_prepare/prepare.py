@@ -6,7 +6,8 @@ Input:  {"detail": <the event's detail: {"bucket": {"name"}, "object": {"key"}, 
          ...}>, "run_id", "execution_arn"}
 Output, the run context: {"run_id", "execution_arn", "bucket", "prefix", "sidecar_key",
          "sidecar_request_id", "source_id", "contributor_id", "batch_id", "project_name",
-         "pat_secret", "receipt_key", "items_key", "results_prefix", "rejected", "busy"}
+         "pat_secret", "notify", "receipt_key", "items_key", "results_prefix", "rejected",
+         "busy"}
 
 1. Take the batch folder's lock (take_lock). While another running run holds it, return
    busy: true and do nothing else.
@@ -18,8 +19,8 @@ Output, the run context: {"run_id", "execution_arn", "bucket", "prefix", "sideca
    annotations; none when the batch is rejected) to the results bucket.
 
 A rejected batch is an outcome, not an error: only an infrastructure error raises. The project,
-the secret of the service account's token, the source and the contributor come from the
-bucket's SSM parameter, BUCKET_PARAMETERS/<bucket>, which the deploy writes from config, never
+the secret of the service account's token, the source, the contributor and the notify lists come
+from the bucket's SSM parameter, BUCKET_PARAMETERS/<bucket>, which the deploy writes from config, never
 from the sidecar: anyone who can write to the bucket could otherwise point a service account at
 any project it can edit.
 """
@@ -97,6 +98,7 @@ def handler(event, _context):
         "batch_id": None,
         "project_name": config["project_name"],
         "pat_secret": config["pat_secret"],
+        "notify": config["notify"],
         "receipt_key": f"runs/{run_id}/receipt.json",
         "items_key": f"runs/{run_id}/items.json",
         # Where the Distributed Map writes each file's result, which Finalize reads

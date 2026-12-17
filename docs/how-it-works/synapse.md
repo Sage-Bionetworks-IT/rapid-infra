@@ -19,12 +19,14 @@ Every resource below is in [`infra/modules/provider-bucket/main.tf`][main.tf], m
 | `synapse_acl.sts_folder` | The `sts` folder's own sharing settings: exactly [`sts_acl`](../reference/schemas.md#project.sts_acl), plus the service account as administrator | [`sts_acl`](../reference/schemas.md#project.sts_acl) |
 | `synapse_storage_location.sts` | A storage location on the whole bucket, with STS | [`bucket`](../reference/schemas.md#project.bucket) |
 | `synapse_upload_setting.sts` | The `sts` folder's upload destination: the STS storage location, the folder's only one, which issues [upload credentials](../reference/glossary.md#upload-credentials) | the module |
+| `synapse_folder.intake_reports` | The `intake-reports` folder at the project's root, where each run puts its batch's [report](sync.md#the-report-and-the-message) | the module |
+| `synapse_acl.intake_reports` | The `intake-reports` folder's own sharing settings: exactly [`project_acl`](../reference/schemas.md#project.project_acl) and [`report_acl`](../reference/schemas.md#project.report_acl) together, each principal at the higher of its levels, plus the service account as administrator | [`project_acl`](../reference/schemas.md#project.project_acl) and [`report_acl`](../reference/schemas.md#project.report_acl) |
 | `synapse_acl.project` | The project's sharing settings: exactly [`project_acl`](../reference/schemas.md#project.project_acl), plus the service account as administrator | [`project_acl`](../reference/schemas.md#project.project_acl) |
 
 The resources are made in an order that keeps every upload in the bucket, and every upload credential with `sts_acl`'s principals:
 
-- **The sharing settings wait for the upload destination.** Both sharing settings are set only once the bucket is the project's upload destination, so no upload through Synapse lands outside the bucket.
-- **The project's sharing settings wait for the `sts` folder's.** The `sts` folder has sharing settings of its own before the project has any, so `project_acl`'s principals never inherit access to the folder.
+- **The sharing settings wait for the upload destination.** Every sharing setting is set only once the bucket is the project's upload destination, so no upload through Synapse lands outside the bucket.
+- **The project's sharing settings wait for the folders'.** The `sts` and `intake-reports` folders have sharing settings of their own before the project has any, so `project_acl`'s principals never inherit access to either folder.
 - **The upload credentials wait for the `sts` folder's sharing settings.** The `sts` folder gets its STS upload destination only after its sharing settings are exactly [`sts_acl`](../reference/schemas.md#project.sts_acl)'s, so no one else ever gets upload credentials from it.
 - **Every sharing setting is exclusive.** The next apply removes any principal shared by hand ([Sharing matches config](access.md#sharing-matches-config)).
 - **Only its own project.** Every reference in the module is to a resource of the same module instance, never a Synapse ID, so no bucket's resources reach another project.

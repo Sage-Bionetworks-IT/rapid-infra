@@ -21,8 +21,10 @@
 #                         the sidecar's MD5 and size, as the service account, and reads no object;
 #                         each file gets the sidecar's metadata as annotations, and is linked to
 #                         the run's activity
-#         Finalize        the run's outcome from the receipt; the run's activity deleted when no
-#                         file is linked to it; then the lock released. A FAILED
+#         Finalize        the run's outcome from the receipt; its report, a RecordSet in the
+#                         project's intake-reports folder; a Synapse message to the project's
+#                         notify lists; runs/<run ID>/outcome.json; the run's activity deleted
+#                         when no file is linked to it; then the lock released. A FAILED
 #                         outcome, which a caught ResolveStorage or SyncFiles error gives, fails
 #                         the run
 #
@@ -95,8 +97,8 @@ resource "aws_secretsmanager_secret" "synapse_pat" {
   }
 }
 
-# Each bucket's project, source and contributor, and the secret of its service account's token,
-# which Prepare reads
+# Each bucket's project, source, contributor and notify lists, and the secret of its service
+# account's token, which Prepare reads
 resource "aws_ssm_parameter" "bucket" {
   for_each = var.buckets
 
@@ -108,6 +110,7 @@ resource "aws_ssm_parameter" "bucket" {
     project_name   = each.value.project_name
     source_id      = each.value.source_id
     contributor_id = each.value.contributor_id
+    notify         = each.value.notify
     pat_secret     = local.pat_secrets[each.value.service_account_id]
   })
 }
@@ -173,7 +176,8 @@ locals {
     finalize = [
       local.read_pat_secrets,
       { Effect = "Allow", Action = ["s3:GetObject", "s3:DeleteObject"], Resource = "${local.results_arn}/locks/*" },
-      { Effect = "Allow", Action = "s3:GetObject", Resource = "${local.results_arn}/runs/*" },
+      # The run's receipt and results, and its outcome.json
+      { Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject"], Resource = "${local.results_arn}/runs/*" },
       local.list_results,
     ]
   }

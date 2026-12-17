@@ -7,7 +7,7 @@ Access to the project is its sharing settings, which each apply of the bucket's 
 | Guarantee | Mechanism | Set by |
 |---|---|---|
 | [Uploading and reading are separate grants](#uploading-and-reading-are-separate-grants) | [Upload credentials](../reference/glossary.md#upload-credentials) come from the [`sts`](../reference/glossary.md#sts-folder) folder's sharing settings, and reading from the project's. | [`sts_acl`](../reference/schemas.md#project.sts_acl) and [`project_acl`](../reference/schemas.md#project.project_acl) |
-| [Sharing matches config, and nothing else](#sharing-matches-config) | Each apply makes every sharing setting exactly the config's, and removes every principal that config does not list, except the service account. | [`project_acl`](../reference/schemas.md#project.project_acl) and [`sts_acl`](../reference/schemas.md#project.sts_acl) |
+| [Sharing matches config, and nothing else](#sharing-matches-config) | Each apply makes every sharing setting exactly the config's, and removes every principal that config does not list, except the service account. | [`project_acl`](../reference/schemas.md#project.project_acl), [`sts_acl`](../reference/schemas.md#project.sts_acl) and [`report_acl`](../reference/schemas.md#project.report_acl) |
 | [An upload never reads, deletes or replaces an object](#what-the-bucket-allows-an-upload) | Three deny statements of the bucket policy | [`infra/modules/provider-bucket/bucket.tf`][bucket.tf] |
 | [Only `owner.txt`'s principals register an object already in the bucket](#the-service-account-sets-the-project-up) | Only a principal in [`owner.txt`](../reference/glossary.md#owner-txt) may create a storage location on the bucket, only a location's creator may register an object already in it, and the sync pipeline signs in as the service account, the creator of both of the project's locations. | [`service_account_id`](../reference/schemas.md#bucket.service_account_id) and [`synapse_owners`](../reference/schemas.md#bucket.synapse_owners) |
 | [Every read and write is recorded](#the-audit-trail) | A CloudTrail trail of the buckets' S3 data events, in an Object Lock bucket | [`AUDIT`](../reference/schemas.md#awsconfig.audit) |
@@ -20,13 +20,14 @@ Access to the project is its sharing settings, which each apply of the bucket's 
 | [`view`](../reference/schemas.md#acl.view) on the project | the project's [`project_acl`](../reference/schemas.md#project.project_acl) | the project, and the names of its folders and files, every indexed batch's files among them |
 | [`download`](../reference/schemas.md#acl.download) or higher on the project | the project's [`project_acl`](../reference/schemas.md#project.project_acl) | the content of any file in the project, every indexed batch's files among them |
 | [`edit`](../reference/schemas.md#acl.edit) or higher on the project | the project's [`project_acl`](../reference/schemas.md#project.project_acl) | uploads of new files through Synapse, which stores them in the bucket |
+| [`download`](../reference/schemas.md#acl.download) on the `intake-reports` folder | the project's [`project_acl`](../reference/schemas.md#project.project_acl) or [`report_acl`](../reference/schemas.md#project.report_acl) | each batch's [report](sync.md#the-report-and-the-message), and no indexed file when the grant is `report_acl`'s only |
 
 A contributor who only uploads needs [`edit_delete`](../reference/schemas.md#acl.edit_delete) on the [`sts`](../reference/glossary.md#sts-folder) folder, and nothing on the project itself ([Before you start](../contribute/index.md)).
 With no [`sts_acl`](../reference/schemas.md#project.sts_acl), only the project's service account can get upload credentials.
 
 ### Sharing matches config { #sharing-matches-config }
 
-Each apply makes the project's and the [`sts`](../reference/glossary.md#sts-folder) folder's [sharing settings](../reference/glossary.md#sharing-settings) match config exactly, with a `synapse_acl` resource each ([`infra/modules/provider-bucket/main.tf`][bucket-main.tf]).
+Each apply makes the project's, the [`sts`](../reference/glossary.md#sts-folder) folder's and the `intake-reports` folder's [sharing settings](../reference/glossary.md#sharing-settings) match config exactly, with a `synapse_acl` resource each ([`infra/modules/provider-bucket/main.tf`][bucket-main.tf]).
 A `synapse_acl` is the entity's whole access control list:
 
 - each team or user gets exactly its listed level;
@@ -35,7 +36,7 @@ A `synapse_acl` is the entity's whole access control list:
 
 !!! note "A change in Synapse's sharing dialog does not last"
     Each plan reads every sharing setting from Synapse first, so a sharing change made in Synapse shows up in the next deploy's plan, and its apply puts the config back.
-    A lasting change goes in [`project_acl`](../reference/schemas.md#project.project_acl) or [`sts_acl`](../reference/schemas.md#project.sts_acl).
+    A lasting change goes in [`project_acl`](../reference/schemas.md#project.project_acl), [`sts_acl`](../reference/schemas.md#project.sts_acl) or [`report_acl`](../reference/schemas.md#project.report_acl).
 
 ## Why there is an `sts` folder { #why-there-is-an-sts-folder }
 

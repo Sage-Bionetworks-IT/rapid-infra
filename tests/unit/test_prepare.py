@@ -17,6 +17,7 @@ CONFIG = {
     "pat_secret": "rapid-test-synapse-pat-3",
     "source_id": "source-a",
     "contributor_id": "contributor-a",
+    "notify": {"contributors": [], "failure": ["1000005"], "success": []},
 }
 PREFIX = "source-a/b01/"
 SIDECAR = f"{PREFIX}_sidecar.json"

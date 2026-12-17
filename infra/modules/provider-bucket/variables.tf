@@ -41,6 +41,14 @@ variable "sts_acl" {
   }))
 }
 
+variable "report_acl" {
+  description = "The intake-reports folder's sharing settings: each principal's access types, from project_acl's and report_acl's levels"
+  type = list(object({
+    principal_id = string
+    access_type  = list(string)
+  }))
+}
+
 variable "synapse_aws_account_ids" {
   description = "The AWS accounts of the Synapse stacks that read and write the bucket (SYNAPSE.aws_account_ids)"
   type        = list(string)

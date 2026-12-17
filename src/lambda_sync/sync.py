@@ -4,10 +4,11 @@ The sync execution's Synapse steps. Two handlers in one bundle:
 resolve_storage  once per execution, before the Map:
     Input:  the run context (prepare.py): {"bucket", "sidecar_key", "source_id", "batch_id",
             "project_name", "pat_secret", "rejected", ...}
-    Output: {"project_id", "storage_location_id", "activity_id"}
-    The bucket's project and its storage location on the bucket (indexer.resolve_storage),
-    looked up once rather than per file. Never created here: each deploy sets them up
-    (infra/bucket); if either is missing, it raises IndexingError (not retried). activity_id is
+    Output: {"project_id", "storage_location_id", "report_folder_id", "activity_id"}
+    The bucket's project, its storage location on the bucket (indexer.resolve_storage) and its
+    intake-reports folder, where Finalize puts the run's report, looked up once rather than per
+    file. Never created here: each deploy sets them up (infra/modules/provider-bucket); if one is
+    missing, it raises IndexingError (not retried). activity_id is
     the run's own new provenance activity, which used the sidecar; None for a rejected batch.
 
 handler          one batch of the Distributed Map, SYNC.files_per_batch files of Prepare's
@@ -36,13 +37,18 @@ from urllib.parse import quote
 import boto3
 import synapseclient
 
-from indexer import create_activity, folder_ids, index_file
+from synapseclient.operations import find_entity_id
+
+from indexer import IndexingError, create_activity, folder_ids, index_file
 from indexer import resolve_storage as resolve_synapse_storage
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
 
 secrets = boto3.client("secretsmanager")
+
+# The project-root folder of each batch's report, which each deploy makes
+REPORT_FOLDER = "intake-reports"
 
 # A Synapse call that keeps failing (5xx, 429, connection errors) is retried for about a minute,
 # not synapseclient's 20 to 30 minutes, so it fails its file rather than its whole batch
@@ -59,6 +65,11 @@ def resolve_storage(event, _context):
     try:
         syn = sign_in(event["pat_secret"])
         project_id, location_id = resolve_synapse_storage(syn, project_name, bucket)
+        report_folder_id = find_entity_id(REPORT_FOLDER, project_id, synapse_client=syn)
+        if report_folder_id is None:
+            raise IndexingError(
+                f"Project {project_id} has no {REPORT_FOLDER} folder. Each deploy makes it"
+            )
         activity_id = None
         if not event["rejected"]:
             batch = f"{event['source_id']}/{event['batch_id']}"
@@ -74,6 +85,7 @@ def resolve_storage(event, _context):
     result = {
         "project_id": project_id,
         "storage_location_id": location_id,
+        "report_folder_id": report_folder_id,
         "activity_id": activity_id,
     }
     logger.info(

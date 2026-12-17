@@ -39,6 +39,14 @@ def env(monkeypatch):
     monkeypatch.setattr(sync.synapseclient, "Synapse", FakeSynapse)
     monkeypatch.setattr(sync, "resolve_synapse_storage", fake_resolve)
     monkeypatch.setattr(sync, "index_file", fake_index)
+    # The project's intake-reports folder
+    monkeypatch.setattr(
+        sync,
+        "find_entity_id",
+        lambda name, parent, synapse_client: (
+            "syn5" if (name, parent) == ("intake-reports", "syn1") else None
+        ),
+    )
     monkeypatch.setattr(
         sync,
         "create_activity",
@@ -89,6 +97,7 @@ def test_resolve_storage_signs_in_as_the_service_account_and_makes_the_runs_acti
     assert sync.resolve_storage(PREPARED, None) == {
         "project_id": "syn1",
         "storage_location_id": 42,
+        "report_folder_id": "syn5",
         "activity_id": "act-1",
     }
     assert env["resolve"] == [(f"token in {SECRET}", "RAPID A", "provider-a")]
@@ -99,6 +108,12 @@ def test_resolve_storage_signs_in_as_the_service_account_and_makes_the_runs_acti
             "used_url": "https://provider-a.s3.amazonaws.com/src/b%2001/_sidecar.json",
         }
     ]
+
+
+def test_a_project_without_its_reports_folder_fails_the_run_at_once(env, monkeypatch):
+    monkeypatch.setattr(sync, "find_entity_id", lambda name, parent, synapse_client: None)
+    with pytest.raises(sync.IndexingError, match="no intake-reports folder"):
+        sync.resolve_storage(PREPARED, None)
 
 
 def test_a_rejected_batch_gets_no_activity(env):

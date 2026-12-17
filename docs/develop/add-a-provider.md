@@ -24,7 +24,8 @@ Merging it plans the provider's bucket, its [`owner.txt`](../reference/glossary.
     - [`name`](../reference/schemas.md#project.name), a project name that no other Synapse project has;
     - [`bucket`](../reference/schemas.md#project.bucket), `$ref.BucketName.<bucket_name>`;
     - [`sts_acl`](../reference/schemas.md#project.sts_acl), the uploaders at [`edit_delete`](../reference/schemas.md#acl.edit_delete), the only level at which Synapse issues [upload credentials](../reference/glossary.md#upload-credentials);
-    - [`project_acl`](../reference/schemas.md#project.project_acl), the principals that read the project and its indexed files.
+    - [`project_acl`](../reference/schemas.md#project.project_acl), the principals that read the project and its indexed files;
+    - optionally [`report_acl`](../reference/schemas.md#project.report_acl), more principals that read the batches' reports only, and [`notify`](../reference/schemas.md#project.notify), who is messaged about each run.
 
 Write each principal under [`team_ids`](../reference/schemas.md#principals.team_ids) or [`user_ids`](../reference/schemas.md#principals.user_ids).
 rapid-infra creates no team: an ACL names teams that exist in Synapse.

@@ -43,6 +43,8 @@ run "each_bucket_gets_its_service_account_owners_and_project" {
         owner_ids          = ["1000001", "2000001"]
         project_acl        = [{ access_type = ["READ", "DOWNLOAD", "CREATE", "UPDATE"], principal_id = "1000001" }, { access_type = ["READ"], principal_id = "1000002" }]
         project_name       = "RAPID test A"
+        notify             = { contributors = [], failure = [], success = [] }
+        report_acl         = [{ access_type = ["READ", "DOWNLOAD", "CREATE", "UPDATE"], principal_id = "1000001" }, { access_type = ["READ"], principal_id = "1000002" }]
         service_account_id = "3000001"
         source_id          = "source-a"
         sts_acl            = [{ access_type = ["READ", "DOWNLOAD", "CREATE", "UPDATE", "DELETE"], principal_id = "1000003" }]
@@ -53,6 +55,8 @@ run "each_bucket_gets_its_service_account_owners_and_project" {
         owner_ids          = []
         project_acl        = []
         project_name       = "RAPID test B"
+        notify             = { contributors = [], failure = [], success = [] }
+        report_acl         = []
         service_account_id = "3000002"
         source_id          = "source-b"
         sts_acl            = []
@@ -215,6 +219,25 @@ run "a_principal_in_both_acls_is_fine" {
     condition     = length(output.buckets["rapid-test-a"].project_acl) == 1 && length(output.buckets["rapid-test-a"].sts_acl) == 1
     error_message = "A principal may have one level in each ACL"
   }
+}
+
+run "notify_lists_of_more_than_50_ids_stop_the_plan" {
+  command = plan
+
+  module {
+    source = "./modules/config"
+  }
+
+  variables {
+    aws = { BUCKETS = [{ bucket_name = "rapid-test-a", service_account_id = "3000001", source_id = "s", contributor_id = "c" }] }
+    template = { projects = [{
+      name   = "RAPID test A"
+      bucket = "$ref.BucketName.rapid-test-a"
+      notify = { failure = { user_ids = range(2000001, 2000041) }, success = { team_ids = range(1000001, 1000012) } }
+    }] }
+  }
+
+  expect_failures = [output.buckets]
 }
 
 # Each environment's committed config passes every check

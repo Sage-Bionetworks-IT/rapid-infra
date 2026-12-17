@@ -1,4 +1,5 @@
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -16,6 +17,9 @@ CONTEXT = {
     "receipt_key": "runs/run-1/receipt.json",
     "results_prefix": "runs/run-1/map",
     "rejected": False,
+    "batch_id": "b01",
+    "pat_secret": "rapid-test-synapse-pat-3",
+    "storage": {"report_folder_id": "syn5", "activity_id": None},
 }
 MAP = "runs/run-1/map/a1b2"
 
@@ -41,10 +45,25 @@ class FakeSynapse:
         del self.activities[uri.removeprefix("/activity/")]
 
 
-@pytest.fixture
+@pytest.fixture(autouse=True)
 def syn(monkeypatch):
+    """Synapse, and the report's RecordSet and message, which test_report.py covers."""
     fake = FakeSynapse()
+    fake.published = []
     monkeypatch.setattr(finalize, "sign_in", lambda pat_secret: fake)
+
+    def store_report(syn, run, rows):
+        if run.get("report_fails"):
+            raise RuntimeError("Synapse 503")
+        fake.published.append(("report", [r["status"] for r in rows]))
+        return SimpleNamespace(id="syn7", version_number=2)
+
+    monkeypatch.setattr(finalize.report, "store_report", store_report)
+    monkeypatch.setattr(
+        finalize.report,
+        "send_message",
+        lambda syn, run, outcome, record_set_id: fake.published.append((outcome, record_set_id)),
+    )
     return fake
 
 
@@ -100,8 +119,39 @@ def test_each_file_to_register_gets_its_result_and_one_without_is_not_processed(
 def test_the_runs_activity_is_deleted_when_no_file_is_linked_to_it(s3, syn, linked, kept):
     syn.activities["act-1"] = linked
     _receipt(s3, "UNEXPECTED")
-    finalize.handler({**CONTEXT, "pat_secret": "s", "storage": {"activity_id": "act-1"}}, None)
+    finalize.handler(
+        {**CONTEXT, "storage": {"report_folder_id": "syn5", "activity_id": "act-1"}}, None
+    )
     assert ("act-1" in syn.activities) == kept
+
+
+def test_the_report_is_published_messaged_and_kept_in_outcome_json(s3, syn):
+    _receipt(s3, "UNEXPECTED")
+    assert finalize.handler(CONTEXT, None) == {"outcome": "SUCCEEDED_WITH_FINDINGS"}
+    assert syn.published == [("report", ["UNEXPECTED"]), ("SUCCEEDED_WITH_FINDINGS", "syn7")]
+    assert s3.json(RESULTS, "runs/run-1/outcome.json") == {
+        "run_id": "run-1",
+        "bucket": "provider-a",
+        "prefix": "source-a/b01/",
+        "batch_id": "b01",
+        "rejected": False,
+        "outcome": "SUCCEEDED_WITH_FINDINGS",
+        "submitted_by": None,
+        "activity_id": None,
+        "published": {"record_set_id": "syn7", "record_set_version": 2},
+        "rows": [{"relativePath": "f0", "status": "UNEXPECTED"}],
+    }
+
+
+@pytest.mark.parametrize(
+    "event",
+    [{**CONTEXT, "report_fails": True}, {k: v for k, v in CONTEXT.items() if k != "storage"}],
+)
+def test_a_run_whose_report_cannot_be_published_fails_and_still_releases_the_lock(s3, event):
+    _receipt(s3, "REGISTERED")
+    assert finalize.handler(event, None) == {"outcome": "FAILED"}
+    assert s3.json(RESULTS, "runs/run-1/outcome.json")["published"] is None
+    assert LOCK not in s3.objects
 
 
 def test_an_unknown_uploader_is_a_finding_on_the_sidecars_row(s3):

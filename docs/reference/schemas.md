@@ -37,6 +37,16 @@ projects:
     sts_acl:                         # optional: the sts folder's exact sharing settings
       edit_delete:                   # the level Synapse requires for upload credentials
         team_ids: [1000001]          # Synapse team IDs
+    report_acl:                      # optional: more principals with access to the reports only
+      download:                      # the level that opens and downloads a report
+        team_ids: [1000002]          # Synapse team IDs
+    notify:                          # optional: who is messaged after each run, 50 distinct IDs at most
+      contributors:                  # messaged when a batch has findings
+        user_ids: [2000001]          # Synapse user IDs
+      failure:                       # messaged when a batch has findings or a run fails
+        team_ids: [1000005]          # Synapse team IDs
+      success:                       # messaged when a batch has findings or a run registers every file
+        user_ids: [2000002]          # Synapse user IDs
 ```
 
 ## Configuration
@@ -180,6 +190,8 @@ user_ids: [2000001]
 | <a id="project.sts_folder"></a>`sts_folder` | string<br>matches `^(?! *$)[A-Za-z0-9 _.+'()-]{1,256}$` | `"sts"` | **STS folder.** The name of the folder that issues [upload credentials](glossary.md#upload-credentials). |
 | <a id="project.project_acl"></a>`project_acl` | [Acl](#acl) |  | **Project sharing settings.** The project's [sharing settings](glossary.md#sharing-settings), which each apply makes Synapse match exactly (an exclusive ACL). |
 | <a id="project.sts_acl"></a>`sts_acl` | [Acl](#acl) |  | **STS folder sharing settings.** The [`sts`](glossary.md#sts-folder) folder's own sharing settings, which each apply makes Synapse match exactly before it sets the folder's STS location. |
+| <a id="project.report_acl"></a>`report_acl` | [Acl](#acl) |  | **Report folder sharing settings.** More principals with access to the `intake-reports` folder, which holds each batch's report, and not to the files a run registers. |
+| <a id="project.notify"></a>`notify` | [Notify](#notify) |  | **Run notifications.** Who is messaged after each run. None: no one. |
 
 ???+ note "Details"
 
@@ -197,6 +209,9 @@ user_ids: [2000001]
 
     [`sts_acl`](#project.sts_acl)
     :   Only the principals in `sts_acl` get upload (read-write STS) credentials, which Synapse issues only with [`edit_delete`](#acl.edit_delete). None: only the service account can upload.
+
+    [`report_acl`](#project.report_acl)
+    :   Each apply makes the folder's own sharing settings exactly [`project_acl`](#project.project_acl) and `report_acl` together: a principal in both gets the higher level. Opening and downloading a report takes [`download`](#acl.download). None: the folder has the project's sharing settings.
 
 ### Acl
 
@@ -222,4 +237,27 @@ edit:
   team_ids: [1000001]
 edit_delete:
   team_ids: [1000007]
+```
+
+### Notify
+
+**Run notifications.** Who is messaged after each run, by its outcome: one Synapse message per run, which Synapse delivers by email, with a notice, the report's link and the run ID, never a path or a finding.
+
+- Each principal gets it once, and each member of a team gets it.
+- A message goes to at most 50 recipients, a team counted as one, so the lists hold at most 50 distinct IDs together.
+- No message is sent when the lists are empty.
+
+| Field | Type | Description |
+|---|---|---|
+| <a id="notify.contributors"></a>`contributors` | [Principals](#principals) | **Contributors.** Messaged about a batch with findings (`SUCCEEDED_WITH_FINDINGS`), a rejected batch too: the corrected batch goes up under a new `batchId`. |
+| <a id="notify.failure"></a>`failure` | [Principals](#principals) | **Failure.** Messaged about a batch with findings, and a failed run (`FAILED`). |
+| <a id="notify.success"></a>`success` | [Principals](#principals) | **Success.** Messaged about a batch with findings, and a run that registered every file (`SUCCEEDED`). |
+
+Example:
+
+```yaml
+contributors:
+  user_ids: [2000001]
+failure:
+  team_ids: [1000005]
 ```
