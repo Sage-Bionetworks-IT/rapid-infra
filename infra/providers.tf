@@ -24,5 +24,7 @@ provider "synapse" {
   auth_token       = var.synapse_tokens[each.key]
   allowed_user_ids = [each.key]
   repo_endpoint    = "${local.config.SYNAPSE.endpoint}/repo/v1"
-  file_endpoint    = "${local.config.SYNAPSE.endpoint}/file/v1"
+  # A stack's file API is on its file- host, such as file-prod.prod.sagebase.org: the provider
+  # refuses a repo_endpoint and a file_endpoint that it does not know as one stack's pair
+  file_endpoint = "${replace(local.config.SYNAPSE.endpoint, "//repo-", "//file-")}/file/v1"
 }
