@@ -2,7 +2,7 @@
 
 The sync pipeline indexes each batch into its bucket's Synapse project when the batch's [sidecar](../reference/glossary.md#sidecar) arrives.
 Each file becomes a Synapse file at the same path as its S3 key, pointing at the S3 object: no data is copied.
-[`infra/aws/modules/sync-pipeline`][module] declares the pipeline, one for every bucket of the environment ([`infra/aws/pipeline.tf`][pipeline.tf]), with a sidecar rule and a parameter for each bucket.
+[`infra/modules/sync-pipeline`][module] declares the pipeline, one for every bucket of the environment ([`infra/pipeline.tf`][pipeline.tf]), with a sidecar rule and a parameter for each bucket.
 
 ```mermaid
 flowchart LR
@@ -18,7 +18,7 @@ flowchart LR
 
 ## What starts a run
 
-Each provider bucket sends its S3 events to EventBridge ([`infra/bucket/bucket.tf`][bucket.tf]).
+Each provider bucket sends its S3 events to EventBridge ([`infra/modules/provider-bucket/bucket.tf`][bucket.tf]).
 Each bucket of [`BUCKETS`](../reference/schemas.md#awsconfig.buckets) has its own rule, `rapid-<env>-sidecar-created-<hash>`, where `<hash>` is the first 8 hex digits of the SHA-1 of the bucket's name, and the rule's description names the bucket.
 A bucket's rule matches an `Object Created` event of a key in that bucket that ends in `/<sidecar_filename>`, and starts a run of the state machine `rapid-<env>-sync` with the event.
 
@@ -50,7 +50,7 @@ A run that lasts more than 24 hours times out.
 The pipeline signs in to Synapse as the bucket's service account, the creator of the bucket's storage locations, and the only user who may register files in them.
 Each service account's [personal access token](../reference/glossary.md#personal-access-token) is in the Secrets Manager secret `rapid-<env>-synapse-pat-<user ID>`, which the deploy keeps equal to its token in the GitHub secret [`SYNAPSE_SERVICE_ACCOUNT_TOKENS`](../develop/deploy.md#synapse-service-accounts-and-their-tokens).
 Only ResolveStorage and Sync may read the secrets.
-Each bucket's policy gives the pipeline its S3 access ([`infra/bucket/bucket.tf`][bucket.tf]): Prepare reads only sidecars in a folder, Sync reads each object's metadata, and its content only to compute its MD5 when the object's ETag is not one, and a run lists the bucket.
+Each bucket's policy gives the pipeline its S3 access ([`infra/modules/provider-bucket/bucket.tf`][bucket.tf]): Prepare reads only sidecars in a folder, Sync reads each object's metadata, and its content only to compute its MD5 when the object's ETag is not one, and a run lists the bucket.
 
 ## Each file's result { #each-files-result }
 
@@ -109,6 +109,6 @@ The port takes only the indexing core, and uses synapseclient's [object models](
 Each Synapse Lambda function runs with `PYTHONWARNINGS=default::DeprecationWarning`, so any deprecation in synapseclient shows up in the function's log.
 
 [indexer.py]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/lambda_sync/indexer.py
-[bucket.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/bucket/bucket.tf
-[module]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/aws/modules/sync-pipeline/main.tf
-[pipeline.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/aws/pipeline.tf
+[bucket.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/modules/provider-bucket/bucket.tf
+[module]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/modules/sync-pipeline/main.tf
+[pipeline.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/pipeline.tf

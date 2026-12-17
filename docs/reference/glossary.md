@@ -4,7 +4,7 @@ Each term has a short definition and a link to the page that explains it.
 The RDDC model's own terms, such as the batch location, are defined in its [reference](https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar).
 
 <a id="audit-bucket"></a>Audit bucket
-:   The bucket `rapid-<env>-audit-<account>` of [`infra/aws/audit.tf`][audit.tf], where CloudTrail writes its record of every read and write of the provider buckets' objects, each log file locked with S3 Object Lock ([The audit trail](../how-it-works/access.md#the-audit-trail)).
+:   The bucket `rapid-<env>-audit-<account>` of [`infra/audit.tf`][audit.tf], where CloudTrail writes its record of every read and write of the provider buckets' objects, each log file locked with S3 Object Lock ([The audit trail](../how-it-works/access.md#the-audit-trail)).
 
 <a id="batch"></a>Batch
 :   One delivery of files from a contributor: the folder [`<sourceId>/<batchId>/`][rddc] in a [provider](#provider)'s bucket, the RDDC batch location, uploaded with [upload credentials](#upload-credentials) and closed by its [sidecar](#sidecar) ([Uploading a batch](../contribute/upload-with-other-tools.md)).
@@ -13,7 +13,7 @@ The RDDC model's own terms, such as the batch location, are defined in its [refe
 :   A Synapse user who has passed Synapse's certification quiz ([account types](https://help.synapse.org/synapse-docs/synapse-user-account-types)). A [service account](#service-account) must be a certified user, since an uncertified user can create a project but not its [`sts`](#sts-folder) folder ([The service account sets the project up](../how-it-works/access.md#the-service-account-sets-the-project-up)).
 
 <a id="owner-txt"></a>`owner.txt`
-:   The file at a provider bucket's root that lists who may create a Synapse [storage location](#storage-location) on the bucket, the bucket's [service account](#service-account) always among them. The `aws_s3_object.owner_txt` resource of [`infra/bucket/bucket.tf`][bucket.tf] writes it from [`synapse_owners`](schemas.md#bucket.synapse_owners). Each principal in it can create a storage location of its own on the bucket, then register, and so download through Synapse, any object in it ([Each bucket and its project](../how-it-works/index.md#each-bucket-and-its-project)).
+:   The file at a provider bucket's root that lists who may create a Synapse [storage location](#storage-location) on the bucket, the bucket's [service account](#service-account) always among them. The `aws_s3_object.owner_txt` resource of [`infra/modules/provider-bucket/bucket.tf`][bucket.tf] writes it from [`synapse_owners`](schemas.md#bucket.synapse_owners). Each principal in it can create a storage location of its own on the bucket, then register, and so download through Synapse, any object in it ([Each bucket and its project](../how-it-works/index.md#each-bucket-and-its-project)).
 
 <a id="personal-access-token"></a>Personal access token
 :   A Synapse token that a script signs in with in place of a password ([personal access tokens][pat]). Each [service account](#service-account)'s token is in the [`SYNAPSE_SERVICE_ACCOUNT_TOKENS`](../develop/deploy.md#synapse-service-accounts-and-their-tokens) secret of the environment's GitHub environments.
@@ -40,7 +40,7 @@ The RDDC model's own terms, such as the batch location, are defined in its [refe
 :   The empty folder in a provider's project that issues [upload credentials](#upload-credentials) for the bucket, named by [`sts_folder`](schemas.md#project.sts_folder), and called the STS shim folder in the code ([Why there is an `sts` folder](../how-it-works/access.md#why-there-is-an-sts-folder)).
 
 <a id="sync-pipeline"></a>Sync pipeline
-:   The AWS resources of [`infra/aws/modules/sync-pipeline`][sync-pipeline] that index each [batch](#batch) into its bucket's Synapse project when the batch's [sidecar](#sidecar) arrives: an EventBridge rule, the Step Functions state machine `rapid-<env>-sync`, three Lambda functions and their alarms ([The sync pipeline](../how-it-works/sync.md)).
+:   The AWS resources of [`infra/modules/sync-pipeline`][sync-pipeline] that index each [batch](#batch) into its bucket's Synapse project when the batch's [sidecar](#sidecar) arrives: an EventBridge rule, the Step Functions state machine `rapid-<env>-sync`, three Lambda functions and their alarms ([The sync pipeline](../how-it-works/sync.md)).
 
 <a id="upload-credentials"></a>Upload credentials
 :   The read-write [AWS STS](https://docs.aws.amazon.com/STS/latest/APIReference/welcome.html) (Security Token Service) credentials, valid 12 hours, that Synapse issues from the [`sts`](#sts-folder) folder ([Compute directly on data](https://help.synapse.org/synapse-docs/compute-directly-on-data-in-synapse-or-s3)). [What the bucket allows an upload](../how-it-works/access.md#what-the-bucket-allows-an-upload) lists what upload credentials may do.
@@ -48,8 +48,8 @@ The RDDC model's own terms, such as the batch location, are defined in its [refe
 <a id="vanta"></a>Vanta
 :   The compliance tool whose AWS tests read the buckets' [`DATA_STORE_TAGS`](schemas.md#awsconfig.data_store_tags) and check that every Lambda function and SQS queue has an alarm ([The alarms](../how-it-works/sync.md#the-alarms)).
 
-[audit.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/aws/audit.tf
-[bucket.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/bucket/bucket.tf
+[audit.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/audit.tf
+[bucket.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/modules/provider-bucket/bucket.tf
 [pat]: https://help.synapse.org/docs/Managing-Your-Account.2055405596.html#ManagingYourAccount-PersonalAccessTokens(PATs)
 [rddc]: https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar
-[sync-pipeline]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/aws/modules/sync-pipeline/main.tf
+[sync-pipeline]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/modules/sync-pipeline/main.tf

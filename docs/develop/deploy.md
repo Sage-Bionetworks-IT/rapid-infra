@@ -6,7 +6,7 @@ This page takes a change to an environment, prepares an account, deploys from a 
 
 ## Environments { #environments }
 
-Each environment is one of [`VALID_ENVS`][utils.py], with its own AWS account, its own [`config/aws/<env>.yaml`](../reference/schemas.md#awsconfig) and its own [`config/synapse/<env>.yaml`](../reference/schemas.md#synapsetemplate).
+Each environment has its own AWS account, its own [`config/aws/<env>.yaml`](../reference/schemas.md#awsconfig) and its own [`config/synapse/<env>.yaml`](../reference/schemas.md#synapsetemplate).
 
 | Environment | Branch | Deployed by | GitHub environments |
 |---|---|---|---|
@@ -15,51 +15,52 @@ Each environment is one of [`VALID_ENVS`][utils.py], with its own AWS account, i
 | `sandbox` | none | [`infra/deploy.sh`][deploy.sh] from a laptop, never by CI ([The sandbox](#the-sandbox)) | none |
 
 Every environment works with production Synapse, the default [`SYNAPSE.endpoint`](../reference/schemas.md#awsconfig.synapse.endpoint).
-An environment's state is in the account's bucket `rapid-<env>-tofu-state-<account>`: the audit trail's and the sync pipeline's under the key `aws/<env>.tfstate`, and each bucket's and its Synapse project's under `bucket/<env>-<bucket_name>.tfstate`.
-A bucket's state holds Synapse IDs from its environment's stack, so an environment's [`SYNAPSE.endpoint`](../reference/schemas.md#awsconfig.synapse.endpoint) stays the same.
+An environment's state is `<env>.tfstate`, in the account's bucket `rapid-<env>-tofu-state-<account>`.
+It holds the audit trail, the sync pipeline, and each bucket with its Synapse project.
+The state holds Synapse IDs from its environment's stack, so an environment's [`SYNAPSE.endpoint`](../reference/schemas.md#awsconfig.synapse.endpoint) stays the same.
 
 ## What each deploy runs { #what-each-deploy-runs }
 
 CI and a laptop deploy an environment with the same script, [`infra/deploy.sh`][deploy.sh], in two commands.
 Each stops first when the environment has no [`config/aws/<env>.yaml`](../reference/schemas.md#awsconfig), and builds the Synapse provider ([The Synapse provider](#the-synapse-provider)).
+Each then puts the sync function's modules and wheels, for arm64 Linux, in `build/lambda/sync/`, each wheel checked against its pinned hash in [`src/lambda_sync/requirements.txt`][sync-requirements].
+[`infra/pipeline.tf`][pipeline.tf] zips the Lambda bundles into `build/<env>/lambda/`.
 
 `infra/deploy.sh plan <env>`:
 
-1. [`src/tfvars.py`][tfvars.py] loads and checks the config, and writes `build/<env>/`: the variables of [`infra/aws`][infra-aws], and the sync pipeline's Lambda bundles.
-2. [`src/tokens.py`][tokens.py] checks that `SYNAPSE_SERVICE_ACCOUNT_TOKENS` holds each bucket's service account's own token, before anything changes.
-3. `tofu plan` of [`infra/aws`][infra-aws] writes `build/<env>/aws.tfplan`, and shows it. In CI, the plan also goes to the job summary.
-4. [`src/projects.py`][projects.py] plans each bucket's root module, [`infra/bucket`][infra-bucket], into `build/<env>/buckets/`, with the bucket's service account's token, and shows each plan that changes something.
+1. `tofu plan` of [`infra/`][infra] writes `build/<env>/infra.tfplan`, and shows it. In CI, the plan also goes to the job summary.
+2. The script names each sync pipeline secret that differs from its service account's token. In CI, it sets the step outputs `changes`, true when the plan changes something, and `secret_changes`, true when a secret differs.
 
 `infra/deploy.sh apply <env>`:
 
-1. `tofu apply` applies `build/<env>/aws.tfplan`: exactly the changes that the plan showed. When the state has moved on since the plan, OpenTofu refuses the plan, and the deploy must plan again.
-2. The script puts each service account's token into the secret that the sync pipeline signs in with, `rapid-<env>-synapse-pat-<user ID>`, where the secret's value differs.
-3. A new plan of [`infra/aws`][infra-aws] must show no change.
-4. [`src/projects.py`][projects.py] applies each bucket's plan that changes something, with the bucket's service account's token, then checks that a new plan shows no change and that the bucket's state holds no token. The buckets come after `infra/aws`: each bucket's policy names the sync pipeline's roles, and S3 refuses a policy that names a role that does not exist.
+1. `tofu apply` applies `build/<env>/infra.tfplan`: exactly the changes that the plan showed. When the state has moved on since the plan, OpenTofu refuses the plan, and the deploy must plan again.
+2. The script puts each service account's token into the secret that the sync pipeline signs in with, `rapid-<env>-synapse-pat-<user ID>`, where the secret's value differs. It first asks Synapse whose the token is, and stops when the token is another user's.
+3. A new plan must show no change, and the state must hold no token.
+4. In CI, the script writes the Synapse IDs of each bucket's project and `sts` folder, the [`projects`][outputs.tf] output, to the job summary.
 
-A bucket whose plan or apply fails holds back no other: the deploy plans or applies every bucket, then fails, naming each bucket that failed.
-A bucket's state that holds its token stops the deploy at once.
+Each bucket's policy names the sync pipeline's roles, and S3 refuses a policy that names a role that does not exist.
+The policy takes the roles' ARNs from [`module.sync_pipeline`][pipeline.tf], so OpenTofu makes it after the roles, in the same apply.
 
 ## Ship a change { #ship-a-change }
 
 1. Branch from `dev`, and open a pull request into `dev`.
 
-    **Result:** [`pr-check.yaml`][pr-check] runs [`test.yaml`][test.yaml], with no AWS credentials: the pre-commit hooks, `tofu fmt` and tflint among them; `tofu validate` and `tofu test` of each root module, with mock providers; and the unit tests.
+    **Result:** [`pr-check.yaml`][pr-check] runs [`test.yaml`][test.yaml], with no AWS credentials: the pre-commit hooks, `tofu fmt` and tflint among them; `tofu validate` and `tofu test` of [`infra/`][infra], with mock providers and the test config of [`infra/tests/config/`][tests-config]; and the unit tests.
 
 2. Merge the pull request.
 
     **Result:** [`deploy-dev.yaml`][deploy-dev] runs the same checks, then [`aws-deploy.yaml`][aws-deploy]:
 
-    - its `plan` job, in the GitHub environment `dev-plan`, runs `infra/deploy.sh plan dev`, and writes each plan to the job summary;
-    - when a plan changes something, its `apply` job, in the GitHub environment `dev`, waits for an approval from the environment's required reviewers ("Review deployments"), then runs `infra/deploy.sh apply dev` on exactly those plans.
+    - its `plan` job, in the GitHub environment `dev-plan`, runs `infra/deploy.sh plan dev`, and writes the plan to the job summary;
+    - when the plan changes something, its `apply` job, in the GitHub environment `dev`, waits for an approval from the environment's required reviewers ("Review deployments"), then runs `infra/deploy.sh apply dev` on exactly that plan.
 
 3. Open a pull request from `dev` into `prod`, and merge it.
 
     **Result:** [`deploy-prod.yaml`][deploy-prod] runs the checks, then plans and, once approved, applies to the prod account.
 
-- **A push that changes nothing asks for no approval.** The `apply` job runs only when a plan changes something, or when a sync pipeline secret differs from its service account's token, as after a rotation.
+- **A push that changes nothing asks for no approval.** The `apply` job runs only when the plan changes something, or when a sync pipeline secret differs from its service account's token, as after a rotation.
 - **One deploy at a time.** One environment deploys one push at a time: a second push waits for the deploy in progress.
-- **The plans are encrypted.** OpenTofu encrypts each plan file with the environment's state key, and the workflow keeps the plan files as an artifact for a week, as long as an approval can wait.
+- **The plan is encrypted.** OpenTofu encrypts the plan file with the environment's state key, and the workflow keeps it, with the Lambda bundles, as an artifact for a week, as long as an approval can wait.
 - **Pinned and without credentials.** Every action is pinned by commit, and each job checks out the pushed commit without Git credentials.
 
 ## Prepare a new account { #prepare-a-new-account }
@@ -98,8 +99,9 @@ Add the secret `SYNAPSE_SERVICE_ACCOUNT_TOKENS` to both GitHub environments, `<e
 {"3631461": "<the token of rapid-dev-infra-service>"}
 ```
 
-- **The plan job** checks that each token is its account's, then plans each bucket's project with its account's token.
-- **The apply job** applies each project with its account's token, and puts each token into the account's sync pipeline secret, `rapid-<env>-synapse-pat-<user ID>`, when the two differ.
+- **One Synapse provider per service account.** Each service account's provider instance gets that account's token only, and refuses it, at every plan and apply, unless Synapse says it is that account's ([`infra/providers.tf`][providers.tf]). Each bucket's project uses its service account's instance.
+- **On a pipe.** [`infra/deploy.sh`][deploy.sh] gives `tofu` the tokens on a pipe, as the ephemeral variable [`synapse_tokens`][variables.tf], so no process's environment, no state and no plan file holds a token.
+- **The apply job** puts each token into the account's sync pipeline secret, `rapid-<env>-synapse-pat-<user ID>`, when the two differ.
 - **To rotate a token,** update `SYNAPSE_SERVICE_ACCOUNT_TOKENS` in both GitHub environments, `<env>-plan` and `<env>`, then re-run the deploy.
 
 ### The alarm email
@@ -113,11 +115,11 @@ Set it once `dev`'s and `prod`'s accounts are prepared.
 
 ## Deploy from a laptop { #deploy-from-a-laptop }
 
-The same two commands deploy from a laptop, with [OpenTofu](https://opentofu.org/docs/intro/install/) at the version of [`.opentofu-version`][opentofu-version], the [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html), `jq`, git, [Go](https://go.dev/doc/install) for the Synapse provider, and Python 3.13 with [`requirements.txt`][requirements.txt]:
+The same two commands deploy from a laptop, with [OpenTofu](https://opentofu.org/docs/intro/install/) at the version of [`.opentofu-version`][opentofu-version], the [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html), `jq`, curl, git, [Go](https://go.dev/doc/install) for the Synapse provider, and Python 3 with pip for the sync function's bundle:
 
 ```console
 export AWS_PROFILE=<profile> SYNAPSE_SERVICE_ACCOUNT_TOKENS='{"<user ID>": "<token>"}'
-infra/deploy.sh plan <env>          # review the plans it shows
+infra/deploy.sh plan <env>          # review the plan it shows
 infra/deploy.sh apply <env>
 ```
 
@@ -147,7 +149,7 @@ To add a `stage` environment, for a `dev` → `stage` → `prod` flow:
 1. [Prepare the stage account](#prepare-a-new-account), with its own deploy role and GitHub environments `stage-plan` and `stage`.
 2. Add `config/aws/stage.yaml`, with its own [`AWS_ACCOUNT`](../reference/schemas.md#awsconfig.aws_account) and [`BUCKETS`](../reference/schemas.md#awsconfig.buckets) entries, each with its [`service_account_id`](../reference/schemas.md#bucket.service_account_id). Bucket names are unique across S3, so each bucket gets a new name.
 3. Add `config/synapse/stage.yaml`, with a project for each bucket.
-4. Add `"stage"` to [`VALID_ENVS`][utils.py] in [`src/utils.py`][utils.py].
+4. Add a run for `stage` to [`infra/tests/config.tftest.hcl`][config-tests], a copy of `dev_config_passes`, so the pull request's checks check its config.
 5. Add `.github/workflows/deploy-stage.yaml`, a copy of [`deploy-dev.yaml`][deploy-dev] that names `stage` and the stage account's role, and a `stage` branch.
 6. Promote each change `dev` → `stage` → `prod`.
 
@@ -159,17 +161,33 @@ Every resource block of [`infra/`][infra] has `lifecycle { destroy = false }`: w
 Each bucket's sidecar rule, its target and its parameter ([`modules/sync-pipeline`][sync-pipeline]) are the only exceptions: a dropped bucket destroys them, so its sidecars start no run.
 [`tests/unit/test_tofu.py`][test_tofu.py] fails on any other resource block without it, and checks that the plan of a dropped bucket destroys only those three.
 
-- **Every retained resource is a resource block of this repository's own.** A module call's `lifecycle` block takes only `enabled`, so no module call can keep its resources. Each retained resource is a `resource` block in a root module or in a local module under [`infra/aws/modules/`][modules].
+- **Every retained resource is a resource block of this repository's own.** A module call's `lifecycle` block takes only `enabled`, so no module call can keep its resources. Each retained resource is a `resource` block in [`infra/`][infra] or in a local module under [`infra/modules/`][modules].
 - **A community module suits only resources that may be destroyed with config.** Its resources have no `destroy = false` of their own, so a config change can destroy them.
 - **A replacement forgets the old resource.** A change that AWS can make only by replacing a resource plans to forget the old one, then make a new one.
+
+### Drop a service account's last bucket { #drop-a-service-accounts-last-bucket }
+
+Each service account has its own Synapse provider instance while config has a bucket of that account ([`infra/providers.tf`][providers.tf]).
+OpenTofu needs that instance to forget the bucket's resources, so a plan that drops the account's last bucket fails with `Provider instance not present`.
+Take the bucket's resources out of the state first, with the deploy's AWS credentials, then deploy:
+
+```console
+export AWS_PROFILE=<profile> TF_VAR_env=<env>
+eval "$(infra/synapse-provider.sh build/providers)"
+tofu -chdir=infra init -reconfigure -lockfile=readonly
+tofu -chdir=infra state rm 'module.provider_bucket["<bucket_name>"]'
+```
+
+[`tofu state rm`](https://opentofu.org/docs/cli/commands/state/rm/) forgets every resource of the bucket's module, and AWS and Synapse keep each one as it is.
+The deploy then destroys the bucket's sidecar rule, target and parameter, as for any dropped bucket.
 
 ### Add a retained resource back { #add-a-retained-resource-back }
 
 A plan that adds back a resource that OpenTofu forgot plans to make it again, and the apply fails while AWS still holds it.
 An [`import` block](https://opentofu.org/docs/language/import/) adopts the resource that AWS holds into the state, and does nothing once the resource is in the state.
 
-- **A retired bucket and its Synapse project** need no import: the bucket's state still holds every resource, and the next plan uses it again. The deploy makes the bucket's sidecar rule, target and parameter again.
-- **A bucket made outside this repository.** Add the bucket's name to the list in [`infra/bucket/imports.tf`][imports.tf], which imports `module.provider_bucket.aws_s3_bucket.this`, as it does for dev's bucket, `rapid-dev-provider-example`. The apply sets the bucket's other settings again.
+- **A retired bucket and its Synapse project** need an `import` block for each resource of `module.provider_bucket["<bucket_name>"]` that AWS or Synapse still holds. The plan lists each resource that it would make. The deploy makes the bucket's sidecar rule, target and parameter again.
+- **A bucket made outside this repository.** Add the bucket's name to the list of the `import` block in [`infra/buckets.tf`][buckets.tf], which imports `module.provider_bucket["<bucket_name>"].module.provider_bucket.aws_s3_bucket.this`, as it does for dev's bucket, `rapid-dev-provider-example`. The apply sets the bucket's other settings again.
 - **The audit trail and the sync pipeline, after the environment's last bucket was dropped.** Both are retained with fixed names, so adding a bucket back also needs an `import` block for each resource of `aws_cloudtrail.audit`, `module.audit_bucket`, the audit bucket's lock and lifecycle, and `module.sync_pipeline`. The plan lists each resource that it would make.
 
 ```hcl
@@ -181,7 +199,7 @@ import {
 
 ### OpenTofu's version
 
-Each root module's `versions.tf` requires OpenTofu 1.13 (`~> 1.13.0`), and [`.opentofu-version`][opentofu-version] pins the release that CI, the dev container and [`tools/setup.sh`][setup.sh] install.
+[`infra/versions.tf`][versions.tf] requires OpenTofu 1.13 (`~> 1.13.0`), and [`.opentofu-version`][opentofu-version] pins the release that CI, the dev container and [`tools/setup.sh`][setup.sh] install.
 
 - **1.12** is the first version with `lifecycle { destroy = false }`.
 - **1.13** is the first in which `tofu plan -out` saves a plan that replaces a retained resource, which 1.12 refuses with `invalid change action ForgetThenCreate` ([OpenTofu 1.13's changelog](https://github.com/opentofu/opentofu/blob/v1.13.0/CHANGELOG.md)).
@@ -190,8 +208,8 @@ Every deploy saves its plan with `-out`, so 1.13 is the floor.
 
 ### The aws provider
 
-[`infra/aws/versions.tf`][aws-versions] and [`infra/bucket/versions.tf`][bucket-versions] pin the `hashicorp/aws` provider's version, and each root's `.terraform.lock.hcl` its hashes.
-To upgrade it, set the new version in both `versions.tf` files, run `tofu -chdir=<root> init -upgrade` in each root, and commit the lock files that it writes.
+[`infra/versions.tf`][versions.tf] pins the `hashicorp/aws` provider's version, and [`infra/.terraform.lock.hcl`][lock] its hashes.
+To upgrade it, set the new version in `infra/versions.tf`, run `tofu -chdir=infra init -upgrade` with the Synapse provider's mirror ([The Synapse provider](#the-synapse-provider)), and commit the lock file that it writes.
 
 ### The Synapse provider { #the-synapse-provider }
 
@@ -202,35 +220,33 @@ eval "$(infra/synapse-provider.sh build/providers)"   # exports TF_CLI_CONFIG_FI
 ```
 
 - **Go.** The build needs git and Go 1.21 or later, which fetches the pinned toolchain, Go 1.25.8 (`GOTOOLCHAIN`), checked against Go's checksum database.
-- **Locked.** [`infra/bucket/.terraform.lock.hcl`][bucket-lock] pins the build's hash for `linux_amd64`, `linux_arm64` and `darwin_arm64`, so `tofu init -lockfile=readonly` refuses any other binary. A build of the same commit with the same Go toolchain is the same, byte for byte.
+- **Locked.** [`infra/.terraform.lock.hcl`][lock] pins the build's hash for `linux_amd64`, `linux_arm64` and `darwin_arm64`, so `tofu init -lockfile=readonly` refuses any other binary. A build of the same commit with the same Go toolchain is the same, byte for byte.
 - **Other platforms.** `GOOS` and `GOARCH` build the provider for another platform, as a new hash in the lock file needs.
 
 [aws-deploy]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/.github/workflows/aws-deploy.yaml
-[aws-lock]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/aws/.terraform.lock.hcl
-[aws-versions]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/aws/versions.tf
-[bucket-versions]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/bucket/versions.tf
+[buckets.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/buckets.tf
+[config-tests]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/tests/config.tftest.hcl
 [deploy-dev]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/.github/workflows/deploy-dev.yaml
 [deploy-prod]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/.github/workflows/deploy-prod.yaml
 [deploy.sh]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/deploy.sh
-[imports.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/bucket/imports.tf
 [infra]: https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/infra
-[infra-aws]: https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/infra/aws
-[infra-bucket]: https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/infra/bucket
-[modules]: https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/infra/aws/modules
+[lock]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/.terraform.lock.hcl
+[modules]: https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/infra/modules
 [opentofu-version]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/.opentofu-version
+[outputs.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/outputs.tf
 [pat]: https://help.synapse.org/docs/Managing-Your-Account.2055405596.html#ManagingYourAccount-PersonalAccessTokens(PATs)
+[pipeline.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/pipeline.tf
 [pr-check]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/.github/workflows/pr-check.yaml
-[projects.py]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/projects.py
 [provider]: https://github.com/Sage-Bionetworks/terraform-provider-synapse
-[requirements.txt]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/requirements.txt
+[providers.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/providers.tf
 [sandbox]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/config/aws/sandbox.yaml
 [setup.sh]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tools/setup.sh
 [state.yaml]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/state.yaml
-[bucket-lock]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/bucket/.terraform.lock.hcl
-[sync-pipeline]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/aws/modules/sync-pipeline/main.tf
+[sync-pipeline]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/modules/sync-pipeline/main.tf
+[sync-requirements]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/lambda_sync/requirements.txt
 [synapse-provider.sh]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/synapse-provider.sh
 [test.yaml]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/.github/workflows/test.yaml
 [test_tofu.py]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/tests/unit/test_tofu.py
-[tfvars.py]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/tfvars.py
-[tokens.py]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/tokens.py
-[utils.py]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/src/utils.py
+[tests-config]: https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/infra/tests/config
+[variables.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/variables.tf
+[versions.tf]: https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/infra/versions.tf
