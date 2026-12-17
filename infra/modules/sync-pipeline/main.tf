@@ -565,6 +565,19 @@ resource "aws_sns_topic_policy" "alarms" {
         # Only this pipeline's rule, so no other account's EventBridge can send alarm email
         Condition = { ArnEquals = { "aws:SourceArn" = local.run_failed_arn } }
       },
+      {
+        # This policy replaces SNS's default one, without which no CloudWatch alarm could publish
+        Sid       = "Alarms"
+        Effect    = "Allow"
+        Principal = { Service = "cloudwatch.amazonaws.com" }
+        Action    = "sns:Publish"
+        Resource  = local.alarms_arn
+        # Only this pipeline's alarms, each named after var.prefix
+        Condition = {
+          StringEquals = { "aws:SourceAccount" = var.account }
+          ArnLike      = { "aws:SourceArn" = "arn:aws:cloudwatch:${var.region}:${var.account}:alarm:${var.prefix}-*" }
+        }
+      },
     ]
   })
 

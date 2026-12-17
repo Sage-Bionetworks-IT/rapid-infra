@@ -293,6 +293,16 @@ run "every_alarm_is_emailed" {
     ] == [{ ArnEquals = { "aws:SourceArn" = "arn:aws:events:us-east-1:111111111111:rule/rapid-test-sync-failed" } }]
     error_message = "Only the pipeline's failed-run rule may publish to the alarm topic"
   }
+  assert {
+    condition = [
+      for st in jsondecode(aws_sns_topic_policy.alarms.policy).Statement : [st.Principal, st.Condition]
+      if st.Sid == "Alarms"
+      ] == [[{ Service = "cloudwatch.amazonaws.com" }, {
+        StringEquals   = { "aws:SourceAccount" = "111111111111" }
+        ArnLike        = { "aws:SourceArn" = "arn:aws:cloudwatch:us-east-1:111111111111:alarm:rapid-test-*" }
+    }]]
+    error_message = "The pipeline's alarms, and only they, must publish to the alarm topic"
+  }
 }
 
 run "no_alarm_email_no_subscription" {
