@@ -189,6 +189,8 @@ def test_each_resource_waits_for_what_aws_needs_first(plans):
         "module.audit_bucket",
         "aws_s3_bucket_object_lock_configuration.audit",
     ]
+    # The trail records a bucket's objects before anything can reach them
+    assert depends["module.provider_bucket"] == ["aws_cloudtrail.audit"]
     # A function starts with its log permissions, and the run with its functions and policy
     assert depends["module.sync_pipeline.aws_lambda_function.function"] == [
         "aws_iam_role_policy_attachment.function_logs",

@@ -102,6 +102,7 @@ Every bucket of [`infra/`][infra], made by [`modules/hardened-bucket`][hardened-
 
 The trail `rapid-<env>-audit` records every read and write of the provider buckets' objects, their S3 data events, as CloudTrail log files in the [audit bucket](../reference/glossary.md#audit-bucket), `rapid-<env>-audit-<account>` ([`infra/audit.tf`][audit.tf]).
 Each event names the object, the action, the time, and the principal with its account and source address, whether a contributor's upload credentials, Synapse, the sync pipeline or anyone else.
+A new bucket is in the trail's selector before the deploy makes it, so the trail records its first object.
 
 > **Note.** Jira issue IT-5276 tracks delivering these data events to log-central, as requirement REQ-06 of PSI-258 asks.
 > The audit bucket, in the environment's own account, is a stand-in until then.
