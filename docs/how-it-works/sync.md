@@ -50,7 +50,7 @@ A run that lasts more than 24 hours times out.
 The pipeline signs in to Synapse as the bucket's service account, the creator of the bucket's storage locations, and the only user who may register files in them.
 Each service account's [personal access token](../reference/glossary.md#personal-access-token) is in the Secrets Manager secret `rapid-<env>-synapse-pat-<user ID>`, which the deploy keeps equal to its token in the GitHub secret [`SYNAPSE_SERVICE_ACCOUNT_TOKENS`](../develop/deploy.md#synapse-service-accounts-and-their-tokens).
 Only ResolveStorage and Sync may read the secrets.
-Each bucket's policy gives the pipeline its S3 access ([`infra/modules/provider-bucket/bucket.tf`][bucket.tf]): Prepare reads only sidecars in a folder, Sync reads each object's metadata, and its content only to compute its MD5 when the object's ETag is not one, and a run lists the bucket.
+Each bucket's policy gives the pipeline its S3 access ([`infra/modules/provider-bucket/bucket.tf`][bucket.tf]): Prepare reads only sidecars in a folder, Sync reads each object's metadata, and its content only to compute its MD5 when neither the object's ETag nor its `content-md5` metadata is one, and a run lists the bucket.
 
 ## Each file's result { #each-files-result }
 
