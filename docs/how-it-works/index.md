@@ -79,10 +79,11 @@ Both are kept when the CloudFormation stack is deleted or an update would replac
 
 ## Kept when config drops it
 
-Every resource of [`infra/`][infra] has `lifecycle { destroy = false }`, except each bucket's sidecar rule, its target and its parameter.
+Every resource of [`infra/`][infra] has `lifecycle { destroy = false }`, except each bucket's sidecar rule, its target and its parameter, and the alarm email's subscription.
 When config drops a resource, OpenTofu forgets it, and AWS or Synapse keeps it as it is.
 A bucket that config drops keeps its data, its hardening and its [`owner.txt`](../reference/glossary.md#owner-txt), and its project keeps its files.
 The next deploy destroys the bucket's sidecar rule, target and parameter, so its sidecars start no run ([Removing a provider](../develop/add-a-provider.md#removing-a-provider)).
+A deploy that changes or clears [`ALARM_EMAIL`](../reference/schemas.md#awsconfig.alarm_email) destroys the subscription of the address it replaces, which then gets no more alarms.
 
 ## Limits
 

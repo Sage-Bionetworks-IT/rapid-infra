@@ -18,8 +18,9 @@
 # Each bucket has its own sidecar rule, target and parameter here, so no shared resource lists
 # every bucket. modules/provider-bucket makes the bucket's EventBridge notification, and the
 # bucket's policy grants the roles here their S3 access. A bucket that config drops destroys its rule, target and
-# parameter, so its sidecars start no run; every other resource is kept in AWS when config drops
-# it (lifecycle { destroy = false }).
+# parameter, so its sidecars start no run, and an ALARM_EMAIL that config changes or clears
+# destroys its subscription; every other resource is kept in AWS when config drops it
+# (lifecycle { destroy = false }).
 
 locals {
   run_name  = "${var.prefix}-sync"
@@ -587,16 +588,13 @@ resource "aws_sns_topic_policy" "alarms" {
 }
 
 # Confirm the subscription email once
+# An ALARM_EMAIL that config changes or clears destroys it, which unsubscribes the address
 resource "aws_sns_topic_subscription" "alarm_email" {
   count = var.alarm_email == "" ? 0 : 1
 
   topic_arn = aws_sns_topic.alarms.arn
   protocol  = "email"
   endpoint  = var.alarm_email
-
-  lifecycle {
-    destroy = false
-  }
 }
 
 resource "aws_cloudwatch_event_rule" "run_failed" {

@@ -1,6 +1,7 @@
 """
 The OpenTofu root module, infra/, through the plans its tofu tests make: every resource but a
-bucket's sidecar rule, target and parameter is kept when config drops it, the bucket policies,
+bucket's sidecar rule, target and parameter, and the alarm email's subscription, is kept when config
+drops it, the bucket policies,
 the order AWS and Synapse need, the Synapse ACLs and providers, and the pins of the Synapse
 provider and of the state's encryption.
 
@@ -30,6 +31,11 @@ DESTROYED_WITH_THEIR_BUCKET = {
         "aws_ssm_parameter.bucket",
     )
 }
+# Destroyed when config drops them: the sidecar wiring above, and the alarm email's subscription,
+# so an address that ALARM_EMAIL no longer names gets no alarm
+DESTROYED_WHEN_CONFIG_DROPS = DESTROYED_WITH_THEIR_BUCKET | {
+    "infra/modules/sync-pipeline/main.tf: aws_sns_topic_subscription.alarm_email"
+}
 # The admin level's access types
 ADMIN = [
     "READ",
@@ -54,7 +60,7 @@ def _block(text: str, start: int) -> str:
     raise ValueError("unclosed block")
 
 
-def test_every_resource_but_a_buckets_sidecar_wiring_is_kept_when_config_drops_it():
+def test_every_resource_but_the_sidecar_wiring_and_alarm_email_is_kept_when_config_drops_it():
     # tofu test cannot read a resource's lifecycle, so this reads the .tf files themselves
     blocks = {
         f"{path.relative_to(ROOT)}: {m[1]}.{m[2]}": _block(path.read_text(), m.end())
@@ -62,12 +68,12 @@ def test_every_resource_but_a_buckets_sidecar_wiring_is_kept_when_config_drops_i
         if ".terraform" not in path.parts
         for m in RESOURCE.finditer(path.read_text())
     }
-    assert DESTROYED_WITH_THEIR_BUCKET <= set(blocks)
+    assert DESTROYED_WHEN_CONFIG_DROPS <= set(blocks)
     for where, block in blocks.items():
-        if where in DESTROYED_WITH_THEIR_BUCKET:
+        if where in DESTROYED_WHEN_CONFIG_DROPS:
             assert not re.search(
                 r"\bdestroy\s*=", block
-            ), f"{where} must be destroyed with its bucket"
+            ), f"{where} must be destroyed when config drops it"
             continue
         lifecycle = re.search(r"\blifecycle\s*\{", block)
         assert lifecycle, f"{where} has no lifecycle block"

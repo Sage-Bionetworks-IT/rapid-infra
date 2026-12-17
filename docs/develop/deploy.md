@@ -108,7 +108,7 @@ Add the secret `SYNAPSE_SERVICE_ACCOUNT_TOKENS` to both GitHub environments, `<e
 
 Set [`ALARM_EMAIL`](../reference/schemas.md#awsconfig.alarm_email) in the environment's file, and confirm the SNS subscription email that the deploy sends to it ([The alarms](../how-it-works/sync.md#the-alarms)).
 
-The deploy keeps a subscription when `ALARM_EMAIL` changes or is cleared, as it keeps every AWS resource, so the address it replaces still gets the alarms until it unsubscribes, with the link at the end of each alarm email.
+A deploy that changes or clears `ALARM_EMAIL` unsubscribes the address it replaces.
 
 ### Switch on CI's deploy { #switch-on-cis-deploy }
 
@@ -160,7 +160,8 @@ To add a `stage` environment, for a `dev` → `stage` → `prod` flow:
 ### Every resource is kept when config drops it { #every-resource-is-kept-when-config-drops-it }
 
 Every resource block of [`infra/`][infra] has `lifecycle { destroy = false }`: when config drops the resource, OpenTofu forgets it, and AWS or Synapse keeps it as it is.
-Each bucket's sidecar rule, its target and its parameter ([`modules/sync-pipeline`][sync-pipeline]) are the only exceptions: a dropped bucket destroys them, so its sidecars start no run.
+Each bucket's sidecar rule, its target and its parameter ([`modules/sync-pipeline`][sync-pipeline]) are exceptions: a dropped bucket destroys them, so its sidecars start no run.
+The alarm email's subscription is the other: a changed or cleared `ALARM_EMAIL` destroys it, so the address it replaces gets no more alarms.
 [`tests/unit/test_tofu.py`][test_tofu.py] fails on any other resource block without it, and checks that the plan of a dropped bucket destroys only those three.
 
 - **Every retained resource is a resource block of this repository's own.** A module call's `lifecycle` block takes only `enabled`, so no module call can keep its resources. Each retained resource is a `resource` block in [`infra/`][infra] or in a local module under [`infra/modules/`][modules].
