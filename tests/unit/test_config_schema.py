@@ -166,6 +166,27 @@ def test_each_config_file_follows_the_schema_its_first_line_names():
         assert not list(validator.iter_errors(yaml.safe_load(path.read_text()) or {})), path
 
 
+def test_each_environment_merged_with_base_follows_aws_config():
+    # infra/config.tf's merge: the env file wins, and each top-level mapping merges key by key
+    document = json.loads(Path("schema/rapid-config.schema.json").read_text())
+    validator = Draft7Validator({**document, "$ref": "#/definitions/AwsConfig"})
+    base = yaml.safe_load(Path("config/aws/base.yaml").read_text())
+    # example.yaml is a BUCKETS entry to copy, not an environment
+    for path in sorted(Path("config/aws").glob("*.yaml")):
+        if path.stem in ("base", "example"):
+            continue
+        env = yaml.safe_load(path.read_text()) or {}
+        config = {
+            key: (
+                {**base[key], **env[key]}
+                if isinstance(base.get(key), dict) and isinstance(env.get(key), dict)
+                else env.get(key, base.get(key))
+            )
+            for key in base | env
+        }
+        assert not list(validator.iter_errors(config)), path
+
+
 def test_no_service_account_serves_two_environments():
     # One account may serve many buckets, all of one environment
     envs = {}
