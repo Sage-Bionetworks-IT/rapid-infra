@@ -52,8 +52,8 @@ The keys of [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rap
 | Field | Type | Default | Description |
 |---|---|---|---|
 | <a id="awsconfig.aws_account"></a>`AWS_ACCOUNT` (required) | string<br>matches `^[0-9]{12}$` |  | **AWS account.** The AWS account ID the environment deploys to: a deploy with credentials for any other account fails. Example: `"123456789012"`. |
-| <a id="awsconfig.tags"></a>`TAGS` | map of string<br>each value at most 256 characters | `{"CostCenter": "RAPID - ARPA-H - BP01 / 126500"}` | **Tags.** Tags added to every resource. |
-| <a id="awsconfig.data_store_tags"></a>`DATA_STORE_TAGS` | map of string<br>each value matches `^[A-Za-z0-9 +=._:/@-]*$`<br>each value at most 256 characters | `{"VantaContainsUserData": "true", "VantaUserDataStored": "Data provider contributions that can contain controlled access data"}` | **Data store tags.** Tags added to every bucket the deploy makes, and to the [audit trail](../how-it-works/access.md#the-audit-trail): the provider buckets hold contributed data, and the audit trail's log files list its file paths. |
+| <a id="awsconfig.tags"></a>`TAGS` (required) | map of string<br>each value at most 256 characters | `{"CostCenter": "RAPID - ARPA-H - BP01 / 126500"}` | **Tags.** Tags added to every resource. |
+| <a id="awsconfig.data_store_tags"></a>`DATA_STORE_TAGS` (required) | map of string<br>each value matches `^[A-Za-z0-9 +=._:/@-]*$`<br>each value at most 256 characters | `{"VantaContainsUserData": "true", "VantaUserDataStored": "Data provider contributions that can contain controlled access data"}` | **Data store tags.** Tags added to every bucket the deploy makes, and to the [audit trail](../how-it-works/access.md#the-audit-trail): the provider buckets hold contributed data, and the audit trail's log files list its file paths. |
 | <a id="awsconfig.synapse"></a>`SYNAPSE` (required) | object |  | **Synapse.** The Synapse stack the environment works with: its endpoint and its AWS accounts. |
 | <a id="awsconfig.synapse.endpoint"></a>`SYNAPSE.endpoint` (required) | string<br>matches `^https://[^/?#]+$` | `"https://repo-prod.prod.sagebase.org"` | **Endpoint.** The Synapse stack's base URL: its REST API is at `/repo/v1`. Each deploy checks the service accounts' tokens and sets up each project there, and the [sync pipeline](../how-it-works/sync.md) indexes there. Example: `"https://repo-prod.dev.sagebase.org"`. |
 | <a id="awsconfig.synapse.aws_account_ids"></a>`SYNAPSE.aws_account_ids` (required) | array of string<br>at least 1 items<br>no duplicates<br>each matches `^[0-9]{12}$` | `["325565585839"]` | **Synapse's AWS accounts.** The AWS account IDs of the Synapse stacks that read and write the provider buckets for Synapse uploads and downloads: <https://help.synapse.org/docs/Custom-Storage-Locations.2048327803.html> |
@@ -66,7 +66,7 @@ The keys of [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rap
 | <a id="awsconfig.lambda_error_alarms"></a>`LAMBDA_ERROR_ALARMS` (required) | object |  | **Lambda error alarms.** Every Lambda function has an [`Errors`](https://docs.aws.amazon.com/lambda/latest/dg/monitoring-metrics-types.html) alarm, which Vanta requires. |
 | <a id="awsconfig.lambda_error_alarms.errors_per_5_minutes"></a>`LAMBDA_ERROR_ALARMS.errors_per_5_minutes` (required) | integer<br>at least 1 | `1` | **Errors per 5 minutes.** The alarm goes off when a function has at least this many errors in 5 minutes. |
 | <a id="awsconfig.audit"></a>`AUDIT` (required) | [Audit](#audit) |  | **Audit.** The audit trail of the buckets that hold controlled data. |
-| <a id="awsconfig.buckets"></a>`BUCKETS` | array of [Bucket](#bucket) | `[]` | **Buckets.** The Synapse-connected provider buckets. |
+| <a id="awsconfig.buckets"></a>`BUCKETS` (required) | array of [Bucket](#bucket) | `[]` | **Buckets.** The Synapse-connected provider buckets. |
 
 ???+ note "Details"
 

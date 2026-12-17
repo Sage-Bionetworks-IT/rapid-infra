@@ -110,6 +110,9 @@ def test_the_sidecar_is_a_file_name_and_the_alarm_email_an_address_or_empty():
         "ALARM_EMAIL": "",
         "LAMBDA_ERROR_ALARMS": {"errors_per_5_minutes": 1},
         "AUDIT": {"object_lock_mode": "GOVERNANCE", "retention_days": 365},
+        "TAGS": {},
+        "DATA_STORE_TAGS": {},
+        "BUCKETS": [],
     }
     assert config.is_valid(base)
     assert config.is_valid({**base, "ALARM_EMAIL": "aws-rapid-dev@sagebase.org"})

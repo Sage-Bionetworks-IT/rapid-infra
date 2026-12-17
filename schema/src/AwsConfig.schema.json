@@ -170,11 +170,14 @@
   },
   "required": [
     "AWS_ACCOUNT",
+    "TAGS",
+    "DATA_STORE_TAGS",
     "SYNAPSE",
     "SYNC",
     "ALARM_EMAIL",
     "LAMBDA_ERROR_ALARMS",
-    "AUDIT"
+    "AUDIT",
+    "BUCKETS"
   ],
   "additionalProperties": false
 }
