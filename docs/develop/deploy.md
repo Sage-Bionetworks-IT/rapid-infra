@@ -108,6 +108,8 @@ Add the secret `SYNAPSE_SERVICE_ACCOUNT_TOKENS` to both GitHub environments, `<e
 
 Set [`ALARM_EMAIL`](../reference/schemas.md#awsconfig.alarm_email) in the environment's file, and confirm the SNS subscription email that the deploy sends to it ([The alarms](../how-it-works/sync.md#the-alarms)).
 
+The deploy keeps a subscription when `ALARM_EMAIL` changes or is cleared, as it keeps every AWS resource, so the address it replaces still gets the alarms until it unsubscribes, with the link at the end of each alarm email.
+
 ### Switch on CI's deploy { #switch-on-cis-deploy }
 
 [`aws-deploy.yaml`][aws-deploy] deploys nothing until the repository variable `TOFU_DEPLOY_ENABLED` is `true` ([GitHub's variables](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-variables)).
