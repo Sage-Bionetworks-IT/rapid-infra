@@ -40,4 +40,4 @@ provider_installation {
   }
 }
 CONFIG
-echo "export TF_CLI_CONFIG_FILE=$mirror/tofurc"
+printf "export TF_CLI_CONFIG_FILE=%q\n" "$mirror/tofurc"
