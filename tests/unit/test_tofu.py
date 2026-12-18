@@ -1,11 +1,12 @@
 """
 The OpenTofu root module, infra/, through the plans its tofu tests make: every resource is kept
-when config drops it, the order AWS needs, the audit bucket's lock, and the state's encryption.
+when config drops it, the bucket policies, the order AWS needs, and the state's encryption.
 
 Needs tofu (the version in infra/versions.tf) on PATH: the tests run `tofu test` with mock
 providers, which needs no credentials.
 """
 
+import fnmatch
 import json
 import os
 import re
@@ -69,11 +70,27 @@ def plans() -> dict:
     return _test_plans("tests/root.tftest.hcl")
 
 
+@pytest.fixture(scope="module")
+def bucket_plan() -> dict:
+    """A plan of modules/provider-bucket's tests (tests/provider_bucket.tftest.hcl)."""
+    return _test_plans("tests/provider_bucket.tftest.hcl")[
+        "owner_txt_lists_the_owners_then_the_service_account"
+    ]
+
+
 def _actions(plan: dict) -> dict:
     return {rc["address"]: rc["change"]["actions"] for rc in plan["resource_changes"]}
 
 
-def test_with_every_bucket_dropped_the_audit_trail_is_forgotten(plans):
+def test_a_dropped_bucket_is_forgotten(plans):
+    actions = _actions(plans["bucket_b_dropped"])
+    assert not [address for address, act in actions.items() if "delete" in act]
+    # Its bucket, policy and owner.txt are kept in AWS
+    module = [a for a in actions if a.startswith('module.provider_bucket["rapid-test-b"]')]
+    assert module and {a: actions[a] for a in module} == {a: ["forget"] for a in module}
+
+
+def test_with_every_bucket_dropped_the_audit_trail_is_forgotten_too(plans):
     actions = _actions(plans["every_bucket_dropped"])
     assert [a for a in actions if a.startswith(("aws_cloudtrail.audit", "module.audit_bucket"))]
     assert actions == {a: ["forget"] for a in actions}
@@ -90,6 +107,16 @@ def _depends(plan: dict) -> dict:
     return depends
 
 
+def test_owner_txt_is_written_only_once_the_bucket_policy_is(bucket_plan):
+    depends = _depends(bucket_plan)
+    # S3 refuses a public statement until Block Public Access is on
+    assert depends["module.provider_bucket.aws_s3_bucket_policy.this"] == [
+        "aws_s3_bucket_public_access_block.this"
+    ]
+    # The policy keeps Synapse's accounts from writing owner.txt
+    assert depends["aws_s3_object.owner_txt"] == ["module.provider_bucket"]
+
+
 def test_each_resource_waits_for_what_aws_needs_first(plans):
     depends = _depends(plans["bucket_b_dropped"])
     # Object Lock needs versioning; the trail needs the policy, and its first log file the lock
@@ -99,6 +126,8 @@ def test_each_resource_waits_for_what_aws_needs_first(plans):
         "module.audit_bucket",
         "aws_s3_bucket_object_lock_configuration.audit",
     ]
+    # The trail records a bucket's objects before anything can reach them
+    assert depends["module.provider_bucket"] == ["aws_cloudtrail.audit"]
 
 
 def _planned(plan: dict, address: str) -> dict:
@@ -110,6 +139,82 @@ def _planned(plan: dict, address: str) -> dict:
             if resource["address"] == address:
                 return resource["values"]
     raise KeyError(address)
+
+
+A = "arn:aws:s3:::rapid-test-a"
+SYNAPSE_ACCOUNTS = ["325565585839", "222222222222"]
+STS_SESSIONS = {
+    "StringEquals": {"aws:PrincipalAccount": SYNAPSE_ACCOUNTS},
+    "StringLike": {"aws:userid": "*:sts-*"},
+}
+
+
+def test_the_provider_bucket_policy_is_exactly_these_statements(bucket_plan):
+    policy = _planned(bucket_plan, "module.provider_bucket.aws_s3_bucket_policy.this")
+    synapse = {"AWS": [f"arn:aws:iam::{account}:root" for account in SYNAPSE_ACCOUNTS]}
+    assert json.loads(policy["policy"])["Statement"] == [
+        {
+            "Sid": "DenyInsecureTransport",
+            "Effect": "Deny",
+            "Principal": {"AWS": "*"},
+            "Action": "s3:*",
+            "Resource": [A, f"{A}/*"],
+            "Condition": {"Bool": {"aws:SecureTransport": "false"}},
+        },
+        {
+            "Sid": "ReadAccess",
+            "Effect": "Allow",
+            "Principal": synapse,
+            "Action": ["s3:ListBucket*", "s3:GetBucketLocation"],
+            "Resource": A,
+        },
+        {
+            "Sid": "WriteAccess",
+            "Effect": "Allow",
+            "Principal": synapse,
+            "Action": ["s3:*Object*", "s3:*MultipartUpload*"],
+            "Resource": f"{A}/*",
+        },
+        # An upload session reads no object (HeadObject included)
+        {
+            "Sid": "DenyStsRead",
+            "Effect": "Deny",
+            "Principal": {"AWS": "*"},
+            "Action": "s3:GetObject*",
+            "Resource": f"{A}/*",
+            "Condition": STS_SESSIONS,
+        },
+        # ... deletes none, and adds no delete marker
+        {
+            "Sid": "DenyStsDelete",
+            "Effect": "Deny",
+            "Principal": {"AWS": "*"},
+            "Action": "s3:DeleteObject*",
+            "Resource": f"{A}/*",
+            "Condition": STS_SESSIONS,
+        },
+        # ... and creates an object only where none is
+        {
+            "Sid": "DenyStsOverwrite",
+            "Effect": "Deny",
+            "Principal": {"AWS": "*"},
+            "Action": "s3:PutObject",
+            "Resource": f"{A}/*",
+            "Condition": {
+                **STS_SESSIONS,
+                "Null": {"s3:if-none-match": "true"},
+                "Bool": {"s3:ObjectCreationOperation": "true"},
+            },
+        },
+        {
+            "Sid": "DenySynapseOwnerFileWrite",
+            "Effect": "Deny",
+            "Principal": {"AWS": "*"},
+            "Action": ["s3:PutObject*", "s3:DeleteObject*"],
+            "Resource": [f"{A}/owner.txt", f"{A}/*/owner.txt"],
+            "Condition": {"StringEquals": {"aws:PrincipalAccount": SYNAPSE_ACCOUNTS}},
+        },
+    ]
 
 
 def test_the_audit_bucket_locks_objects(plans):
@@ -135,3 +240,20 @@ def test_every_state_and_plan_is_encrypted_with_the_bootstraps_key():
     assert "alias/rapid-${Environment}-tofu-state" in alias
     assert 'kms_key_id = "alias/rapid-${var.env}-tofu-state"' in versions
     assert len(re.findall(r"^\s*enforced\s*=\s*true$", versions, re.M)) == 2
+
+
+def test_the_owner_file_deny_covers_exactly_the_keys_synapse_reads_owners_from(bucket_plan):
+    policy = _planned(bucket_plan, "module.provider_bucket.aws_s3_bucket_policy.this")
+    (deny,) = [
+        s
+        for s in json.loads(policy["policy"])["Statement"]
+        if s["Sid"] == "DenySynapseOwnerFileWrite"
+    ]
+
+    def denied(key):
+        # IAM's * matches any characters, / included, as fnmatch's does
+        arn = f"arn:aws:s3:::rapid-test-a/{key}"
+        return any(fnmatch.fnmatchcase(arn, r) for r in deny["Resource"])
+
+    assert denied("owner.txt") and denied("study/owner.txt") and denied("a/b/owner.txt")
+    assert not denied("study_owner.txt") and not denied("study/owner.txt.bak")
