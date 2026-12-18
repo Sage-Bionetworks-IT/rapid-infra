@@ -1,0 +1,192 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "AWS config",
+  "description": "The config of an environment's AWS resources (`infra`): `config/aws/base.yaml` merged with `config/aws/{env}.yaml`. The env file wins, each top-level mapping merges key by key, and anything else is replaced. The tests of each pull request check every config file. Each default is the value in `base.yaml`.",
+  "type": "object",
+  "properties": {
+    "AWS_ACCOUNT": {
+      "title": "AWS account",
+      "description": "The AWS account ID the environment deploys to: a deploy with credentials for any other account fails.",
+      "type": "string",
+      "pattern": "^[0-9]{12}$",
+      "examples": [
+        "123456789012"
+      ]
+    },
+    "TAGS": {
+      "title": "Tags",
+      "description": "Tags added to every resource.",
+      "type": "object",
+      "additionalProperties": {
+        "title": "Tag value",
+        "description": "A tag's value, by its key.",
+        "type": "string",
+        "maxLength": 256
+      },
+      "default": {
+        "CostCenter": "RAPID - ARPA-H - BP01 / 126500"
+      }
+    },
+    "DATA_STORE_TAGS": {
+      "title": "Data store tags",
+      "description": "Tags added to every bucket the deploy makes, and to the audit trail: the provider buckets hold contributed data, and the audit trail's log files list its file paths. The compliance tool Vanta reads them to classify the data.",
+      "type": "object",
+      "additionalProperties": {
+        "title": "Tag value",
+        "description": "A tag's value, by its key. S3 tag values may only use letters, digits, spaces and `+ - = . _ : / @`.",
+        "type": "string",
+        "pattern": "^[A-Za-z0-9 +=._:/@-]*$",
+        "maxLength": 256
+      },
+      "default": {
+        "VantaContainsUserData": "true",
+        "VantaUserDataStored": "Data provider contributions that can contain controlled access data"
+      }
+    },
+    "SYNAPSE": {
+      "title": "Synapse",
+      "description": "The Synapse stack the environment works with: its endpoint and its AWS accounts.",
+      "type": "object",
+      "properties": {
+        "endpoint": {
+          "title": "Endpoint",
+          "description": "The Synapse stack's base URL: its REST API is at `/repo/v1`. Each deploy checks the service accounts' tokens and sets up each project there, and the sync pipeline indexes there.",
+          "type": "string",
+          "pattern": "^https://[^/?#]+$",
+          "default": "https://repo-prod.prod.sagebase.org",
+          "examples": [
+            "https://repo-prod.dev.sagebase.org"
+          ]
+        },
+        "aws_account_ids": {
+          "title": "Synapse's AWS accounts",
+          "description": "The AWS account IDs of the Synapse stacks that read and write the provider buckets for Synapse uploads and downloads: https://help.synapse.org/docs/Custom-Storage-Locations.2048327803.html",
+          "type": "array",
+          "items": {
+            "title": "AWS account",
+            "description": "A Synapse stack's AWS account ID.",
+            "type": "string",
+            "pattern": "^[0-9]{12}$"
+          },
+          "minItems": 1,
+          "uniqueItems": true,
+          "default": [
+            "325565585839"
+          ]
+        }
+      },
+      "required": [
+        "endpoint",
+        "aws_account_ids"
+      ],
+      "additionalProperties": false
+    },
+    "SYNC": {
+      "title": "Sync",
+      "description": "The sync pipeline, which indexes a batch into its bucket's Synapse project when the batch's sidecar arrives. Each file the sidecar lists becomes a Synapse file at the same path as its S3 key, pointing at the S3 object: no data is copied. The pipeline signs in to Synapse as the bucket's service account.",
+      "type": "object",
+      "properties": {
+        "sidecar_filename": {
+          "title": "Sidecar file name",
+          "description": "The name of a batch's RDDC sidecar, which the batch's folder gets last: its arrival indexes the files it lists. A sidecar at the bucket's root is ignored. `_sidecar.json` is the name rddc-sidecar writes.",
+          "type": "string",
+          "pattern": "^[^/]+$",
+          "default": "_sidecar.json"
+        },
+        "files_per_batch": {
+          "title": "Files per batch",
+          "description": "The files each sync Lambda indexes, one after another, in one invocation: a batch of the run's Distributed Map. 1 indexes each file in an invocation of its own.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "default": 25
+        },
+        "max_concurrency": {
+          "title": "Batches at once",
+          "description": "The sync Lambdas running at once for one sidecar, each on a batch of `files_per_batch` files. Synapse's request rate is the limit.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "default": 10
+        },
+        "tolerated_failure_percentage": {
+          "title": "Tolerated failures",
+          "description": "The percentage of the run's batches of files that may fail before SyncFiles stops starting the rest: a batch fails when its sync Lambda cannot sign in or times out. A file that fails on its own is an `ERROR` row of the receipt, and fails the run, whatever this is.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 0
+        },
+        "results_retention_days": {
+          "title": "Results retention",
+          "description": "Days each run's receipt and per-file results are kept in the results bucket.",
+          "type": "integer",
+          "minimum": 1,
+          "default": 90
+        }
+      },
+      "required": [
+        "sidecar_filename",
+        "files_per_batch",
+        "max_concurrency",
+        "tolerated_failure_percentage",
+        "results_retention_days"
+      ],
+      "additionalProperties": false
+    },
+    "ALARM_EMAIL": {
+      "title": "Alarm email",
+      "description": "Where the alarms are emailed: a failed sync run, a sidecar event the pipeline could not start a run for, and a Lambda error. Confirm the SNS subscription email once. Empty: no email.",
+      "type": "string",
+      "pattern": "^([^@\\s]+@[^@\\s]+)?$",
+      "default": "",
+      "examples": [
+        "aws-rapid-dev@sagebase.org"
+      ]
+    },
+    "LAMBDA_ERROR_ALARMS": {
+      "title": "Lambda error alarms",
+      "description": "Every Lambda function has an `Errors` alarm, which Vanta requires.",
+      "type": "object",
+      "properties": {
+        "errors_per_5_minutes": {
+          "title": "Errors per 5 minutes",
+          "description": "The alarm goes off when a function has at least this many errors in 5 minutes.",
+          "type": "integer",
+          "minimum": 1,
+          "default": 1
+        }
+      },
+      "required": [
+        "errors_per_5_minutes"
+      ],
+      "additionalProperties": false
+    },
+    "AUDIT": {
+      "$ref": "#/definitions/Audit",
+      "title": "Audit",
+      "description": "The audit trail of the buckets that hold controlled data."
+    },
+    "BUCKETS": {
+      "title": "Buckets",
+      "description": "The Synapse-connected provider buckets.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Bucket"
+      },
+      "default": []
+    }
+  },
+  "required": [
+    "AWS_ACCOUNT",
+    "TAGS",
+    "DATA_STORE_TAGS",
+    "SYNAPSE",
+    "SYNC",
+    "ALARM_EMAIL",
+    "LAMBDA_ERROR_ALARMS",
+    "AUDIT",
+    "BUCKETS"
+  ],
+  "additionalProperties": false
+}

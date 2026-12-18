@@ -1,6 +1,4 @@
-import base64
 import hashlib
-import io
 import json
 from types import SimpleNamespace
 
@@ -33,6 +31,7 @@ class FakeSynapse:
         self.locations = {}  # id -> {"bucket", "type"}
         self.readable = set()  # location ids this user created (the only ones it can get)
         self.folder_stores = []  # (name, create_or_update)
+        self.generated_by = {}  # entity id -> activity id, of its current version
         self._next = 100
 
     def new_id(self):
@@ -47,6 +46,18 @@ class FakeSynapse:
         handle = {**json.loads(body), "id": str(len(self.handles) + 1)}
         self.handles[handle["id"]] = handle
         return handle
+
+    async def rest_put_async(self, uri):
+        entity_id, _, activity_id = uri.removeprefix("/entity/").partition(
+            "/generatedBy?generatedBy="
+        )
+        self.generated_by[entity_id] = activity_id
+
+    async def rest_get_async(self, uri):
+        entity_id = uri.removeprefix("/entity/").removesuffix("/generatedBy")
+        if entity_id not in self.generated_by:
+            raise _http_error(404)
+        return {"id": self.generated_by[entity_id]}
 
 
 class _World:
@@ -123,18 +134,27 @@ class FakeFile:
         synapse_store=True,
         create_or_update=True,
         download_file=True,
+        annotations=None,
     ):
         assert download_file is False or id is None, "indexer must never download"
         self.id, self.parent_id, self.name = id, parent_id, name
         self.data_file_handle_id, self.synapse_store = data_file_handle_id, synapse_store
         self.create_or_update, self.file_handle = create_or_update, None
+        self.annotations, self.force_version = annotations, True
 
     def get(self, *, synapse_client):
         w = client(synapse_client)
         entity = w.by_id(self.id)
         self.data_file_handle_id = entity["handle_id"]
         handle = w.handles[entity["handle_id"]]
-        self.file_handle = SimpleNamespace(content_md5=handle["contentMd5"])
+        self.version_number = entity["versions"]
+        # Synapse gives every annotation as a list
+        self.annotations = {
+            k: v if isinstance(v, list) else [v] for k, v in entity["annotations"].items()
+        }
+        self.file_handle = SimpleNamespace(
+            content_md5=handle["contentMd5"], content_size=handle["contentSize"]
+        )
         return self
 
     def store(self, *, synapse_client):
@@ -143,7 +163,10 @@ class FakeFile:
         if self.id:
             entity = w.by_id(self.id)
             if entity["handle_id"] != self.data_file_handle_id:
+                assert self.force_version, "a new file handle with force_version off"
                 entity.update(handle_id=self.data_file_handle_id, versions=entity["versions"] + 1)
+            entity["annotations"] = dict(self.annotations)
+            self.version_number = entity["versions"]
             return self
         if (self.parent_id, self.name) in w.entities and not self.create_or_update:
             raise _http_error(409)
@@ -152,9 +175,10 @@ class FakeFile:
             "type": "file",
             "handle_id": self.data_file_handle_id,
             "versions": 1,
+            "annotations": dict(self.annotations or {}),
         }
         w.entities[(self.parent_id, self.name)] = entity
-        self.id = entity["id"]
+        self.id, self.version_number = entity["id"], 1
         return self
 
 
@@ -172,33 +196,21 @@ def syn(monkeypatch):
         monkeypatch.setattr(indexer, name, fake)
     yield world
     _World.current = None
+    indexer.folder_ids.clear()
 
 
-class FakeS3:
-    def __init__(self, body=b"hello", etag=None, sse="AES256", metadata=None):
-        self.body = body
-        self.etag = etag or hashlib.md5(body).hexdigest()
-        self.sse = sse
-        self.metadata = metadata or {}
-        self.gets = 0
-
-    def head_object(self, Bucket, Key):
-        return {
-            "ETag": f'"{self.etag}"',
-            "ContentLength": len(self.body),
-            "ContentType": "binary/octet-stream",
-            "ServerSideEncryption": self.sse,
-            "Metadata": self.metadata,
-        }
-
-    def get_object(self, Bucket, Key):
-        self.gets += 1
-        return {"Body": io.BytesIO(self.body)}
-
-
-def _index(syn, s3, key="batch1/sub/data.csv"):
-    return indexer.index_object(
-        syn, s3, bucket="provider-a", key=key, project_id="syn1", storage_location_id=42
+def _index(syn, key="batch1/sub/data.csv", body=b"hello", annotations=None, activity_id="act-1"):
+    return indexer.index_file(
+        syn,
+        bucket="provider-a",
+        key=key,
+        size=len(body),
+        md5=hashlib.md5(body).hexdigest(),
+        content_type="text/csv",
+        annotations={"batchId": "b01"} if annotations is None else annotations,
+        project_id="syn1",
+        storage_location_id=42,
+        activity_id=activity_id,
     )
 
 
@@ -212,18 +224,18 @@ def _add_location(syn, location_id, bucket, mine=True, storage_type=None, sts=Fa
         syn.readable.add(location_id)
 
 
-# ---------- index_object
+# ---------- index_file
 
 
 def test_creates_folders_and_file(syn):
-    s3 = FakeS3()
-    result = _index(syn, s3)
+    result = _index(syn)
 
-    assert result["status"] == "created"
     batch1 = syn.entities[("syn1", "batch1")]
     sub = syn.entities[(batch1["id"], "sub")]
     file = syn.entities[(sub["id"], "data.csv")]
-    assert result["entity_id"] == file["id"]
+    assert result == {"message": "created", "entityId": f"{file['id']}.1"}
+    assert file["annotations"] == {"batchId": "b01"}
+    assert syn.generated_by == {file["id"]: "act-1"}
     assert syn.handles[file["handle_id"]] == {
         "concreteType": "org.sagebionetworks.repo.model.file.S3FileHandle",
         "fileName": "data.csv",
@@ -235,23 +247,67 @@ def test_creates_folders_and_file(syn):
         "storageLocationId": 42,
         "id": "1",
     }
-    assert s3.gets == 0  # single-part SSE-S3 ETag is the MD5
 
 
 def test_unchanged_file_is_left_alone(syn):
-    s3 = FakeS3()
-    first = _index(syn, s3)
-    assert _index(syn, s3) == {"status": "unchanged", "entity_id": first["entity_id"]}
+    first = _index(syn)
+    assert _index(syn, activity_id="act-2") == {
+        "message": "unchanged",
+        "entityId": first["entityId"],
+    }
     assert len(syn.handles) == 1
+    # Still the first run's file, linked to its activity
+    assert set(syn.generated_by.values()) == {"act-1"}
 
 
-def test_changed_file_adds_a_version(syn):
-    first = _index(syn, FakeS3(b"v1"))
-    second = _index(syn, FakeS3(b"v2"))
-    assert second == {"status": "updated", "entity_id": first["entity_id"]}
-    entity = syn.by_id(first["entity_id"])
-    assert entity["versions"] == 2
-    assert syn.handles[entity["handle_id"]]["contentMd5"] == hashlib.md5(b"v2").hexdigest()
+def test_other_annotations_are_set_with_no_new_version_and_a_users_own_kept(syn):
+    first = _index(syn)
+    entity = syn.by_id(first["entityId"].removesuffix(".1"))
+    entity["annotations"]["note"] = "a curator's"
+    second = _index(
+        syn, annotations={"batchId": "b01", "submittedBy": "7000001"}, activity_id="act-2"
+    )
+    assert second == {"message": "annotations updated", "entityId": first["entityId"]}
+    assert entity["annotations"] == {
+        "batchId": "b01",
+        "note": ["a curator's"],
+        "submittedBy": "7000001",
+    }
+    assert len(syn.handles) == 1 and syn.generated_by[entity["id"]] == "act-2"
+
+
+def test_a_file_without_an_activity_is_linked_to_the_runs(syn):
+    first = _index(syn)
+    syn.generated_by.clear()
+    assert _index(syn, activity_id="act-2")["message"] == "provenance linked"
+    assert syn.generated_by == {first["entityId"].removesuffix(".1"): "act-2"}
+
+
+@pytest.mark.parametrize("body", [b"v2", b"hello, longer"])
+def test_another_md5_or_size_adds_a_version(syn, body):
+    first = _index(syn, body=b"v1")
+    second = _index(syn, body=body)
+    entity_id = first["entityId"].removesuffix(".1")
+    assert second == {"message": "new version", "entityId": f"{entity_id}.2"}
+    entity = syn.by_id(entity_id)
+    assert syn.handles[entity["handle_id"]]["contentMd5"] == hashlib.md5(body).hexdigest()
+
+
+def test_a_size_alone_that_differs_adds_a_version(syn):
+    first = _index(syn)
+    second = indexer.index_file(
+        syn,
+        bucket="provider-a",
+        key="batch1/sub/data.csv",
+        size=6,
+        md5=hashlib.md5(b"hello").hexdigest(),
+        content_type="text/csv",
+        annotations={},
+        project_id="syn1",
+        storage_location_id=42,
+        activity_id="act-1",
+    )
+    assert second["message"] == "new version" and second["entityId"] != first["entityId"]
 
 
 def test_concurrent_create_of_the_same_file_conflicts(syn):
@@ -272,28 +328,22 @@ def test_concurrent_create_of_the_same_file_conflicts(syn):
 
     indexer.find_entity_id = find_then_lose_race
     with pytest.raises(SynapseHTTPError):
-        _index(syn, FakeS3(), key="b/data.csv")
+        _index(syn, key="b/data.csv")
 
 
-def test_empty_path_segments_are_skipped(syn):
-    _index(syn, FakeS3(), key="batch1//data.csv")
-    assert ("syn1", "") not in syn.entities
-    assert syn.entities[(syn.entities[("syn1", "batch1")]["id"], "data.csv")]
-
-
-def test_unknown_extension_uses_s3_content_type(syn):
-    _index(syn, FakeS3(), key="b/data.zzz-unknown")
-    assert next(iter(syn.handles.values()))["contentType"] == "binary/octet-stream"
-
-
-def test_folder_key_rejected(syn):
-    with pytest.raises(ValueError):
-        _index(syn, FakeS3(), key="batch1/")
-
-
-def test_folders_are_created_without_create_or_update(syn):
-    _index(syn, FakeS3(), key="a/b/data.csv")
+def test_folders_are_created_without_create_or_update_and_found_once(syn, monkeypatch):
+    _index(syn, key="a/b/data.csv")
     assert syn.folder_stores == [("a", False), ("b", False)]
+    # A file in a known folder makes no folder call
+    looked_up = []
+    real_find = indexer.find_entity_id
+    monkeypatch.setattr(
+        indexer,
+        "find_entity_id",
+        lambda name, parent, **kw: looked_up.append(name) or real_find(name, parent, **kw),
+    )
+    _index(syn, key="a/b/other.csv")
+    assert looked_up == ["other.csv"]
 
 
 def test_folder_created_concurrently_is_looked_up_not_updated(syn):
@@ -309,33 +359,11 @@ def test_folder_created_concurrently_is_looked_up_not_updated(syn):
         return found
 
     indexer.find_entity_id = find_then_lose_race
-    _index(syn, FakeS3(), key="batch1/data.csv")
+    _index(syn, key="batch1/data.csv")
 
     assert syn.folder_stores == [("batch1", False)]  # refused with 409, never updated
     assert syn.entities[("syn1", "batch1")]["id"] == raced["id"]
     assert syn.entities[(raced["id"], "data.csv")]
-
-
-@pytest.mark.parametrize(
-    "s3, reads",
-    [
-        (FakeS3(b"big", etag="abc-3"), 1),  # multipart, no metadata: computed
-        (FakeS3(b"big", sse="aws:kms"), 1),  # KMS ETag is not the MD5
-        (FakeS3(b"big", sse="aws:kms:dsse"), 1),
-        (
-            FakeS3(
-                b"big",
-                etag="abc-3",
-                metadata={"content-md5": base64.b64encode(hashlib.md5(b"big").digest()).decode()},
-            ),
-            0,
-        ),
-    ],
-)
-def test_object_md5(s3, reads):
-    head = s3.head_object(Bucket="b", Key="k")
-    assert indexer.object_md5(s3, "b", "k", head) == hashlib.md5(b"big").hexdigest()
-    assert s3.gets == reads
 
 
 # ---------- storage locations
@@ -381,16 +409,22 @@ def test_resolve_storage_finds_project_by_name_and_its_location(syn):
 
 
 def test_resolve_storage_never_creates_the_project(syn):
-    with pytest.raises(indexer.IndexingError, match="setup_synapse_projects.py"):
+    with pytest.raises(
+        indexer.IndexingError,
+        match="Each deploy creates it",
+    ):
         indexer.resolve_storage(syn, "RAPID A", "provider-a")
     assert syn.entities == {}
 
 
 @pytest.mark.parametrize("locations", [None, [1]])
 def test_resolve_storage_never_creates_the_location(syn, locations):
-    # No setting yet, or Synapse default storage (1): the setup script has not run
+    # No setting yet, or Synapse default storage (1): the deploy has not set the project up
     syn.entities[(None, "RAPID A")] = {"id": "syn1", "type": "project"}
     syn.upload_locations = locations
-    with pytest.raises(indexer.IndexingError, match="setup_synapse_projects.py"):
+    with pytest.raises(
+        indexer.IndexingError,
+        match="Each deploy sets it up",
+    ):
         indexer.resolve_storage(syn, "RAPID A", "provider-a")
     assert syn.upload_locations == locations and syn.locations == {}

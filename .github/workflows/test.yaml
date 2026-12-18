@@ -2,43 +2,66 @@ name: test
 
 on:
   workflow_call:
-    inputs:
-      environment:
-        required: true
-        type: string
+
+permissions:
+  contents: read
 
 jobs:
   pre-commit:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
         with:
           python-version: "3.13"
-      - uses: pre-commit/action@v3.0.1
+      # For the tofu-fmt and tflint hooks
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4  # v2.0.2
+        with:
+          tofu_version_file: .opentofu-version
+          tofu_wrapper: false
+      - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337  # v6.3.2
+        with:
+          tflint_version: v0.66.0
+      - run: tflint --init
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - uses: pre-commit/action@2c7b3805fd2a0fd8c1884dcaebf91fc102a13ecd  # v3.0.1
 
   unit-tests:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
         with:
           python-version: "3.13"
-      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - run: pip install -r requirements-dev.txt
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4  # v2.0.2
+        with:
+          tofu_version_file: .opentofu-version
+          tofu_wrapper: false
+      # The Synapse provider, built from its repository at the pinned commit
+      # (infra/synapse-provider.sh) with the Go of its go.mod
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # v6.5.0
+        with:
+          go-version: "1.25.8"
+          cache: false
+      # The root's providers, checked against its lock file's hashes (and the signatures of the
+      # registry's), then its tests with mock providers: no credentials, no state. The backend
+      # and the Synapse providers read env and config_dir before any test does
+      - name: tofu validate and test
+        env:
+          OPENTOFU_ENFORCE_GPG_VALIDATION: "true"
+          TF_VAR_env: test
+          TF_VAR_config_dir: tests/config
+        run: |
+          eval "$(infra/synapse-provider.sh build/providers)"
+          echo "TF_CLI_CONFIG_FILE=$TF_CLI_CONFIG_FILE" >> "$GITHUB_ENV"
+          tofu -chdir=infra init -backend=false -input=false -lockfile=readonly
+          tofu -chdir=infra validate
+          tofu -chdir=infra test
+      # Includes tests/unit/test_tofu.py, which reads the plans tofu test makes
       - run: python -m pytest tests/ -v
-
-  synth:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.13"
-      - uses: actions/setup-node@v6
-      - run: npm install -g aws-cdk
-      - run: pip install -r requirements.txt
-      # The sync Lambda is bundled for arm64
-      - uses: docker/setup-qemu-action@v3
-        with:
-          platforms: arm64
-      - run: cdk synth --context env=${{ inputs.environment }} --no-lookups --output ./cdk.out

@@ -1,0 +1,21 @@
+# The config of the root's tests (tests/*.tftest.hcl): config/aws/base.yaml's keys, with test values
+TAGS:
+  CostCenter: RAPID test
+DATA_STORE_TAGS:
+  VantaContainsUserData: "true"
+SYNAPSE:
+  endpoint: https://repo-prod.prod.sagebase.org
+  aws_account_ids: ["325565585839", "222222222222"]
+SYNC:
+  sidecar_filename: _sidecar.json
+  files_per_batch: 25
+  max_concurrency: 5
+  tolerated_failure_percentage: 0
+  results_retention_days: 30
+ALARM_EMAIL: ""
+LAMBDA_ERROR_ALARMS:
+  errors_per_5_minutes: 1
+AUDIT:
+  object_lock_mode: COMPLIANCE
+  retention_days: 2555
+BUCKETS: []

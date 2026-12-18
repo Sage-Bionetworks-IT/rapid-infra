@@ -1,0 +1,7 @@
+# The sync bundle (src/lambda_sync/), whose pinned dependencies and hashes requirements.txt holds:
+#   uv pip compile src/lambda_sync/requirements.in --generate-hashes --python-version 3.13 \
+#     --python-platform aarch64-manylinux_2_28 -o src/lambda_sync/requirements.txt
+synapseclient==4.15.0
+# Tracing (src/telemetry.py): every AWS call, and every Synapse call
+opentelemetry-instrumentation-botocore==0.67b1
+opentelemetry-instrumentation-httpx==0.67b1

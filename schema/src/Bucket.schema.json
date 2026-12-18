@@ -1,0 +1,56 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Bucket",
+  "description": "A `BUCKETS` entry: a provider's S3 bucket, made by the OpenTofu root module (`infra`). The bucket's Synapse project is in `config/synapse/{env}.yaml`.",
+  "type": "object",
+  "properties": {
+    "bucket_name": {
+      "title": "Bucket name",
+      "description": "The S3 bucket's name, unique across S3, following S3's naming rules without dots. `config/synapse/{env}.yaml` refers to the bucket by this name.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$",
+      "examples": [
+        "rapid-dev-provider-example"
+      ]
+    },
+    "service_account_id": {
+      "title": "Service account",
+      "description": "The Synapse user ID of the service account that each deploy sets up the bucket's Synapse project as, and that the sync pipeline signs in as. It is written to `owner.txt`. The account creates the bucket's storage locations, so only it can register file handles in them. One account can serve many buckets, all of one environment.",
+      "type": "string",
+      "pattern": "^[0-9]+$",
+      "examples": [
+        "3631461"
+      ]
+    },
+    "source_id": {
+      "title": "Source",
+      "description": "The RDDC source the bucket is registered for. Every sidecar's `sourceId` must be it, and each batch's folder is `<source_id>/<batchId>/`, the RDDC batch location. It follows the RDDC sidecar schema's `sourceId` pattern without `:`, which no Synapse folder name holds.",
+      "type": "string",
+      "pattern": "^(?!\\.{1,2}$)[A-Za-z0-9._-]{1,256}$",
+      "examples": [
+        "example-source-dev"
+      ]
+    },
+    "contributor_id": {
+      "title": "Contributor",
+      "description": "The RDDC contributor the bucket is registered for. Every sidecar's `contributorId` must be it. It follows the RDDC sidecar schema's `contributorId` pattern.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]+$",
+      "examples": [
+        "example-contributor-dev"
+      ]
+    },
+    "synapse_owners": {
+      "$ref": "#/definitions/Principals",
+      "title": "owner.txt",
+      "description": "The principals in the bucket's `owner.txt`, who may create a Synapse storage location on the bucket, and so register and download through Synapse any object in it. The service account is always added. Synapse matches a user, or any team the user is in."
+    }
+  },
+  "required": [
+    "bucket_name",
+    "service_account_id",
+    "source_id",
+    "contributor_id"
+  ],
+  "additionalProperties": false
+}

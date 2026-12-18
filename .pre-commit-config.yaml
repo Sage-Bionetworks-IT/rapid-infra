@@ -1,5 +1,8 @@
 ci:
   autoupdate_schedule: monthly
+  # pre-commit.ci has neither tofu nor tflint, nor the network cfn-lint needs for its schemas; the
+  # test workflow's pre-commit runs all three
+  skip: [cfn-python-lint, tofu-fmt, tflint]
 
 default_language_version:
   python: python3.13
@@ -9,6 +12,8 @@ repos:
     rev: v6.0.0
     hooks:
       - id: end-of-file-fixer
+        # Skips a byte-for-byte copy: Synapse's logo (tools/copy_synapse_theme.py)
+        exclude: ^src/web/icons/.*$
       - id: mixed-line-ending
       - id: trailing-whitespace
       - id: check-json
@@ -44,3 +49,17 @@ repos:
     hooks:
       - id: check-github-workflows
       - id: check-github-actions
+  # Need tofu (.opentofu-version) and tflint on PATH, and `tflint --init` once for its AWS rules
+  - repo: local
+    hooks:
+      - id: tofu-fmt
+        name: tofu fmt
+        entry: tofu fmt
+        language: system
+        files: \.(tf|tftest\.hcl)$
+      - id: tflint
+        name: tflint
+        entry: bash -c 'tflint --recursive --config "$PWD/.tflint.hcl"'
+        language: system
+        files: (\.tf|\.tflint\.hcl)$
+        pass_filenames: false
