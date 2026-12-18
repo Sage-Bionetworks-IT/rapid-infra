@@ -4,6 +4,7 @@ tools/make_schema_docs.py generates from them.
 """
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -56,6 +57,17 @@ def test_the_example_template_follows_its_schema_and_names_the_example_buckets()
     buckets = {b["bucket_name"] for b in EXAMPLE_CONFIG["BUCKETS"]}
     refs = {p["bucket"].removeprefix("$ref.BucketName.") for p in EXAMPLE_TEMPLATE["projects"]}
     assert refs == buckets
+
+
+def test_the_acl_levels_are_the_permissions_infra_grants():
+    # The permissions map of infra/modules/config, one level per line
+    module = Path("infra/modules/config/main.tf").read_text()
+    block = re.search(r"permissions = \{\n(.*?)\n  \}", module, re.S)[1]
+    permissions = dict(re.findall(r"^\s*(\w+)\s*= \[(.*)\]$", block, re.M))
+    levels = DEFINITIONS["Acl"]["properties"]
+    assert list(levels) == list(permissions)
+    for level, access in permissions.items():
+        assert levels[level]["description"] == f"Access types: {access.replace('\"', '')}."
 
 
 def test_no_principal_is_synapses_public_groups():

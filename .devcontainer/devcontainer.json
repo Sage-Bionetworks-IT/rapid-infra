@@ -1,5 +1,5 @@
 {
-  "name": "Python Development Environment",
+  "name": "OpenTofu & Python Development Environment",
   "image": "mcr.microsoft.com/devcontainers/base:ubuntu-22.04",
   "features": {
     "ghcr.io/devcontainers/features/python:1.6.3": {

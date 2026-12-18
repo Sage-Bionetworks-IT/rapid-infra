@@ -1,0 +1,14 @@
+projects:
+  - name: RAPID test A
+    bucket: $ref.BucketName.rapid-test-a
+    project_acl:
+      edit:
+        team_ids: [1000001]
+      view:
+        user_ids: [1000002]
+    sts_acl:
+      edit_delete:
+        team_ids: [1000003]
+  - name: RAPID test B
+    bucket: $ref.BucketName.rapid-test-b
+    sts_folder: uploads

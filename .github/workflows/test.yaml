@@ -16,6 +16,17 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
         with:
           python-version: "3.13"
+      # For the tofu-fmt and tflint hooks
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4  # v2.0.2
+        with:
+          tofu_version_file: .opentofu-version
+          tofu_wrapper: false
+      - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337  # v6.3.2
+        with:
+          tflint_version: v0.66.0
+      - run: tflint --init
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - uses: pre-commit/action@2c7b3805fd2a0fd8c1884dcaebf91fc102a13ecd  # v3.0.1
 
   unit-tests:
@@ -28,4 +39,20 @@ jobs:
         with:
           python-version: "3.13"
       - run: pip install -r requirements-dev.txt
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4  # v2.0.2
+        with:
+          tofu_version_file: .opentofu-version
+          tofu_wrapper: false
+      # The root's providers, checked against its lock file's hashes (and the signatures of the
+      # registry's), then its tests with mock providers: no credentials, no state. The backend
+      # reads env and config_dir before any test does
+      - name: tofu validate and test
+        env:
+          OPENTOFU_ENFORCE_GPG_VALIDATION: "true"
+          TF_VAR_env: test
+          TF_VAR_config_dir: tests/config
+        run: |
+          tofu -chdir=infra init -backend=false -input=false -lockfile=readonly
+          tofu -chdir=infra validate
+          tofu -chdir=infra test
       - run: python -m pytest tests/ -v
