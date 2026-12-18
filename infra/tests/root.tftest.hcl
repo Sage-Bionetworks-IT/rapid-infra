@@ -1,10 +1,56 @@
 # The root module, planned with mock providers, with the config in tests/config/ (env test):
 #   tofu -chdir=infra test -var env=test -var config_dir=tests/config
-# The backend is evaluated before any run's variables, so env and config_dir come from the
-# command line. tests/unit/test_tofu.py reads the plans of this file's runs from
-# `tofu test -json -verbose` and checks every planned action of a dropped bucket
+# The backend and the Synapse providers are evaluated before any run's variables, so env and
+# config_dir come from the command line. tests/unit/test_tofu.py reads the plans of this file's
+# runs from `tofu test -json -verbose` and checks every planned action of a dropped bucket
 
 mock_provider "aws" {}
+
+# One instance per service account, as the root makes them (providers.tf)
+mock_provider "synapse" {
+  alias    = "service_account"
+  for_each = toset(["3000001", "3000002"])
+
+  # What Synapse returns for a location the service account makes
+  mock_resource "synapse_storage_location" {
+    defaults = {
+      created_by = "3000001"
+      id         = "42"
+    }
+  }
+  # Synapse IDs, which the provider checks where a resource takes one
+  mock_resource "synapse_project" {
+    defaults = {
+      id = "syn100"
+    }
+  }
+  mock_resource "synapse_folder" {
+    defaults = {
+      id = "syn101"
+    }
+  }
+}
+
+# rapid-test-b's locations are its own service account's
+override_resource {
+  target = module.provider_bucket["rapid-test-b"].synapse_storage_location.bucket
+  values = {
+    created_by = "3000002"
+    id         = "43"
+  }
+}
+
+override_resource {
+  target = module.provider_bucket["rapid-test-b"].synapse_storage_location.sts
+  values = {
+    created_by = "3000002"
+    id         = "44"
+  }
+}
+
+variables {
+  synapse_tokens = { "3000001" = "a token", "3000002" = "b token" }
+}
 
 run "two_buckets" {}
 
@@ -37,12 +83,26 @@ run "every_bucket_dropped" {
   }
 }
 
+run "an_empty_token_is_refused" {
+  command = plan
+
+  variables {
+    synapse_tokens = { "3000001" = "", "3000002" = "b token" }
+  }
+
+  expect_failures = [var.synapse_tokens]
+}
+
 run "the_config_merges_the_env_file_into_base_key_by_key" {
   command = plan
 
   assert {
     condition     = local.config.SYNC.max_concurrency == 7 && local.config.SYNC.sidecar_filename == "sidecar.json"
     error_message = "The env file's SYNC.max_concurrency must override base's, which keeps its other SYNC keys"
+  }
+  assert {
+    condition     = local.service_accounts == toset(["3000001", "3000002"])
+    error_message = "Each service account of BUCKETS must have its own Synapse provider"
   }
 }
 

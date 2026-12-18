@@ -37,3 +37,14 @@ provider "registry.opentofu.org/hashicorp/aws" {
     "zh:e6791aaec01fca69d9ce1231cbc8e491e9c0bbc24b7afc855bb0074870e60443",
   ]
 }
+
+provider "registry.opentofu.org/sage-bionetworks/synapse" {
+  version     = "0.2.0-alpha.4"
+  constraints = "0.2.0-alpha.4"
+  hashes = [
+    "h1:OuYMn6DzuGv0V4L8GgOABP/G+fa+ZCRucflURjoOPPg=",
+    "h1:gSVo0GAiSzseevypIPefgIbPsozcQDs9D+o6pvZroyI=",
+    "h1:gsKqh+dPcW7ifEFdAU3qe+qtwhMhbsj3Kujm+TK5ot8=",
+    "h1:q8le/2GAPSqBIEKiklCZZARcGJhjqibD0ciDFvs7/N0=",
+  ]
+}

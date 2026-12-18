@@ -1,14 +1,22 @@
-# Each provider bucket (modules/provider-bucket)
+# Each provider bucket and its Synapse project (modules/provider-bucket), made as the bucket's
+# service account through that account's own provider instance
 module "provider_bucket" {
   source   = "./modules/provider-bucket"
   for_each = module.config.buckets
+  providers = {
+    synapse = synapse.service_account[each.value.service_account_id]
+  }
 
   bucket                  = each.key
   service_account_id      = each.value.service_account_id
   owner_ids               = each.value.owner_ids
+  project_name            = each.value.project_name
+  sts_folder              = each.value.sts_folder
+  project_acl             = each.value.project_acl
+  sts_acl                 = each.value.sts_acl
   synapse_aws_account_ids = local.config.SYNAPSE.aws_account_ids
   data_store_tags         = local.config.DATA_STORE_TAGS
-  # The audit trail records the bucket's objects before any grant reaches them
+  # The audit trail records the bucket's objects before any grant or Synapse setup reaches them
   depends_on = [aws_cloudtrail.audit]
 }
 
