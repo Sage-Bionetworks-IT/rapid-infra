@@ -6,8 +6,9 @@
 #   infra/deploy.sh plan <env>     # review the plan it shows, then
 #   infra/deploy.sh apply <env>
 #
-# Both first put the sync function's modules and wheels in build/lambda/<env>/sync/, which
-# infra/pipeline.tf zips. Then:
+# Both first put the functions' bundles in build/lambda/<env>/, which infra/pipeline.tf zips:
+# prepare/, src/lambda_prepare with the rddc-sidecar validator, and sync/, src/lambda_sync with its
+# wheels. Then:
 # plan:
 #   1. Plans into build/<env>/infra.tfplan and shows it. In CI, it also writes the plan to the job
 #      summary and sets the step output changes to true or false
@@ -74,6 +75,11 @@ python3 -m pip install --quiet --no-cache-dir --no-compile --require-hashes --no
 # another Python, such as the apply job's after a long approval wait, would zip differently
 rm -rf "$sync_bundle/home" "$sync_bundle/bin" "$sync_bundle"/*.dist-info/RECORD
 cp src/lambda_sync/*.py "$sync_bundle"
+# Prepare's modules, and the validator's arm64 Linux build, checked against its pinned hash
+prepare_bundle="$PWD/build/lambda/$env_name/prepare"
+rm -rf "$prepare_bundle"
+infra/rddc-sidecar.sh "$prepare_bundle" aarch64-unknown-linux-musl
+cp src/lambda_prepare/*.py "$prepare_bundle"
 
 tofu -chdir=infra init -input=false -reconfigure -lockfile=readonly > /dev/null
 

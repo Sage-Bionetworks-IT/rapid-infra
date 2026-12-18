@@ -7,15 +7,15 @@ Upload a directory of files to a RAPID provider bucket with Synapse STS credenti
 
 Uploads every file under ./my-batch to s3://<bucket>/<sourceId>/<batchId>/<relative path>, the
 RDDC batch location (https://sage-bionetworks.github.io/rddc-model/reference.html#sidecar), and
-leaves out hidden files. ./my-batch/sidecar.json goes last: its arrival indexes the batch into
+leaves out hidden files. ./my-batch/_sidecar.json goes last: its arrival indexes the batch into
 the bucket's Synapse project. Needs edit and delete access to the project's STS folder (syn123),
 which Synapse requires for read-write STS credentials. Logs in with SYNAPSE_AUTH_TOKEN, else
 ~/.synapseConfig.
 
 Uploads never replace a file: each is created only where no object is (If-None-Match: *), as the
 bucket requires. Run again, the command skips the files already in the bucket without sending them,
-the sidecar included, so a batch is indexed once. A folder without a sidecar.json that holds a JSON
-object, with a sidecar.json in a subfolder (which would start a run of its own), or with a file
+the sidecar included, so a batch is indexed once. A folder without a _sidecar.json that holds a JSON
+object, with a _sidecar.json in a subfolder (which would start a run of its own), or with a file
 named owner.txt (which the bucket refuses from any upload), fails before anything is uploaded, as
 does a batch location with an empty path segment, such as <sourceId>//<batchId>, under which the
 sync pipeline indexes no file, or a new file for a batch whose sidecar is in the bucket, which its
@@ -36,7 +36,7 @@ import synapseclient
 from botocore.exceptions import ClientError
 from synapseclient.models import Folder
 
-SIDECAR = "sidecar.json"  # the batch's completion sentinel: its arrival indexes the batch
+SIDECAR = "_sidecar.json"  # the batch's completion sentinel: its arrival indexes the batch
 ACL = "bucket-owner-full-control"  # Synapse's STS credentials require it on every write
 PART_SIZE = 64 * 1024 * 1024  # a larger file goes up in parts of this size
 MAX_PARTS = 10_000  # S3's limit, which a very large file's parts grow to stay under
@@ -69,7 +69,7 @@ def contribute(syn, sts_folder_id: str, local_dir, prefix: str) -> str:
         and p != sidecar
         and not any(part.startswith(".") for part in p.relative_to(local_dir).parts)
     ) + [sidecar]
-    # Each sidecar.json that arrives starts a run of its own folder, so a nested one would index
+    # Each _sidecar.json that arrives starts a run of its own folder, so a nested one would index
     # part of the batch before the rest is uploaded
     nested = [str(p) for p in files[:-1] if p.name == SIDECAR]
     if nested:

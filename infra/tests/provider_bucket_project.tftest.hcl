@@ -29,11 +29,10 @@ variables {
   service_account_id      = "3000001"
   bucket                  = "rapid-test-a"
   owner_ids               = []
-  sidecar_filename        = "sidecar.json"
+  sidecar_filename        = "_sidecar.json"
   project_name            = "RAPID test A"
   sts_folder              = "sts"
   pipeline_roles = {
-    run     = "arn:aws:iam::111111111111:role/rapid-test-sync"
     prepare = "arn:aws:iam::111111111111:role/rapid-test-sync-prepare"
     file    = "arn:aws:iam::111111111111:role/rapid-test-sync-file"
   }

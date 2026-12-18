@@ -6,9 +6,11 @@ variables {
       {
         bucket_name        = "rapid-test-a"
         service_account_id = "3000001"
+        source_id          = "source-a"
+        contributor_id     = "contributor-a"
         synapse_owners     = { team_ids = [1000001], user_ids = [2000001] }
       },
-      { bucket_name = "rapid-test-b", service_account_id = "3000002" },
+      { bucket_name = "rapid-test-b", service_account_id = "3000002", source_id = "source-b", contributor_id = "contributor-b" },
     ]
   }
   template = {
@@ -37,23 +39,27 @@ run "each_bucket_gets_its_service_account_owners_and_project" {
   assert {
     condition = jsonencode(output.buckets) == jsonencode({
       rapid-test-a = {
+        contributor_id     = "contributor-a"
         owner_ids          = ["1000001", "2000001"]
         project_acl        = [{ access_type = ["READ", "DOWNLOAD", "CREATE", "UPDATE"], principal_id = "1000001" }, { access_type = ["READ"], principal_id = "1000002" }]
         project_name       = "RAPID test A"
         service_account_id = "3000001"
+        source_id          = "source-a"
         sts_acl            = [{ access_type = ["READ", "DOWNLOAD", "CREATE", "UPDATE", "DELETE"], principal_id = "1000003" }]
         sts_folder         = "sts"
       }
       rapid-test-b = {
+        contributor_id     = "contributor-b"
         owner_ids          = []
         project_acl        = []
         project_name       = "RAPID test B"
         service_account_id = "3000002"
+        source_id          = "source-b"
         sts_acl            = []
         sts_folder         = "uploads"
       }
     })
-    error_message = "Each bucket must get its service account, owner.txt's teams then users, and its project's name, sts folder and grants"
+    error_message = "Each bucket must get its service account, source, contributor, owner.txt's teams then users, and its project's name, sts folder and grants"
   }
 }
 
@@ -201,7 +207,7 @@ run "a_principal_in_both_acls_is_fine" {
   }
 
   variables {
-    aws      = { BUCKETS = [{ bucket_name = "rapid-test-a", service_account_id = "3000001" }] }
+    aws      = { BUCKETS = [{ bucket_name = "rapid-test-a", service_account_id = "3000001", source_id = "source-a", contributor_id = "contributor-a" }] }
     template = { projects = [{ name = "RAPID test A", bucket = "$ref.BucketName.rapid-test-a", project_acl = { view = { team_ids = [1000001] } }, sts_acl = { edit = { team_ids = [1000001] } } }] }
   }
 

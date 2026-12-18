@@ -82,6 +82,8 @@ output "buckets" {
   value = {
     for name, bs in local.buckets : name => {
       service_account_id = tostring(bs[0].service_account_id)
+      source_id          = bs[0].source_id
+      contributor_id     = bs[0].contributor_id
       # Teams, then users
       owner_ids    = flatten([for kind in ["team", "user"] : [for id in try(bs[0].synapse_owners["${kind}_ids"], []) : tostring(id)]])
       project_name = local.projects[name][0].name

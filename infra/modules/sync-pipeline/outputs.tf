@@ -4,9 +4,8 @@ output "pat_secrets" {
 }
 
 output "roles" {
-  description = "The ARNs of the roles each provider bucket's policy grants S3 access: the run's, Prepare's and Sync's"
+  description = "The ARNs of the roles each provider bucket's policy grants S3 access: Prepare's and Sync's"
   value = {
-    run     = aws_iam_role.state_machine.arn
     prepare = aws_iam_role.function["prepare"].arn
     file    = aws_iam_role.function["sync"].arn
   }

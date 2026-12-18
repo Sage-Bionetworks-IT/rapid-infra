@@ -126,7 +126,7 @@ def batch(tmp_path):
     (tmp_path / "a.txt").write_text("a")
     (tmp_path / "nested" / "b.txt").write_text("b")
     # Smaller than any part size a test sets, so it always goes up in one write
-    (tmp_path / "sidecar.json").write_text("{}")
+    (tmp_path / "_sidecar.json").write_text("{}")
     return tmp_path
 
 
@@ -140,9 +140,9 @@ def test_uploads_every_file_at_its_relative_path_under_the_batch_location_the_si
         "src-1/batch1/a.txt",
         "src-1/batch1/nested/b.txt",
         "src-1/batch1/z.txt",
-        "src-1/batch1/sidecar.json",
+        "src-1/batch1/_sidecar.json",
     ]
-    assert s3.objects["src-1/batch1/sidecar.json"] == b"{}"
+    assert s3.objects["src-1/batch1/_sidecar.json"] == b"{}"
     assert {(bucket, write["ACL"]) for bucket, _, write in s3.uploads} == {("provider-a", STS_ACL)}
 
 
@@ -154,7 +154,7 @@ def test_leaves_out_hidden_files(s3, batch):
     assert [key for _, key, _ in s3.uploads] == [
         "src-1/batch1/a.txt",
         "src-1/batch1/nested/b.txt",
-        "src-1/batch1/sidecar.json",
+        "src-1/batch1/_sidecar.json",
     ]
 
 
@@ -164,8 +164,8 @@ def test_a_missing_folder_fails_before_any_credentials(no_credentials, tmp_path)
 
 
 def test_a_folder_without_a_sidecar_fails_before_any_credentials(no_credentials, batch):
-    (batch / "sidecar.json").unlink()
-    with pytest.raises(ValueError, match="has no sidecar.json"):
+    (batch / "_sidecar.json").unlink()
+    with pytest.raises(ValueError, match="has no _sidecar.json"):
         contribute.contribute(SYN, "syn123", batch, "src-1/batch1")
 
 
@@ -173,7 +173,7 @@ def test_a_folder_without_a_sidecar_fails_before_any_credentials(no_credentials,
 def test_a_sidecar_that_is_not_a_json_object_fails_before_any_credentials(
     no_credentials, batch, body
 ):
-    (batch / "sidecar.json").write_text(body)
+    (batch / "_sidecar.json").write_text(body)
     with pytest.raises(ValueError):
         contribute.contribute(SYN, "syn123", batch, "src-1/batch1")
 
@@ -189,8 +189,8 @@ def test_a_file_named_owner_txt_fails_the_batch_before_any_credentials(no_creden
 
 def test_a_sidecar_in_a_subfolder_fails_the_batch_before_any_credentials(no_credentials, batch):
     # It would start a run of nested/ before the rest of the batch is up
-    (batch / "nested" / "sidecar.json").write_text("{}")
-    with pytest.raises(ValueError, match="rename .*nested/sidecar.json"):
+    (batch / "nested" / "_sidecar.json").write_text("{}")
+    with pytest.raises(ValueError, match="rename .*nested/_sidecar.json"):
         contribute.contribute(SYN, "syn123", batch, "src-1/batch1")
 
 
@@ -221,7 +221,7 @@ def test_run_again_it_skips_the_files_in_the_bucket(s3, batch, capsys):
 
     assert [key for _, key, _ in s3.uploads] == [
         "src-1/batch1/nested/b.txt",
-        "src-1/batch1/sidecar.json",
+        "src-1/batch1/_sidecar.json",
     ]
     assert (
         "skipped s3://provider-a/src-1/batch1/a.txt: it is in the bucket" in capsys.readouterr().out
@@ -229,11 +229,11 @@ def test_run_again_it_skips_the_files_in_the_bucket(s3, batch, capsys):
 
 
 def test_a_new_file_for_a_batch_whose_sidecar_is_in_the_bucket_fails_before_any_upload(s3, batch):
-    for name in ("a.txt", "nested/b.txt", "sidecar.json"):
+    for name in ("a.txt", "nested/b.txt", "_sidecar.json"):
         s3.objects[f"src-1/batch1/{name}"] = (batch / name).read_bytes()
     contribute.contribute(SYN, "syn123", batch, "src-1/batch1")
     (batch / "c.txt").write_text("c, never indexed")
-    with pytest.raises(ValueError, match="has its sidecar.json already"):
+    with pytest.raises(ValueError, match="has its _sidecar.json already"):
         contribute.contribute(SYN, "syn123", batch, "src-1/batch1")
     assert s3.uploads == []
 
@@ -278,7 +278,7 @@ def test_a_large_file_in_the_bucket_is_skipped_before_any_part_is_sent(s3, batch
     contribute.contribute(SYN, "syn123", batch, "src-1/batch1")
 
     assert s3.parts == {}
-    assert "src-1/batch1/sidecar.json" in s3.objects
+    assert "src-1/batch1/_sidecar.json" in s3.objects
 
 
 def test_a_large_file_uploaded_meanwhile_by_another_is_skipped_and_its_parts_abandoned(
@@ -310,7 +310,7 @@ def test_a_write_that_conflicts_on_every_attempt_fails_before_the_sidecar_goes_u
     with pytest.raises(ClientError, match="ConditionalRequestConflict"):
         contribute.contribute(SYN, "syn123", batch, "src-1/batch1")
     # The batch is not indexed while a file is missing
-    assert "src-1/batch1/sidecar.json" not in s3.objects
+    assert "src-1/batch1/_sidecar.json" not in s3.objects
 
 
 def test_a_file_too_large_for_its_parts_gets_larger_parts(s3, batch, monkeypatch):

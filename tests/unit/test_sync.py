@@ -5,7 +5,6 @@ import sync
 
 @pytest.fixture(autouse=True)
 def env(monkeypatch):
-    monkeypatch.setenv("SIDECAR_FILENAME", "sidecar.json")
     monkeypatch.setenv("SYNAPSE_ENDPOINT", "https://repo-prod.prod.sagebase.org")
     sync._reset()
     calls = {"logins": [], "resolve": [], "index": []}
@@ -61,7 +60,7 @@ def test_resolve_storage_signs_in_as_the_buckets_service_account(env):
     prepared = {
         "bucket": "provider-a",
         "prefix": "b/",
-        "sidecar_key": "b/sidecar.json",
+        "sidecar_key": "b/_sidecar.json",
         "project_name": "RAPID A",
         "pat_secret": SECRET,
     }
@@ -95,15 +94,6 @@ def test_indexes_a_file_with_the_given_location(env):
         )
     ]
     assert env["resolve"] == []  # resolved once per execution, not per file
-
-
-@pytest.mark.parametrize(
-    "key, reason",
-    [("b/", "folder marker"), ("b/sidecar.json", "sidecar"), ("b/nested/sidecar.json", "sidecar")],
-)
-def test_skips(env, key, reason):
-    assert sync.handler(_item(key), None) == {"key": key, "status": "skipped", "reason": reason}
-    assert env["index"] == []
 
 
 def test_login_reused_while_warm(env):

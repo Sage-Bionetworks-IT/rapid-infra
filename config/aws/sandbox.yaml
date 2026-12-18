@@ -6,7 +6,6 @@
 AWS_ACCOUNT: "631692904429"
 
 SYNC:
-  sidecar_filename: sidecar.json
   max_concurrency: 5
   tolerated_failure_percentage: 0
   results_retention_days: 7
@@ -19,6 +18,9 @@ BUCKETS:
     # project. Use a token made for the test: the deploy puts it into the account's secret
     # rapid-sandbox-synapse-pat-<user ID>, which stays after the test until it is deleted
     service_account_id: "3324230"  # the user whose token you use
+    # The RDDC source and contributor of the test's sidecars
+    source_id: example-source-sandbox
+    contributor_id: example-contributor-sandbox
     # Synapse teams and users written to owner.txt (the service account is added for you)
     synapse_owners:
       team_ids: [3627882]

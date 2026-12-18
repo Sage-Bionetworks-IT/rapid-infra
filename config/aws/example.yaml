@@ -5,6 +5,8 @@
 BUCKETS:
   - bucket_name: rapid-dev-provider-example  # the S3 bucket's name, globally unique
     service_account_id: "2000003"  # the Synapse service account that sets up the bucket's project
+    source_id: example-source      # the RDDC source: each batch's folder is <source_id>/<batchId>/
+    contributor_id: example-contributor  # the RDDC contributor every sidecar must name
     synapse_owners:                  # the principals in owner.txt, plus the service account
       team_ids: [1000006]            # Synapse team IDs
       user_ids: [2000004]            # Synapse user IDs

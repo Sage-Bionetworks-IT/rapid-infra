@@ -83,15 +83,15 @@
     },
     "SYNC": {
       "title": "Sync",
-      "description": "The sync pipeline, which indexes a batch into its bucket's Synapse project when the batch's sidecar arrives. Each file becomes a Synapse file at the same path as its S3 key, pointing at the S3 object: no data is copied. The pipeline signs in to Synapse as the bucket's service account.",
+      "description": "The sync pipeline, which indexes a batch into its bucket's Synapse project when the batch's sidecar arrives. Each file the sidecar lists becomes a Synapse file at the same path as its S3 key, pointing at the S3 object: no data is copied. The pipeline signs in to Synapse as the bucket's service account.",
       "type": "object",
       "properties": {
         "sidecar_filename": {
           "title": "Sidecar file name",
-          "description": "The completion sentinel: uploading `<folder>/<sidecar_filename>` indexes everything under `<folder>/`. A sidecar at the bucket's root is ignored.",
+          "description": "The name of a batch's RDDC sidecar, which the batch's folder gets last: its arrival indexes the files it lists. A sidecar at the bucket's root is ignored. `_sidecar.json` is the name rddc-sidecar writes.",
           "type": "string",
           "pattern": "^[^/]+$",
-          "default": "sidecar.json"
+          "default": "_sidecar.json"
         },
         "max_concurrency": {
           "title": "Files at once",
@@ -111,7 +111,7 @@
         },
         "results_retention_days": {
           "title": "Results retention",
-          "description": "Days each run's per-file results are kept in the results bucket.",
+          "description": "Days each run's receipt and per-file results are kept in the results bucket.",
           "type": "integer",
           "minimum": 1,
           "default": 90
