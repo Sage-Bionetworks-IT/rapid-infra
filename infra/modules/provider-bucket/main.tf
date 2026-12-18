@@ -6,8 +6,10 @@
 # - the sts folder, empty, with an STS location on the whole bucket as its only upload
 #   destination: its principals with edit and delete access get read-write STS credentials
 #   (upload credentials) for the bucket;
-# - the sharing settings of the project and of the sts folder, exactly project_acl's and
-#   sts_acl's, set once the bucket is the project's upload destination.
+# - the intake-reports folder, where each sync run puts its batch's report;
+# - the sharing settings of the project, the sts folder and the intake-reports folder, exactly
+#   project_acl's, sts_acl's, and project_acl's with report_acl's, set once the bucket is the
+#   project's upload destination.
 #
 # Synapse checks that owner.txt lists the service account when it makes a storage location, so
 # both locations wait for the bucket, its policy and owner.txt, and the project waits for both
@@ -125,9 +127,37 @@ resource "synapse_acl" "sts_folder" {
   }
 }
 
+# Each sync run's report, a RecordSet in Synapse's own storage (src/lambda_sync/report.py)
+resource "synapse_folder" "intake_reports" {
+  name      = "intake-reports"
+  parent_id = synapse_project.this.id
+
+  lifecycle {
+    destroy = false
+  }
+}
+
+# The intake-reports folder's own sharing settings: project_acl's principals, with report_acl's,
+# who see the reports and not the files
+resource "synapse_acl" "intake_reports" {
+  entity_id = synapse_folder.intake_reports.id
+  dynamic "resource_access" {
+    for_each = concat([local.service_account_access], var.report_acl)
+    content {
+      principal_id = resource_access.value.principal_id
+      access_type  = resource_access.value.access_type
+    }
+  }
+  depends_on = [synapse_upload_setting.project]
+
+  lifecycle {
+    destroy = false
+  }
+}
+
 # The project's sharing settings, set only once the bucket is its upload destination, so no
-# upload through Synapse lands outside the bucket, and once the sts folder has its own, so
-# project_acl's principals never inherit access to the sts folder
+# upload through Synapse lands outside the bucket, and once the sts and intake-reports folders
+# have their own, so project_acl's principals never inherit access to the sts folder
 resource "synapse_acl" "project" {
   entity_id = synapse_project.this.id
   dynamic "resource_access" {
@@ -137,7 +167,7 @@ resource "synapse_acl" "project" {
       access_type  = resource_access.value.access_type
     }
   }
-  depends_on = [synapse_upload_setting.project, synapse_acl.sts_folder]
+  depends_on = [synapse_upload_setting.project, synapse_acl.sts_folder, synapse_acl.intake_reports]
 
   lifecycle {
     destroy = false

@@ -20,6 +20,8 @@ variable "buckets" {
     service_account_id = string
     source_id          = string
     contributor_id     = string
+    # The IDs of each notify list
+    notify = object({ contributors = list(string), failure = list(string), success = list(string) })
   }))
 }
 

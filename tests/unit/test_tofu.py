@@ -400,10 +400,12 @@ def test_each_sharing_setting_waits_for_the_bucket_to_be_the_upload_destination(
     }
     # No upload through Synapse lands outside the bucket once anyone else has access
     assert depends["synapse_acl.sts_folder"] == ["synapse_upload_setting.project"]
-    # project_acl's principals never inherit access to the sts folder
+    assert depends["synapse_acl.intake_reports"] == ["synapse_upload_setting.project"]
+    # project_acl's principals never inherit access to the sts or intake-reports folder
     assert depends["synapse_acl.project"] == [
         "synapse_upload_setting.project",
         "synapse_acl.sts_folder",
+        "synapse_acl.intake_reports",
     ]
     # Only sts_acl's principals ever get upload credentials
     assert depends["synapse_upload_setting.sts"] == ["synapse_acl.sts_folder"]
@@ -412,7 +414,11 @@ def test_each_sharing_setting_waits_for_the_bucket_to_be_the_upload_destination(
 def test_the_service_account_is_each_acls_administrator(synapse_plan):
     resources = synapse_plan["planned_values"]["root_module"]["resources"]
     acls = [r for r in resources if r["type"] == "synapse_acl"]
-    assert {a["address"] for a in acls} == {"synapse_acl.project", "synapse_acl.sts_folder"}
+    assert {a["address"] for a in acls} == {
+        "synapse_acl.project",
+        "synapse_acl.sts_folder",
+        "synapse_acl.intake_reports",
+    }
     for acl in acls:
         access = {a["principal_id"]: a["access_type"] for a in acl["values"]["resource_access"]}
         assert sorted(access["3000001"]) == sorted(ADMIN), acl["address"]

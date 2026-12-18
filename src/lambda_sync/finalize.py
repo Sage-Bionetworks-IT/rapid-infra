@@ -1,12 +1,19 @@
 """
 Last step of every sync run that Prepare did not find busy: the receipt's rows completed with
-each file's result, the run's provenance activity deleted when no file is linked to it, and the
-run's outcome.
+each file's result, the run's provenance activity deleted when no file is linked to it, the
+run's report published to Synapse with a message about it (report.py), and its outcome in
+runs/<run ID>/outcome.json.
 
 Input:  the run's state: Prepare's run context, "storage" from ResolveStorage, "uploader" from
         WaitForSubmitter, and "error" ({"Error", "Cause"}) when a later step failed and was
         caught
 Output: {"outcome": "SUCCEEDED" | "SUCCEEDED_WITH_FINDINGS" | "FAILED"}
+
+Every run with storage, rejected and failed ones included, publishes its report, signed in as the
+bucket's service account. A run without storage (ResolveStorage failed) has no project to report
+to, and an error while publishing is logged: either run is FAILED, and still writes outcome.json.
+A message that cannot be sent is logged, and leaves the outcome as it is. outcome.json is for the
+run explorer: no run reads an earlier run's.
 """
 
 import json
@@ -17,7 +24,8 @@ import posixpath
 import boto3
 from synapseclient.core.async_utils import wrap_async_to_sync
 
-from sync import sign_in
+import report
+from sync import _reset, sign_in
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
@@ -32,9 +40,12 @@ NOT_PROCESSED = {"status": "ERROR", "message": "not processed"}
 
 def handler(event, _context):
     rows = report_rows(event)
-    if activity_id := event.get("storage", {}).get("activity_id"):
-        delete_unused_activity(sign_in(event["pat_secret"]), activity_id)
-    result = {"outcome": outcome(rows, rejected=event["rejected"], failed="error" in event)}
+    failed = "error" in event
+    published = _publish(event, rows, failed=failed) if "storage" in event else None
+    result = {
+        "outcome": outcome(rows, rejected=event["rejected"], failed=failed or published is None)
+    }
+    write_outcome(event, rows, result["outcome"], published)
     logger.info(json.dumps({"event": "run_finalized", "run_id": event["run_id"], **result}))
     return result
 
@@ -55,6 +66,51 @@ def report_rows(event: dict) -> list:
         message = "CloudTrail names no Synapse user as the uploader of the sidecar"
         rows.insert(0, {"relativePath": sidecar, "status": "UPLOADER_UNKNOWN", "message": message})
     return rows
+
+
+def _publish(event: dict, rows: list, *, failed: bool) -> dict | None:
+    """
+    Delete the run's activity if no file is linked to it, publish the report, then message its
+    outcome: what was published, or None after an error before the report was published. Each
+    error is logged; a message's leaves the report published.
+    """
+    try:
+        syn = sign_in(event["pat_secret"])
+        if activity_id := event["storage"]["activity_id"]:
+            delete_unused_activity(syn, activity_id)
+        record_set = report.store_report(syn, event, rows)
+    except Exception:
+        _reset()
+        logger.exception(json.dumps({"event": "report_failed", "run_id": event["run_id"]}))
+        return None
+    published = {"record_set_id": record_set.id, "record_set_version": record_set.version_number}
+    line = {"event": "report_published", **published}
+    try:
+        run_outcome = outcome(rows, rejected=event["rejected"], failed=failed)
+        line["recipients"] = report.send_message(syn, event, run_outcome, record_set.id)
+    except Exception:
+        _reset()
+        logger.exception(json.dumps({"event": "message_failed", "run_id": event["run_id"]}))
+    logger.info(json.dumps(line))
+    return published
+
+
+def write_outcome(event: dict, rows: list, run_outcome: str, published: dict | None) -> None:
+    """runs/<run ID>/outcome.json in the results bucket, which the run explorer reads."""
+    record = {
+        **{k: event[k] for k in ("run_id", "bucket", "prefix", "batch_id", "rejected")},
+        "outcome": run_outcome,
+        "submitted_by": event.get("uploader", {}).get("submitted_by"),
+        "activity_id": event.get("storage", {}).get("activity_id"),
+        "published": published,
+        "rows": rows,
+    }
+    s3.put_object(
+        Bucket=RESULTS_BUCKET,
+        Key=f"runs/{event['run_id']}/outcome.json",
+        Body=json.dumps(record).encode(),
+        ContentType="application/json",
+    )
 
 
 def delete_unused_activity(syn, activity_id: str) -> None:
