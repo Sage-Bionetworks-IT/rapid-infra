@@ -3,12 +3,35 @@
 
 mock_provider "aws" {}
 
+mock_provider "synapse" {
+  mock_resource "synapse_storage_location" {
+    defaults = {
+      created_by = "3000001"
+      id         = "42"
+    }
+  }
+  mock_resource "synapse_project" {
+    defaults = {
+      id = "syn100"
+    }
+  }
+  mock_resource "synapse_folder" {
+    defaults = {
+      id = "syn101"
+    }
+  }
+}
+
 variables {
   data_store_tags         = { VantaContainsUserData = "true" }
   synapse_aws_account_ids = ["325565585839", "222222222222"]
   service_account_id      = "3000001"
   bucket                  = "rapid-test-a"
   owner_ids               = ["1000001", "2000001"]
+  project_name            = "RAPID test A"
+  sts_folder              = "sts"
+  project_acl             = []
+  sts_acl                 = []
 }
 
 run "owner_txt_lists_the_owners_then_the_service_account" {

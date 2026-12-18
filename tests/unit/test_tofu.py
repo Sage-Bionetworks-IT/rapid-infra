@@ -1,9 +1,11 @@
 """
 The OpenTofu root module, infra/, through the plans its tofu tests make: every resource is kept
-when config drops it, the bucket policies, the order AWS needs, and the state's encryption.
+when config drops it, the bucket policies, the order AWS and Synapse need, the Synapse ACLs and
+providers, and the pins of the Synapse provider and of the state's encryption.
 
-Needs tofu (the version in infra/versions.tf) on PATH: the tests run `tofu test` with mock
-providers, which needs no credentials.
+Needs tofu (the version in infra/versions.tf) on PATH, and TF_CLI_CONFIG_FILE from
+infra/synapse-provider.sh: the tests run `tofu test` with mock providers, which needs no
+credentials.
 """
 
 import fnmatch
@@ -17,6 +19,17 @@ import pytest
 from tests.conftest import ROOT
 
 INFRA = ROOT / "infra"
+# The admin level's access types
+ADMIN = [
+    "READ",
+    "DOWNLOAD",
+    "CREATE",
+    "UPDATE",
+    "DELETE",
+    "CHANGE_PERMISSIONS",
+    "CHANGE_SETTINGS",
+    "MODERATE",
+]
 RESOURCE = re.compile(r'^resource\s+"([^"]+)"\s+"([^"]+)"\s*\{', re.MULTILINE)
 
 
@@ -47,7 +60,7 @@ def test_every_resource_is_kept_when_config_drops_it():
 
 
 def _tofu(*args: str) -> subprocess.CompletedProcess:
-    # The tests' environment, which the backend reads before any run
+    # The tests' environment, which the backend and the Synapse providers read before any run
     env = {**os.environ, "TF_VAR_env": "test", "TF_VAR_config_dir": "tests/config"}
     return subprocess.run(
         ["tofu", *args], cwd=INFRA, env=env, capture_output=True, text=True, check=False
@@ -72,7 +85,10 @@ def plans() -> dict:
 
 @pytest.fixture(scope="module")
 def bucket_plan() -> dict:
-    """A plan of modules/provider-bucket's tests (tests/provider_bucket.tftest.hcl)."""
+    """
+    A plan of modules/provider-bucket's tests (tests/provider_bucket.tftest.hcl), with the Synapse
+    provider from infra/synapse-provider.sh's mirror, which TF_CLI_CONFIG_FILE names.
+    """
     return _test_plans("tests/provider_bucket.tftest.hcl")[
         "owner_txt_lists_the_owners_then_the_service_account"
     ]
@@ -85,7 +101,7 @@ def _actions(plan: dict) -> dict:
 def test_a_dropped_bucket_is_forgotten(plans):
     actions = _actions(plans["bucket_b_dropped"])
     assert not [address for address, act in actions.items() if "delete" in act]
-    # Its bucket, policy and owner.txt are kept in AWS
+    # Its bucket, policy, owner.txt and project are kept in AWS and Synapse
     module = [a for a in actions if a.startswith('module.provider_bucket["rapid-test-b"]')]
     assert module and {a: actions[a] for a in module} == {a: ["forget"] for a in module}
 
@@ -107,7 +123,7 @@ def _depends(plan: dict) -> dict:
     return depends
 
 
-def test_owner_txt_is_written_only_once_the_bucket_policy_is(bucket_plan):
+def test_a_project_is_made_only_once_its_bucket_and_storage_locations_are(bucket_plan):
     depends = _depends(bucket_plan)
     # S3 refuses a public statement until Block Public Access is on
     assert depends["module.provider_bucket.aws_s3_bucket_policy.this"] == [
@@ -115,6 +131,17 @@ def test_owner_txt_is_written_only_once_the_bucket_policy_is(bucket_plan):
     ]
     # The policy keeps Synapse's accounts from writing owner.txt
     assert depends["aws_s3_object.owner_txt"] == ["module.provider_bucket"]
+    # Synapse reads owner.txt, through the policy's grant, when it makes a storage location
+    for location in ("synapse_storage_location.bucket", "synapse_storage_location.sts"):
+        assert depends[location] == ["module.provider_bucket", "aws_s3_object.owner_txt"]
+    # No project without the S3 side and both its locations, so none without its upload
+    # destination
+    assert depends["synapse_project.this"] == [
+        "module.provider_bucket",
+        "aws_s3_object.owner_txt",
+        "synapse_storage_location.bucket",
+        "synapse_storage_location.sts",
+    ]
 
 
 def test_each_resource_waits_for_what_aws_needs_first(plans):
@@ -234,6 +261,22 @@ def test_every_bucket_is_a_hardened_bucket():
     assert buckets == ["infra/modules/hardened-bucket/main.tf"]
 
 
+def test_every_synapse_resource_uses_its_service_accounts_provider():
+    # Only modules/provider-bucket, which buckets.tf hands one service account's provider, makes
+    # Synapse resources: none falls back to a provider without a token or allowed_user_ids
+    synapse = {
+        path.relative_to(ROOT).as_posix()
+        for path in (ROOT / "infra").rglob("*.tf")
+        if ".terraform" not in path.parts
+        for m in RESOURCE.finditer(path.read_text())
+        if m[1].startswith("synapse_")
+    }
+    assert synapse == {"infra/modules/provider-bucket/main.tf"}
+    providers = (ROOT / "infra" / "providers.tf").read_text()
+    assert "auth_token       = var.synapse_tokens[each.key]" in providers
+    assert "allowed_user_ids = [each.key]" in providers
+
+
 def test_every_state_and_plan_is_encrypted_with_the_bootstraps_key():
     versions = (ROOT / "infra" / "versions.tf").read_text()
     alias = (ROOT / "infra" / "state.yaml").read_text()
@@ -257,3 +300,52 @@ def test_the_owner_file_deny_covers_exactly_the_keys_synapse_reads_owners_from(b
 
     assert denied("owner.txt") and denied("study/owner.txt") and denied("a/b/owner.txt")
     assert not denied("study_owner.txt") and not denied("study/owner.txt.bak")
+
+
+def test_the_synapse_provider_build_is_the_version_the_root_requires_and_locks():
+    build = (ROOT / "infra" / "synapse-provider.sh").read_text()
+    (version,) = re.findall(r"^version=(\S+)$", build, re.M)
+    assert re.search(r"^commit=[0-9a-f]{40}$", build, re.M)
+    versions = (ROOT / "infra" / "versions.tf").read_text()
+    assert f'version = "= {version}"' in versions
+    lock = (ROOT / "infra" / ".terraform.lock.hcl").read_text()
+    synapse = lock[lock.index('provider "registry.opentofu.org/sage-bionetworks/synapse"') :]
+    assert f'version     = "{version}"' in synapse
+    # linux_amd64 for CI, linux_arm64 for an arm64 dev container, darwin_arm64 and darwin_amd64
+    # for Apple silicon and Intel Macs
+    assert len(re.findall(r'"h1:', synapse)) == 4
+
+
+@pytest.fixture(scope="module")
+def synapse_plan() -> dict:
+    """
+    A plan of modules/provider-bucket's Synapse tests (tests/provider_bucket_project.tftest.hcl),
+    with the provider from infra/synapse-provider.sh's mirror, which TF_CLI_CONFIG_FILE names.
+    """
+    plans = _test_plans("tests/provider_bucket_project.tftest.hcl")
+    return plans["each_sharing_setting_is_its_configs_plus_the_service_account_as_administrator"]
+
+
+def test_each_sharing_setting_waits_for_the_bucket_to_be_the_upload_destination(synapse_plan):
+    depends = {
+        r["address"]: r.get("depends_on")
+        for r in synapse_plan["configuration"]["root_module"]["resources"]
+    }
+    # No upload through Synapse lands outside the bucket once anyone else has access
+    assert depends["synapse_acl.sts_folder"] == ["synapse_upload_setting.project"]
+    # project_acl's principals never inherit access to the sts folder
+    assert depends["synapse_acl.project"] == [
+        "synapse_upload_setting.project",
+        "synapse_acl.sts_folder",
+    ]
+    # Only sts_acl's principals ever get upload credentials
+    assert depends["synapse_upload_setting.sts"] == ["synapse_acl.sts_folder"]
+
+
+def test_the_service_account_is_each_acls_administrator(synapse_plan):
+    resources = synapse_plan["planned_values"]["root_module"]["resources"]
+    acls = [r for r in resources if r["type"] == "synapse_acl"]
+    assert {a["address"] for a in acls} == {"synapse_acl.project", "synapse_acl.sts_folder"}
+    for acl in acls:
+        access = {a["principal_id"]: a["access_type"] for a in acl["values"]["resource_access"]}
+        assert sorted(access["3000001"]) == sorted(ADMIN), acl["address"]

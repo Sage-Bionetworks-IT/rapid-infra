@@ -5,7 +5,10 @@
     "ghcr.io/devcontainers/features/python:1.6.3": {
       "version": "3.13"
     },
-    "ghcr.io/devcontainers/features/aws-cli:1": {}
+    "ghcr.io/devcontainers/features/aws-cli:1": {},
+    "ghcr.io/devcontainers/features/go:1": {
+      "version": "1.25.8"
+    }
   },
   "postCreateCommand": "./tools/setup.sh",
   "shutdownAction": "stopContainer"

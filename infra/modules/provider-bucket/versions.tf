@@ -7,5 +7,8 @@ terraform {
       source  = "hashicorp/aws"
       version = ">= 6.0"
     }
+    synapse = {
+      source = "Sage-Bionetworks/synapse"
+    }
   }
 }

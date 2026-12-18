@@ -43,15 +43,23 @@ jobs:
         with:
           tofu_version_file: .opentofu-version
           tofu_wrapper: false
+      # The Synapse provider, built from its repository at the pinned commit
+      # (infra/synapse-provider.sh) with the Go of its go.mod
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # v6.5.0
+        with:
+          go-version: "1.25.8"
+          cache: false
       # The root's providers, checked against its lock file's hashes (and the signatures of the
       # registry's), then its tests with mock providers: no credentials, no state. The backend
-      # reads env and config_dir before any test does
+      # and the Synapse providers read env and config_dir before any test does
       - name: tofu validate and test
         env:
           OPENTOFU_ENFORCE_GPG_VALIDATION: "true"
           TF_VAR_env: test
           TF_VAR_config_dir: tests/config
         run: |
+          eval "$(infra/synapse-provider.sh build/providers)"
+          echo "TF_CLI_CONFIG_FILE=$TF_CLI_CONFIG_FILE" >> "$GITHUB_ENV"
           tofu -chdir=infra init -backend=false -input=false -lockfile=readonly
           tofu -chdir=infra validate
           tofu -chdir=infra test
