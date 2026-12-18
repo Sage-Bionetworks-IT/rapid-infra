@@ -20,7 +20,7 @@ import finalize
 import prepare
 import sync
 import uploader
-from tests.unit.fakes import FakeS3, client_error
+from tests.unit.fakes import FakeS3
 from tests.unit.test_prepare import CONFIG, PREFIX, SIDECAR, FakeSSM, batch  # noqa: F401
 from tests.unit.test_tofu import _test_plans
 from tests.unit.test_uploader import STS_ARN, FakeLogs, _event
@@ -109,22 +109,13 @@ def choose(state, data):
 
 
 class Pipeline:
-    """
-    Executions of the state machine over the fakes. It is also Prepare's Step Functions client: an
-    execution is RUNNING until its walk ends.
-    """
+    """Executions of the state machine over the fakes."""
 
     def __init__(self, machine, s3):
         (self.definition, self.functions), self.s3 = machine, s3
-        self.statuses = {}  # execution ARN → status
         # The names of Task states whose function raises instead of running
         self.failing = set()
         self._runs = itertools.count(1)
-
-    def describe_execution(self, executionArn):
-        if executionArn not in self.statuses:
-            raise client_error("ExecutionDoesNotExist")
-        return {"status": self.statuses[executionArn]}
 
     def run(self, key=SIDECAR):
         """An execution of S3's event of the sidecar at key: its run ID, status and states."""
@@ -133,12 +124,10 @@ class Pipeline:
         context = {"Execution": {"Id": arn, "Name": run_id, "StartTime": STARTED}}
         detail = {"bucket": {"name": "provider-a"}, "object": {"key": key}, "request-id": REQUEST}
         execution = {"run_id": run_id, "states": [], "status": "SUCCEEDED"}
-        self.statuses[arn] = "RUNNING"
         try:
             self._walk(self.definition, detail, context, execution["states"])
         except StatesError as e:
             execution.update(status="FAILED", error=e.error, cause=e.cause)
-        self.statuses[arn] = execution["status"]
         return execution
 
     def outcome(self, execution):
@@ -251,7 +240,6 @@ def pipeline(machine, monkeypatch, validator, batch):  # noqa: F811
     for module in (prepare, finalize):
         monkeypatch.setattr(module, "s3", s3)
     monkeypatch.setattr(prepare, "ssm", FakeSSM())
-    monkeypatch.setattr(prepare, "sfn", pipeline)
     monkeypatch.setattr(uploader, "logs", logs)
 
     def index_file(syn, **kwargs):
@@ -282,7 +270,7 @@ def _statuses(outcome):
     return {row["relativePath"]: row["status"] for row in outcome["rows"]}
 
 
-def test_a_valid_batch_registers_every_file_as_its_uploader_and_releases_the_lock(pipeline, capsys):
+def test_a_valid_batch_registers_every_file_as_its_uploader_and_claims_the_batch(pipeline, capsys):
     execution = pipeline.run()
     assert execution["states"] == [
         "Prepare", "CheckBusy", "ResolveStorage", "CheckRejected", "WaitForSubmitter",
@@ -295,7 +283,8 @@ def test_a_valid_batch_registers_every_file_as_its_uploader_and_releases_the_loc
     )  # fmt: skip
     assert [f["annotations"]["submittedBy"] for f in pipeline.synapse["indexed"]] == ["7000001"] * 2
     assert pipeline.synapse["messages"] == ["SUCCEEDED"]
-    assert LOCK not in pipeline.s3.objects
+    run = "arn:aws:states:us-east-1:111111111111:execution:rapid-test-sync:run-1"
+    assert pipeline.s3.json(*LOCK) == {"execution_arn": run}
     line = json.loads(capsys.readouterr().out)
     assert (line["event"], line["run_id"], line["Outcome"], line["Files"]) == (
         "run_finalized", "run-1", "SUCCEEDED", 2,
@@ -315,9 +304,8 @@ def test_a_rejected_batch_registers_nothing_and_reports_every_issue(pipeline):
     assert pipeline.synapse["indexed"] == []
 
 
-def test_a_batch_another_running_run_holds_ends_the_run_at_once(pipeline):
+def test_a_batch_another_run_claimed_ends_the_run_at_once(pipeline):
     holder = "arn:aws:states:us-east-1:111111111111:execution:rapid-test-sync:run-0"
-    pipeline.statuses[holder] = "RUNNING"
     pipeline.s3.objects[LOCK] = json.dumps({"execution_arn": holder}).encode()
     execution = pipeline.run()
     assert execution["states"] == ["Prepare", "CheckBusy", "BatchBusy"]
@@ -335,7 +323,6 @@ def test_a_caught_error_at_any_stage_fails_the_run_with_finalizes_cause(pipeline
     assert outcome["cause"].startswith(caught)
     # A run without storage has no project to report to
     assert len(pipeline.synapse["reports"]) == (stage != "ResolveStorage")
-    assert LOCK not in pipeline.s3.objects
 
 
 def test_an_unknown_uploader_is_a_finding_on_the_sidecars_row(pipeline):

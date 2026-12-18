@@ -54,7 +54,8 @@ variables {
     sync     = { path = "tests/lambda.zip", hash = "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=" }
     explorer = { path = "tests/lambda.zip", hash = "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=" }
   }
-  data_store_tags = { VantaContainsUserData = "true" }
+  data_store_tags        = { VantaContainsUserData = "true" }
+  spans_log_group_exists = true
 }
 
 run "each_bucket_signs_in_as_its_service_account_from_its_own_secret" {
@@ -95,8 +96,8 @@ run "each_function_reads_only_what_its_step_needs" {
     source = "./modules/sync-pipeline"
   }
 
-  # Each bucket's policy (modules/provider-bucket) gives Prepare its sidecars and listing, and Sync
-  # its objects
+  # Each bucket's policy (modules/provider-bucket) gives Prepare its sidecars and listing, and no
+  # other function an object
   assert {
     condition = jsondecode(aws_iam_role_policy.function["prepare"].policy).Statement == [
       {
@@ -107,9 +108,8 @@ run "each_function_reads_only_what_its_step_needs" {
       { Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject"], Resource = "arn:aws:s3:::rapid-test-sync-results-111111111111/locks/*" },
       { Effect = "Allow", Action = "s3:PutObject", Resource = "arn:aws:s3:::rapid-test-sync-results-111111111111/runs/*" },
       { Effect = "Allow", Action = "s3:ListBucket", Resource = "arn:aws:s3:::rapid-test-sync-results-111111111111" },
-      { Effect = "Allow", Action = "states:DescribeExecution", Resource = "arn:aws:states:us-east-1:111111111111:execution:rapid-test-sync:*" },
     ]
-    error_message = "Prepare must read the buckets' parameters, take the batches' locks, write runs/, and ask whether a lock's run is running"
+    error_message = "Prepare must read the buckets' parameters, claim the batches, and write runs/, only"
   }
   assert {
     condition = jsondecode(aws_iam_role_policy.function["finalize"].policy).Statement == [
@@ -118,11 +118,10 @@ run "each_function_reads_only_what_its_step_needs" {
         Action   = ["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue"]
         Resource = "arn:aws:secretsmanager:us-east-1:111111111111:secret:rapid-test-synapse-pat-*"
       },
-      { Effect = "Allow", Action = ["s3:GetObject", "s3:DeleteObject"], Resource = "arn:aws:s3:::rapid-test-sync-results-111111111111/locks/*" },
       { Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject"], Resource = "arn:aws:s3:::rapid-test-sync-results-111111111111/runs/*" },
       { Effect = "Allow", Action = "s3:ListBucket", Resource = "arn:aws:s3:::rapid-test-sync-results-111111111111" },
     ]
-    error_message = "Finalize must read the token secrets, read and write runs/, and release the batches' locks, only"
+    error_message = "Finalize must read the token secrets, and read and write runs/, only"
   }
   assert {
     condition = jsondecode(aws_iam_role_policy.function["wait_for_submitter"].policy).Statement == [{
@@ -200,17 +199,36 @@ run "each_run_function_sends_its_spans_to_xray_which_keeps_them_365_days" {
     error_message = "Each run function, and not the explorer, must trace under its own name"
   }
   assert {
-    condition = alltrue([
-      for k, f in aws_lambda_function.function : lookup(f.environment[0].variables, "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "https://xray.us-east-1.amazonaws.com/v1/traces") == "https://xray.us-east-1.amazonaws.com/v1/traces"
-    ]) && keys(aws_iam_role_policy_attachment.function_traces) == ["finalize", "prepare", "resolve_storage", "sync", "wait_for_submitter"]
+    condition = {
+      for k, f in aws_lambda_function.function : k => lookup(f.environment[0].variables, "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "")
+      } == {
+      for k in keys(aws_lambda_function.function) : k => k == "explorer" ? "" : "https://xray.us-east-1.amazonaws.com/v1/traces"
+    } && keys(aws_iam_role_policy_attachment.function_traces) == ["finalize", "prepare", "resolve_storage", "sync", "wait_for_submitter"]
     error_message = "Each run function must send its spans to the region's X-Ray OTLP endpoint, which its role may write to"
   }
   assert {
     condition = (
-      aws_cloudwatch_log_group.spans.retention_in_days == 365 &&
+      aws_cloudwatch_log_group.spans[0].retention_in_days == 365 &&
       aws_xray_trace_segment_destination.transaction_search.destination == "CloudWatchLogs"
     )
     error_message = "Transaction Search must keep every span in aws/spans for 365 days, as Vanta requires"
+  }
+}
+
+run "an_account_without_aws_spans_turns_transaction_search_on_and_leaves_aws_spans_to_x_ray" {
+  command = plan
+
+  module {
+    source = "./modules/sync-pipeline"
+  }
+
+  variables {
+    spans_log_group_exists = false
+  }
+
+  assert {
+    condition     = length(aws_cloudwatch_log_group.spans) == 0 && aws_xray_trace_segment_destination.transaction_search.destination == "CloudWatchLogs"
+    error_message = "A deploy must turn Transaction Search on, and make no aws/spans, a name only X-Ray may make"
   }
 }
 
@@ -286,7 +304,7 @@ run "a_run_maps_over_the_files_prepare_lists_then_finalizes" {
         { ErrorEquals = ["States.ALL"], ResultPath = "$.error", Next = "Finalize" }
       ]
     ])
-    error_message = "A failed step after Prepare must go to Finalize, which releases the lock"
+    error_message = "A failed step after Prepare must go to Finalize"
   }
   assert {
     condition = jsondecode(aws_sfn_state_machine.sync.definition).States.SyncFiles.ItemReader == {
@@ -340,6 +358,18 @@ run "a_run_maps_over_the_files_prepare_lists_then_finalizes" {
       for s in jsondecode(aws_iam_role_policy.state_machine.policy).Statement : !contains(flatten([s.Action]), "s3:ListBucket")
     ])
     error_message = "A run must list a bucket only through that bucket's policy (modules/provider-bucket)"
+  }
+  assert {
+    condition = !anytrue([
+      for r in jsondecode(aws_iam_role_policy.state_machine.policy).Statement[0].Resource : strcontains(r, "explorer")
+    ])
+    error_message = "A run must not invoke the run explorer"
+  }
+  assert {
+    condition = jsondecode(aws_sfn_state_machine.sync.definition).States.Prepare.Retry[1] == {
+      ErrorEquals = ["InvalidSidecarError"], MaxAttempts = 0
+    }
+    error_message = "An event of no sidecar must fail Prepare at once, which another error retries"
   }
 }
 

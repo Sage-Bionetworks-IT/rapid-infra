@@ -34,7 +34,7 @@ OUTCOMES = {
 # The label and help of each state of a run that has no outcome, from its execution
 STATES = {
     "RUNNING": ("Running", "The execution is still running."),
-    "BUSY": ("Busy", "Another run held the batch's lock, so this run ended at once (BatchBusy)."),
+    "BUSY": ("Busy", "Another run claimed the batch, so this run ended at once (BatchBusy)."),
     "ABORTED": ("Aborted", "The execution was stopped before Finalize: it has no outcome record."),
     "TIMED_OUT": ("Timed out", "The execution ran past its 24-hour timeout before Finalize."),
 }
@@ -237,12 +237,10 @@ def event_text(line: dict) -> str:
         return f"{get('files')} files from {get('first_key')}: {error_text(line)}"
     if event == "file_sync":
         return f"{get('key')}: {get('error') or get('message')}"
-    if event == "lock_taken_over":
-        return f"took over the lock from {get('holder')}"
     if event == "report_failed":
         return "report not published: its traceback is in Finalize's log"
     if event == "batch_busy":
-        return "another run held it"
+        return "another run claimed it"
     return json.dumps({k: v for k, v in line.items() if k != "time"}, default=str)
 
 
@@ -291,7 +289,7 @@ def reason(run: dict) -> str:
     """A run's one-line reason: its cause, its rejection's first issue, or its findings."""
     record, state, counts, own = run["record"], run["state"], run["counts"], run["sidecar"]
     if state in ("RUNNING", "BUSY"):
-        return "running" if state == "RUNNING" else "another run held the batch's lock"
+        return "running" if state == "RUNNING" else "another run claimed the batch"
     if record.get("rejected"):
         return f"rejected: {run['issues'][0]}" if run["issues"] else "rejected"
     if state == "FAILED" or run["status"] != "SUCCEEDED":
@@ -462,12 +460,16 @@ class Page:
         uploader, submitted_by = run["record"].get("uploader"), run["record"].get("submitted_by")
         label, help_text = UPLOADERS.get(uploader, ("not known", "The run has no outcome record."))
         who = esc(submitted_by) if submitted_by else f"unknown: {esc(help_text)}"
-        locks = [e for e in run["events"] if e["event"] in ("lock_taken_over", "batch_busy")]
-        lock = esc(event_text(locks[0]) if locks else "taken; no other run held it")
+        events = {e["event"] for e in run["events"]}
+        claim = (
+            "another run claimed it"
+            if "batch_busy" in events
+            else "this run's" if "batch_prepared" in events else "not known: Prepare did not finish"
+        )
         pairs = [
             ("submitted_by", "The Synapse user whose upload session wrote the sidecar", who),
             ("Uploader", help_text, esc(label)),
-            ("Lock", "The batch folder's lock: one run of a batch at a time", lock),
+            ("Claim", "The batch folder's claim: its first run is its only one", esc(claim)),
         ]
         return section("Who sent it", pairs)
 

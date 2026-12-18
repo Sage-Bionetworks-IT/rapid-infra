@@ -22,7 +22,9 @@ variables {
           edit = { team_ids = [1000001] }
           view = { user_ids = [1000002] }
         }
-        sts_acl = { edit_delete = { team_ids = [1000003] } }
+        sts_acl    = { edit_delete = { team_ids = [1000003] } }
+        report_acl = { download = { user_ids = [1000002] } }
+        notify     = { failure = { user_ids = [2000001], team_ids = [1000001] } }
       },
       { name = "RAPID test B", bucket = "$ref.BucketName.rapid-test-b", sts_folder = "uploads" },
     ]
@@ -43,8 +45,8 @@ run "each_bucket_gets_its_service_account_owners_and_project" {
         owner_ids          = ["1000001", "2000001"]
         project_acl        = [{ access_type = ["READ", "DOWNLOAD", "CREATE", "UPDATE"], principal_id = "1000001" }, { access_type = ["READ"], principal_id = "1000002" }]
         project_name       = "RAPID test A"
-        notify             = { contributors = [], failure = [], success = [] }
-        report_acl         = [{ access_type = ["READ", "DOWNLOAD", "CREATE", "UPDATE"], principal_id = "1000001" }, { access_type = ["READ"], principal_id = "1000002" }]
+        notify             = { contributors = [], failure = ["1000001", "2000001"], success = [] }
+        report_acl         = [{ access_type = ["READ", "DOWNLOAD", "CREATE", "UPDATE"], principal_id = "1000001" }, { access_type = ["READ", "DOWNLOAD"], principal_id = "1000002" }]
         service_account_id = "3000001"
         source_id          = "source-a"
         sts_acl            = [{ access_type = ["READ", "DOWNLOAD", "CREATE", "UPDATE", "DELETE"], principal_id = "1000003" }]
@@ -63,7 +65,7 @@ run "each_bucket_gets_its_service_account_owners_and_project" {
         sts_folder         = "uploads"
       }
     })
-    error_message = "Each bucket must get its service account, source, contributor, owner.txt's teams then users, and its project's name, sts folder and grants"
+    error_message = "Each bucket must get its service account, source, contributor, owner.txt's teams then users, and its project's name, sts folder, grants (report_acl's at each principal's higher level) and notify lists (teams, then users)"
   }
 }
 
@@ -235,6 +237,23 @@ run "notify_lists_of_more_than_50_ids_stop_the_plan" {
       bucket = "$ref.BucketName.rapid-test-a"
       notify = { failure = { user_ids = range(2000001, 2000041) }, success = { team_ids = range(1000001, 1000012) } }
     }] }
+  }
+
+  expect_failures = [output.buckets]
+}
+
+run "a_source_id_that_names_a_folder_the_deploy_makes_stops_the_plan" {
+  command = plan
+
+  module {
+    source = "./modules/config"
+  }
+
+  variables {
+    aws = { BUCKETS = [
+      { bucket_name = "rapid-test-a", service_account_id = "3000001", source_id = "intake-reports", contributor_id = "c" },
+      { bucket_name = "rapid-test-b", service_account_id = "3000002", source_id = "uploads", contributor_id = "c" },
+    ] }
   }
 
   expect_failures = [output.buckets]

@@ -79,7 +79,7 @@ bundle() {
 }
 sync_bundle="$PWD/build/lambda/$env_name/sync"
 bundle "$sync_bundle" src/lambda_sync
-# Prepare's, with the validator's arm64 Linux build, checked against its pinned hash
+# Prepare's bundle, with the validator's arm64 Linux build, checked against its pinned hash
 prepare_bundle="$PWD/build/lambda/$env_name/prepare"
 bundle "$prepare_bundle" src/lambda_prepare
 infra/rddc-sidecar.sh "$prepare_bundle" aarch64-unknown-linux-musl

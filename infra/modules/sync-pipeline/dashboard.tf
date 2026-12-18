@@ -179,6 +179,16 @@ resource "aws_cloudwatch_dashboard" "sync" {
       }
     },
     {
+      type = "metric", width = 8, height = 6
+      properties = {
+        # Each bucket's two rules, by their name's prefix, so no widget lists the buckets
+        title = "Sidecar rules' failed invocations", region = var.region, period = 300
+        metrics = [[{
+          expression = "SEARCH('{AWS/Events,RuleName} MetricName=\"FailedInvocations\" RuleName=${var.prefix}-sidecar', 'Sum', 300)"
+        }]]
+      }
+    },
+    {
       type       = "text", width = 24, height = 2
       properties = { markdown = "## One run\nThe run explorer lists every run in the dashboard's time range: open a run by its run ID, and go back by the link at the top. Hover over a column, label or badge for what it shows." }
     },

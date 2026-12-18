@@ -187,7 +187,7 @@ def with_record(aws, record=None):
     ]
     failed = {"error": "Sandbox.Timedout", "cause": "Task timed out", "files": 2, "first_key": "a"}
     aws.rows["lines"] = [
-        log_line(1, {"event": "lock_taken_over", "run_id": "run-1", "holder": "run-0"}, "WARNING"),
+        log_line(1, {"event": "batch_prepared", "run_id": "run-1", "files": 2}),
         # A Map batch that failed every attempt
         log_line(60, {"event": "batch_failed", "run_id": "run-1", **failed}, "WARNING"),
     ]
@@ -340,7 +340,7 @@ def test_a_run_with_an_outcome_record_answers_each_question(aws):
         render.STATUS_STEP["MISSING"] in text
         and render.NEXT_STEP["SUCCEEDED_WITH_FINDINGS"] in text
     )
-    assert "<dd>7000001</dd>" in text and "took over the lock from run-0" in text
+    assert "<dd>7000001</dd>" in text and "<dd>this run&#x27;s</dd>" in text
     # Prepare's retry after its timeout, the failed Map batch, and the run's own requests' 429s
     # and 5xx
     facts = dict(re.findall(r"<dt[^>]*>([^<]+)</dt><dd>([^<]*)</dd>", text))

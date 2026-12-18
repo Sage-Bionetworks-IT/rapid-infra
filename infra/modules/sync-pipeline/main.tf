@@ -3,8 +3,8 @@
 #
 #   EventBridge rule, one per bucket: a sidecar in a folder of the bucket
 #     → Step Functions rapid-<env>-sync:
-#         Prepare         takes the batch's lock (held by a running run: BatchBusy, and the run
-#                         ends), checks the sidecar with rddc-sidecar's validator and against the
+#         Prepare         claims the batch for good (claimed by another run: BatchBusy, and the
+#                         run ends), checks the sidecar with rddc-sidecar's validator and against the
 #                         folder, and writes the receipt and the files to register to the results
 #                         bucket. The bucket's project, source, contributor and the secret of its
 #                         service account's token come from the bucket's SSM parameter, made from
@@ -24,7 +24,7 @@
 #         Finalize        the run's outcome from the receipt; its report, a RecordSet in the
 #                         project's intake-reports folder; a Synapse message to the project's
 #                         notify lists; runs/<run ID>/outcome.json; the run's activity deleted
-#                         when no file is linked to it; then the lock released. A FAILED
+#                         when no file is linked to it. A FAILED
 #                         outcome, which a caught ResolveStorage or SyncFiles error gives, fails
 #                         the run
 #
@@ -89,8 +89,8 @@ locals {
     MaxAttempts     = 3
     BackoffRate     = 2
   }
-  # A step's error, once its retries are spent, goes to Finalize as $.error. Prepare has none: any
-  # later run of the batch takes over the lock of a failed run once it stops
+  # A step's error, once its retries are spent, goes to Finalize as $.error. Prepare has none: a
+  # batch whose Prepare fails has no receipt to finalize, and is sent again under a new batchId
   catch = { ErrorEquals = ["States.ALL"], ResultPath = "$.error", Next = "Finalize" }
 }
 
@@ -183,19 +183,16 @@ locals {
         Action   = "ssm:GetParameter"
         Resource = "arn:aws:ssm:${var.region}:${var.account}:parameter${local.bucket_parameters}/*"
       },
-      # A conditional write with If-Match needs s3:GetObject too
+      # A claim is written once, then read to see which run wrote it
       { Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject"], Resource = "${local.results_arn}/locks/*" },
       { Effect = "Allow", Action = "s3:PutObject", Resource = "${local.results_arn}/runs/*" },
       local.list_results,
-      # Whether a lock's run is still running
-      { Effect = "Allow", Action = "states:DescribeExecution", Resource = local.execution_arns },
     ]
     resolve_storage    = [local.read_pat_secrets]
     wait_for_submitter = [{ Effect = "Allow", Action = "logs:FilterLogEvents", Resource = "${local.uploads_arn}:*" }]
     sync               = [local.read_pat_secrets]
     finalize = [
       local.read_pat_secrets,
-      { Effect = "Allow", Action = ["s3:GetObject", "s3:DeleteObject"], Resource = "${local.results_arn}/locks/*" },
       # The run's receipt and results, and its outcome.json
       { Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject"], Resource = "${local.results_arn}/runs/*" },
       local.list_results,
@@ -249,8 +246,8 @@ locals {
     PYTHONWARNINGS = "default::DeprecationWarning"
   }
   function_settings = {
-    # Lambda's most: Prepare holds the sidecar's bytes and its parsed JSON while the validator
-    # checks it in a process of its own
+    # Lambda's most, for a sidecar of up to 1 GiB (prepare.MAX_SIDECAR_BYTES): Prepare holds its
+    # bytes while the validator checks them, then its parsed JSON
     prepare = {
       handler = "prepare.handler"
       zip     = var.lambda_zips.prepare
@@ -372,7 +369,7 @@ resource "aws_cloudwatch_metric_alarm" "function_errors" {
 }
 
 # The results bucket: each run's receipt, files and per-file results, under runs/<run ID>/, and
-# each batch's lock while a run holds it, under locks/
+# each batch's claim, under locks/
 
 module "results_bucket" {
   source = "../hardened-bucket"
@@ -432,9 +429,10 @@ resource "aws_iam_role_policy" "state_machine" {
     Version = "2012-10-17"
     Statement = [
       {
-        Effect   = "Allow"
-        Action   = "lambda:InvokeFunction"
-        Resource = concat(values(local.function_arns), [for arn in values(local.function_arns) : "${arn}:*"])
+        Effect = "Allow"
+        Action = "lambda:InvokeFunction"
+        # Every function but the run explorer, which only the dashboard invokes
+        Resource = flatten([for k, arn in local.function_arns : [arn, "${arn}:*"] if k != "explorer"])
       },
       # The Distributed Map's results
       {
@@ -502,7 +500,8 @@ resource "aws_sfn_state_machine" "sync" {
           "execution_arn.$" = "$$.Execution.Id"
           "start_time.$"    = "$$.Execution.StartTime"
         }
-        Retry = [local.lambda_retry]
+        # Its own claim lets a retried Prepare go on; an event of no sidecar fails at once
+        Retry = [local.lambda_retry, { ErrorEquals = ["InvalidSidecarError"], MaxAttempts = 0 }, local.task_retry]
         Next  = "CheckBusy"
       }
       CheckBusy = {
@@ -510,7 +509,7 @@ resource "aws_sfn_state_machine" "sync" {
         Choices = [{ Variable = "$.busy", BooleanEquals = true, Next = "BatchBusy" }]
         Default = "ResolveStorage"
       }
-      # Another run of the batch is running
+      # Another run claimed the batch
       BatchBusy = { Type = "Succeed" }
       # Missing setup (no project, or no location on the bucket) fails at once; anything else
       # is retried. The first matching retrier applies
@@ -701,9 +700,9 @@ resource "aws_iam_role_policy" "sidecar_rule" {
 }
 
 resource "aws_cloudwatch_event_target" "sidecar_created" {
-  for_each = aws_cloudwatch_event_rule.sidecar_created
+  for_each = var.buckets
 
-  rule       = each.value.name
+  rule       = aws_cloudwatch_event_rule.sidecar_created[each.key].name
   target_id  = "start-run"
   arn        = aws_sfn_state_machine.sync.arn
   role_arn   = aws_iam_role.sidecar_rule.arn
@@ -773,9 +772,9 @@ resource "aws_cloudwatch_event_rule" "sidecar_uploaded" {
 }
 
 resource "aws_cloudwatch_event_target" "sidecar_uploaded" {
-  for_each = aws_cloudwatch_event_rule.sidecar_uploaded
+  for_each = var.buckets
 
-  rule       = each.value.name
+  rule       = aws_cloudwatch_event_rule.sidecar_uploaded[each.key].name
   target_id  = "uploads-log-group"
   arn        = aws_cloudwatch_log_group.sidecar_uploads.arn
   depends_on = [aws_cloudwatch_log_resource_policy.sidecar_uploads]

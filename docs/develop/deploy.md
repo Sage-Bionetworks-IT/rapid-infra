@@ -109,6 +109,11 @@ Add the secret `SYNAPSE_SERVICE_ACCOUNT_TOKENS` to both GitHub environments, `<e
 - **The apply job** puts each token into the account's sync pipeline secret, `rapid-<env>-synapse-pat-<user ID>`, when the two differ.
 - **To rotate a token,** update `SYNAPSE_SERVICE_ACCOUNT_TOKENS` in both GitHub environments, `<env>-plan` and `<env>`, then re-run the deploy.
 
+### Transaction Search
+
+The first deploy in an account whose [Transaction Search](../how-it-works/sync.md#traces) was never on turns it on, then fails its last check, as X-Ray makes `aws/spans` only then.
+Deploy again: the second deploy imports `aws/spans`, and keeps its spans 365 days.
+
 ### The alarm email
 
 Set [`ALARM_EMAIL`](../reference/schemas.md#awsconfig.alarm_email) in the environment's file, and confirm the SNS subscription email that the deploy sends to it ([The alarms](../how-it-works/sync.md#the-alarms)).
@@ -168,7 +173,7 @@ To add a `stage` environment, for a `dev` → `stage` → `prod` flow:
 Every resource block of [`infra/`][infra] has `lifecycle { destroy = false }`: when config drops the resource, OpenTofu forgets it, and AWS or Synapse keeps it as it is.
 Each bucket's sidecar rules, their targets and its parameter ([`modules/sync-pipeline`][sync-pipeline]) are exceptions: a dropped bucket destroys them, so its sidecars start no run.
 The alarm email's subscription is the other: a changed or cleared `ALARM_EMAIL` destroys it, so the address it replaces gets no more alarms.
-[`tests/unit/test_tofu.py`][test_tofu.py] fails on any other resource block without it, and checks that the plan of a dropped bucket destroys only those three.
+[`tests/unit/test_tofu.py`][test_tofu.py] fails on any other resource block without it, and checks that the plan of a dropped bucket destroys only those resources.
 
 - **Every retained resource is a resource block of this repository's own.** A module call's `lifecycle` block takes only `enabled`, so no module call can keep its resources. Each retained resource is a `resource` block in [`infra/`][infra] or in a local module under [`infra/modules/`][modules].
 - **A community module suits only resources that may be destroyed with config.** Its resources have no `destroy = false` of their own, so a config change can destroy them.

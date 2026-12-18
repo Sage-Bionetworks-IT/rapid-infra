@@ -6,7 +6,7 @@ import sync
 @pytest.fixture(autouse=True)
 def env(monkeypatch):
     monkeypatch.setenv("SYNAPSE_ENDPOINT", "https://repo-prod.prod.sagebase.org")
-    sync._reset()
+    sync.reset()
     calls = {"logins": [], "resolve": [], "index": [], "activities": []}
 
     class FakeSecrets:
@@ -53,7 +53,7 @@ def env(monkeypatch):
         lambda syn, **kwargs: calls["activities"].append(kwargs) or "act-1",
     )
     yield calls
-    sync._reset()
+    sync.reset()
 
 
 SECRET = "rapid-test-synapse-pat-3"

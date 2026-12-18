@@ -243,7 +243,8 @@ edit_delete:
 
 **Run notifications.** Who is messaged after each run, by its outcome: one Synapse message per run, which Synapse delivers by email, with a notice, the report's link and the run ID, never a path or a finding.
 
-- Each principal gets it once, and each member of a team gets it.
+- Each principal gets it once.
+- Each member of a team gets it only when the bucket's [service account](glossary.md#service-account) has the team's SEND_MESSAGE permission, as a team manager does: Synapse drops any other team's copy without an error.
 - A message goes to at most 50 recipients, a team counted as one, so the lists hold at most 50 distinct IDs together.
 - No message is sent when the lists are empty.
 

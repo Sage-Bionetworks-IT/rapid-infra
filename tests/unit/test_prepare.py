@@ -1,6 +1,6 @@
 """
 Prepare, on sidecars that rddc-sidecar generates for small batches, and its run with stand-ins for
-S3, SSM and Step Functions.
+S3 and SSM.
 """
 
 import json
@@ -36,18 +36,6 @@ class FakeSSM:
         return {"Parameter": {"Value": json.dumps(CONFIG)}}
 
 
-class FakeStepFunctions:
-    class exceptions:
-        class ExecutionDoesNotExist(Exception):
-            pass
-
-    def __init__(self):
-        self.running = set()
-
-    def describe_execution(self, executionArn):
-        return {"status": "RUNNING" if executionArn in self.running else "FAILED"}
-
-
 @pytest.fixture(scope="module")
 def batch(tmp_path_factory, validator):
     """A batch's objects in provider-a, by key: two files, and the sidecar rddc-sidecar makes."""
@@ -75,11 +63,10 @@ def aws(monkeypatch, validator, batch):
     monkeypatch.setenv("SIDECAR_FILENAME", "_sidecar.json")
     monkeypatch.setenv("BUCKET_PARAMETERS", "/rapid-test-sync/buckets")
     monkeypatch.setattr(prepare, "VALIDATOR", validator)
-    s3, sfn = FakeS3(batch), FakeStepFunctions()
+    s3 = FakeS3(batch)
     monkeypatch.setattr(prepare, "s3", s3)
     monkeypatch.setattr(prepare, "ssm", FakeSSM())
-    monkeypatch.setattr(prepare, "sfn", sfn)
-    return s3, sfn
+    return s3
 
 
 def _run(key=SIDECAR, bucket="provider-a"):
@@ -100,7 +87,7 @@ def _receipt(s3):
 
 
 def test_a_valid_batch_registers_every_file_it_lists(aws):
-    s3, _ = aws
+    s3 = aws
     context = _run()
     assert context == {
         "run_id": "run-1",
@@ -164,7 +151,7 @@ def test_a_valid_batch_registers_every_file_it_lists(aws):
 
 
 def test_an_encoded_key_falls_back_to_the_decoded_one(aws):
-    s3, _ = aws
+    s3 = aws
     s3.objects[("provider-a", "source-a/b 01/_sidecar.json")] = s3.objects.pop(
         ("provider-a", SIDECAR)
     )
@@ -204,7 +191,7 @@ def test_an_event_of_no_configured_sidecar_fails_its_run(aws, key, bucket, messa
     ],
 )
 def test_a_sidecar_with_an_issue_rejects_its_batch(aws, change, issue):
-    s3, _ = aws
+    s3 = aws
     _edit_sidecar(s3, change)
     context = _run()
     assert context["rejected"] and context["batch_id"] is None
@@ -217,7 +204,7 @@ def test_a_sidecar_with_an_issue_rejects_its_batch(aws, change, issue):
 
 
 def test_a_batch_outside_its_folder_is_rejected(aws):
-    s3, _ = aws
+    s3 = aws
     s3.objects = {(b, k.replace("/b01/", "/b02/")): v for (b, k), v in s3.objects.items()}
     _edit_sidecar(
         s3, lambda s: s.update(url="s3://provider-a/source-a/b02/"), "source-a/b02/_sidecar.json"
@@ -227,14 +214,14 @@ def test_a_batch_outside_its_folder_is_rejected(aws):
 
 
 def test_a_sidecar_that_is_not_json_is_rejected(aws):
-    s3, _ = aws
+    s3 = aws
     s3.objects[("provider-a", SIDECAR)] = b"not json"
     assert _run()["rejected"]
     assert "syntax.json" in _receipt(s3)["issues"][-1]
 
 
 def test_another_sidecar_below_the_folder_rejects_the_batch(aws):
-    s3, _ = aws
+    s3 = aws
     s3.objects[("provider-a", f"{PREFIX}docs/_sidecar.json")] = b"{}"
     assert _run()["rejected"]
     assert _receipt(s3)["issues"] == [
@@ -243,7 +230,7 @@ def test_another_sidecar_below_the_folder_rejects_the_batch(aws):
 
 
 def test_each_file_that_differs_from_the_sidecar_is_a_finding_not_a_rejection(aws):
-    s3, _ = aws
+    s3 = aws
     s3.objects[("provider-a", f"{PREFIX}extra.txt")] = b"x"
     del s3.objects[("provider-a", f"{PREFIX}README.md")]
     s3.objects[("provider-a", f"{PREFIX}docs/dictionary.csv")] = b"a,b\n"
@@ -256,25 +243,40 @@ def test_each_file_that_differs_from_the_sidecar_is_a_finding_not_a_rejection(aw
     ]
 
 
-def test_a_running_run_of_the_batch_makes_another_busy(aws):
-    s3, sfn = aws
-    other = RUN.replace("run-1", "run-0")
-    sfn.running.add(other)
-    s3.objects[(RESULTS, f"locks/provider-a/{PREFIX}lock.json")] = json.dumps(
-        {"execution_arn": other}
-    ).encode()
+def test_another_runs_claim_makes_a_run_busy_and_is_never_taken_over(aws):
+    s3 = aws
+    claim = (RESULTS, f"locks/provider-a/{PREFIX}lock.json")
+    other = {"execution_arn": RUN.replace("run-1", "run-0")}
+    s3.objects[claim] = json.dumps(other).encode()
     assert _run()["busy"]
     assert (RESULTS, "runs/run-1/receipt.json") not in s3.objects
+    assert s3.json(*claim) == other
 
 
-def test_a_lock_whose_run_stopped_is_taken_over_and_a_held_one_kept(aws):
-    s3, _ = aws
-    lock = (RESULTS, f"locks/provider-a/{PREFIX}lock.json")
-    s3.objects[lock] = json.dumps({"execution_arn": "a failed run"}).encode()
+def test_a_run_claims_its_batch_and_its_retried_invocation_goes_on(aws):
+    s3 = aws
     assert not _run()["busy"]
-    assert s3.json(*lock) == {"execution_arn": RUN}
-    # A retried invocation of the same run
+    assert s3.json(RESULTS, f"locks/provider-a/{PREFIX}lock.json") == {"execution_arn": RUN}
     assert not _run()["busy"]
+
+
+@pytest.mark.parametrize(
+    "body, most, issue",
+    [
+        (b"[" * 100_000, prepare.MAX_SIDECAR_BYTES, "syntax.json"),
+        (b"{}" + b" " * 100, 64, "more than the 64 B Prepare checks"),
+    ],
+    ids=["nested too deep", "too large"],
+)
+def test_a_sidecar_too_deep_or_too_large_to_parse_rejects_its_batch(
+    aws, monkeypatch, body, most, issue
+):
+    s3 = aws
+    monkeypatch.setattr(prepare, "MAX_SIDECAR_BYTES", most)
+    s3.objects[("provider-a", SIDECAR)] = body
+    assert _run()["rejected"]
+    (sidecar_row,) = [r for r in _receipt(s3)["rows"] if r["relativePath"] == "_sidecar.json"]
+    assert issue in sidecar_row["message"]
 
 
 def test_a_files_sets_extensions_and_typed_fields_are_its_annotations():

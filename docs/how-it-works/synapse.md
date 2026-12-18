@@ -54,7 +54,7 @@ No data is copied.
 ### Annotations and provenance { #annotations-and-provenance }
 
 Each file gets the sidecar's metadata as annotations ([`src/lambda_prepare/prepare.py`][prepare.py]).
-An annotation with no value is left out, and any other annotation on the file, such as a curator's, is kept.
+An annotation with no value is left out, and any other annotation on the file, such as one added in Synapse after the run, is kept.
 
 | Annotation | Value |
 |---|---|

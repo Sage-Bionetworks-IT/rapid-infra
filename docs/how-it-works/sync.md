@@ -32,17 +32,17 @@ A bucket's rule matches an `Object Created` event of a key in that bucket that e
 - **A sidecar at the bucket's root starts no run,** since its key has no folder.
 - **EventBridge retries a run it could not start** 3 times within 24 hours, then puts the event in the queue `rapid-<env>-sidecar-created-dlq`, which keeps it 14 days and sets off [an alarm](#the-alarms).
 - **One sidecar, one run.** The bucket refuses an upload that would replace an object, the sidecar included, so a batch's folder is indexed once ([Write the sidecar last](../contribute/upload-with-other-tools.md#write-the-sidecar-last)).
-- **One run of a batch at a time.** Prepare takes the batch's lock, `locks/<bucket>/<sourceId>/<batchId>/lock.json` in the results bucket, and Finalize releases it. A second run of the batch, from an event that EventBridge delivers twice, ends at once as `BatchBusy` while the first one runs. A run that stops before Finalize leaves its lock, which any later run of the batch takes over.
+- **One run of a batch, ever.** Prepare claims the batch, with `locks/<bucket>/<sourceId>/<batchId>/lock.json` in the results bucket, which names the run, is written only where none is, and is never deleted. A second run of the batch, from an event that EventBridge delivers twice, ends at once as `BatchBusy`. A batch whose run failed is sent again under a new `batchId`.
 
 ## What a run does
 
 | Step | Lambda function | Does | When it fails |
 |---|---|---|---|
-| Prepare | `rapid-<env>-sync-prepare` | Takes the batch's lock, checks the sidecar and compares it with the batch's folder ([What Prepare checks](#what-prepare-checks)), and writes the run's receipt and the files to register to the results bucket. It takes the bucket's project, source, contributor and the secret of its service account's token from the bucket's SSM parameter, `/rapid-<env>-sync/buckets/<bucket_name>`, which the deploy writes from config, never from the sidecar. | An event of no configured bucket's sidecar fails the run, without a retry. |
+| Prepare | `rapid-<env>-sync-prepare` | Claims the batch, checks the sidecar and compares it with the batch's folder ([What Prepare checks](#what-prepare-checks)), and writes the run's receipt and the files to register to the results bucket. It takes the bucket's project, source, contributor and the secret of its service account's token from the bucket's SSM parameter, `/rapid-<env>-sync/buckets/<bucket_name>`, which the deploy writes from config, never from the sidecar. | An event of no configured bucket's sidecar fails the run, without a retry. Any other error is retried 3 times, then fails the run. |
 | ResolveStorage | `rapid-<env>-sync-resolve-storage` | Signs in as the bucket's [service account](../reference/glossary.md#service-account), and finds the project by name and the project's storage location on the bucket, without STS, that the service account created. It creates neither. It creates the run's [provenance activity](synapse.md#the-files), which used the sidecar. A rejected batch gets no activity, and goes on to Finalize. | A missing project or storage location goes to Finalize at once. Any other error is retried 3 times first. |
 | WaitForSubmitter | `rapid-<env>-sync-wait-for-submitter` | Finds the Synapse user who uploaded the sidecar ([Who uploaded the sidecar](#who-uploaded-the-sidecar)). | No upload's event in 5 minutes leaves the uploader unknown, and the run goes on. |
 | SyncFiles | `rapid-<env>-sync-file`, once per batch of [`SYNC.files_per_batch`](../reference/schemas.md#awsconfig.sync.files_per_batch) files | Runs Sync on each batch of the files to register, at most [`SYNC.max_concurrency`](../reference/schemas.md#awsconfig.sync.max_concurrency) batches at once. | A file that fails is its batch's `ERROR` result, and the batch goes on. A batch that fails, when Sync cannot sign in or times out, is retried 3 times. SyncFiles fails when more than [`SYNC.tolerated_failure_percentage`](../reference/schemas.md#awsconfig.sync.tolerated_failure_percentage) of the batches fail, and goes on to Finalize. |
-| Finalize | `rapid-<env>-sync-finalize` | Gives the run's outcome from the receipt ([The receipt and the outcome](#the-receipt-and-the-outcome)), deletes the run's activity when Synapse links no file to it, publishes the run's report and messages the project's [`notify`](../reference/schemas.md#project.notify) lists ([The report and the message](#the-report-and-the-message)), writes `runs/<run ID>/outcome.json`, then releases the batch's lock. | A report that cannot be published makes the outcome `FAILED`. A `FAILED` outcome fails the run, as `SyncFailed`, with Finalize's cause. |
+| Finalize | `rapid-<env>-sync-finalize` | Gives the run's outcome from the receipt ([The receipt and the outcome](#the-receipt-and-the-outcome)), deletes the run's activity when Synapse links no file to it, publishes the run's report and messages the project's [`notify`](../reference/schemas.md#project.notify) lists ([The report and the message](#the-report-and-the-message)), and writes `runs/<run ID>/outcome.json`. | A report that cannot be published makes the outcome `FAILED`. A message that cannot be sent is logged, and leaves the outcome as it is. A `FAILED` outcome fails the run, as `SyncFailed`, with Finalize's cause. |
 
 Sync, the function `rapid-<env>-sync-file`, signs in as the service account, then, for each file of its batch:
 
@@ -99,7 +99,7 @@ Each run writes to the [results bucket](../reference/glossary.md#results-bucket)
 | Object | Holds |
 |---|---|
 | `runs/<run ID>/receipt.json` | Prepare's run context, the sidecar's issues, and one row per file that the sidecar lists or the folder holds, with its status |
-| `runs/<run ID>/items.json` | The files to register, each with its key, its size and its MD5 from the sidecar; none when the batch is rejected |
+| `runs/<run ID>/items.json` | The files to register, each with its key, its size, its MD5, its content type and its annotations from the sidecar; none when the batch is rejected |
 | `runs/<run ID>/map/` | Each file's result from Sync, as Step Functions' [result writer](https://docs.aws.amazon.com/step-functions/latest/dg/input-output-resultwriter.html) lays it out, which Finalize reads |
 | `runs/<run ID>/outcome.json` | Finalize's record of the run: its outcome and a `FAILED` run's cause, how its uploader was decided, its activity, its trace's ID, its report's RecordSet and version, and every row, a failed file's with its `error`. The [run explorer](#the-run-explorer) reads it, and no run reads an earlier run's. |
 
@@ -179,7 +179,7 @@ The dashboard's last widget is the run explorer, a [custom widget](https://docs.
 - **One run,** from its run ID:
   - why it ended as it did, every issue of a rejected sidecar, the files by status, and the next step for each;
   - its registered files and their Synapse entities, and the report's RecordSet at the version the run stored;
-  - who uploaded the sidecar, how that was decided, and whether the run took the batch's lock over;
+  - who uploaded the sidecar, how that was decided, and whether the run claimed the batch;
   - each stage's start, time, attempts and end, from the execution's history, and the run's failures, retries, Lambda timeouts, failed Map batches, and Synapse 429s and 5xx, with a link to [the run's trace](#traces).
 
 Each column, label and badge gives its meaning on hover.
@@ -192,11 +192,14 @@ Each run is one [OpenTelemetry](https://opentelemetry.io/) trace ([`src/telemetr
 
 - **Its spans.** Each step is a span: `prepare`, `resolve storage`, `wait for submitter`, one `sync batch` per Map batch, and `finalize`. Each file is an `index file` span of its batch's, and each AWS call and Synapse call is a span of the step that made it. Prepare's span is the trace's root, and Prepare passes its `traceparent` to every later step in the run context.
 - **Where they go.** Each run function sends its spans to X-Ray's [OTLP endpoint](https://docs.aws.amazon.com/xray/latest/devguide/xray-opentelemetry.html), signed with the function's own role, which `AWSXrayWriteOnlyAccess` lets write. X-Ray keeps them in the log group `aws/spans`, 365 days, and indexes 1% of them as traces.
-- **What they never hold.** A span names no path, file name or sidecar key: each span name is cut at its first `: `, each URL loses its query string, and each exception keeps its type, not its message. The run's own log lines hold those values.
+- **What they never hold.** A span names no path, file name or sidecar key: each span name is cut at its first `: `, synapseclient's attributes that can hold a name, such as `synapse.name`, are dropped, each URL is cut to its origin unless it is a Synapse REST call, and each exception keeps its type, not its message. The run's own log lines hold those values, and no line holds a URL's query string, which is a presigned URL's signature.
 - **Finding a run's trace.** `outcome.json` gives the run's `trace_id`, and the [run explorer](#the-run-explorer) links it.
 
 [Transaction Search](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch-Transaction-Search.html), which sends X-Ray's spans to `aws/spans`, is a setting of the whole account and region, and the deploy owns it ([`modules/sync-pipeline/tracing.tf`][tracing.tf]): the trace segment destination, the log group `aws/spans`, and the account's log resource policy that lets X-Ray write to it.
-A first deploy in an account whose Transaction Search is on already imports its `aws/spans` ([`infra/pipeline.tf`][pipeline.tf]).
+Only X-Ray makes `aws/spans`, when an account's Transaction Search is first turned on, since CloudWatch Logs reserves every log group name that starts with `aws/`.
+
+- **An account whose Transaction Search is on already.** The deploy imports its `aws/spans` ([`infra/pipeline.tf`][pipeline.tf]), and keeps its spans 365 days.
+- **An account whose Transaction Search was never on.** The deploy turns it on, and X-Ray makes `aws/spans`. That deploy's last plan then shows the import of `aws/spans`, so the deploy fails its check that the plan after the apply is empty ([What each deploy runs](../develop/deploy.md#what-each-deploy-runs)). The next deploy imports `aws/spans`, and keeps its spans 365 days.
 
 ## Watching a run { #watching-a-run }
 

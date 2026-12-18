@@ -8,8 +8,8 @@ resolve_storage  once per execution, before the Map:
     The bucket's project, its storage location on the bucket (indexer.resolve_storage) and its
     intake-reports folder, where Finalize puts the run's report, looked up once rather than per
     file. Never created here: each deploy sets them up (infra/modules/provider-bucket); if one is
-    missing, it raises IndexingError (not retried). activity_id is
-    the run's own new provenance activity, which used the sidecar; None for a rejected batch.
+    missing, it raises IndexingError (not retried). activity_id is the run's own new provenance
+    activity, which used the sidecar; None for a rejected batch.
 
 handler          one batch of the Distributed Map, SYNC.files_per_batch files of Prepare's
                  items.json:
@@ -21,10 +21,9 @@ handler          one batch of the Distributed Map, SYNC.files_per_batch files of
     Each file is indexed on its own (indexer.index_file), with the MD5, size, content type and
     annotations of its item, and submittedBy, the sidecar's uploader, when it is known: no S3
     object is read. A file's error is its ERROR result, with the exception's type and message as
-    error, and the batch's other files go on. A
-    failed sign-in, or the function's timeout, fails the batch: Step Functions retries it,
-    which a file indexed already leaves unchanged, then counts it against the map's tolerated
-    failure percentage.
+    error, and the batch's other files go on. A failed sign-in, or the function's timeout, fails
+    the batch: Step Functions retries it, which a file indexed already leaves unchanged, then
+    counts it against the map's tolerated failure percentage.
 
 Each file is an "index file" span, a child of its batch's span (telemetry.py).
 
@@ -88,7 +87,7 @@ def resolve_storage(event, _context):
                 used_url=f"https://{bucket}.s3.amazonaws.com/{quote(event['sidecar_key'])}",
             )
     except Exception:
-        _reset()
+        reset()
         raise
     result = {
         "project_id": project_id,
@@ -134,7 +133,7 @@ def _sync(batch: dict, item: dict) -> dict:
             activity_id=batch["activity_id"],
         )
     except Exception as e:
-        _reset()
+        reset()
         # The exception's message, which can quote a path, goes in error: outcome.json and the
         # log keep it, and the report, which anyone who can view the project reads, does not
         result = {
@@ -181,6 +180,6 @@ def sign_in(pat_secret: str) -> synapseclient.Synapse:
     return _syns[pat_secret]
 
 
-def _reset():
+def reset():
     _syns.clear()
     folder_ids.clear()

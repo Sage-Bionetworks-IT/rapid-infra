@@ -9,7 +9,6 @@ from tests.unit.fakes import FakeS3
 RESULTS = "rapid-test-sync-results-111111111111"
 RUN = "arn:aws:states:us-east-1:111111111111:execution:rapid-test-sync:run-1"
 TRACE = "0af7651916cd43dd8448eb211c80319c"
-LOCK = (RESULTS, "locks/provider-a/source-a/b01/lock.json")
 CONTEXT = {
     "run_id": "run-1",
     "execution_arn": RUN,
@@ -30,7 +29,7 @@ MAP = "runs/run-1/map/a1b2"
 
 @pytest.fixture
 def s3(monkeypatch):
-    s3 = FakeS3({LOCK: json.dumps({"execution_arn": RUN}).encode()})
+    s3 = FakeS3()
     monkeypatch.setattr(finalize, "s3", s3)
     return s3
 
@@ -63,11 +62,13 @@ def syn(monkeypatch):
         return SimpleNamespace(id="syn7", version_number=2)
 
     monkeypatch.setattr(finalize.report, "store_report", store_report)
-    monkeypatch.setattr(
-        finalize.report,
-        "send_message",
-        lambda syn, run, outcome, record_set_id: fake.published.append((outcome, record_set_id)),
-    )
+
+    def send_message(syn, run, outcome, record_set_id):
+        if run.get("message_fails"):
+            raise RuntimeError("Synapse 400")
+        fake.published.append((outcome, record_set_id))
+
+    monkeypatch.setattr(finalize.report, "send_message", send_message)
     return fake
 
 
@@ -160,22 +161,38 @@ def test_the_report_is_published_messaged_and_kept_in_outcome_json(s3, syn):
     "event",
     [{**CONTEXT, "report_fails": True}, {k: v for k, v in CONTEXT.items() if k != "storage"}],
 )
-def test_a_run_whose_report_cannot_be_published_fails_and_still_releases_the_lock(s3, event):
+def test_a_run_whose_report_cannot_be_published_fails(s3, event):
     _receipt(s3, "REGISTERED")
     result = finalize.handler(event, None)
     assert result["outcome"] == "FAILED"
     assert result["cause"].startswith("report not published: ")
     assert s3.json(RESULTS, "runs/run-1/outcome.json")["published"] is None
-    assert LOCK not in s3.objects
 
 
-def test_an_unknown_uploader_is_a_finding_on_the_sidecars_row(s3):
+def test_a_message_that_cannot_be_sent_leaves_the_report_published_and_the_outcome(s3, syn):
     _receipt(s3, "REGISTERED")
-    event = {**CONTEXT, "uploader": {"submitted_by": None, "recorded": False}}
+    assert finalize.handler({**CONTEXT, "message_fails": True}, None) == {"outcome": "SUCCEEDED"}
+    assert s3.json(RESULTS, "runs/run-1/outcome.json")["published"] == {
+        "record_set_id": "syn7",
+        "record_set_version": 2,
+    }
+    assert syn.published == [("report", ["REGISTERED"])]
+
+
+@pytest.mark.parametrize(
+    "recorded, message",
+    [
+        (True, "CloudTrail names no Synapse user as the uploader of the sidecar"),
+        (False, "CloudTrail's record of the sidecar's upload did not come in time"),
+    ],
+)
+def test_an_unknown_uploader_is_a_finding_on_the_sidecars_row(s3, recorded, message):
+    _receipt(s3, "REGISTERED")
+    event = {**CONTEXT, "uploader": {"submitted_by": None, "recorded": recorded}}
     assert finalize.report_rows(event)[0][0] == {
         "relativePath": "_sidecar.json",
         "status": "UPLOADER_UNKNOWN",
-        "message": "CloudTrail names no Synapse user as the uploader of the sidecar",
+        "message": message,
     }
     assert finalize.handler(event, None) == {"outcome": "SUCCEEDED_WITH_FINDINGS"}
 
@@ -195,19 +212,6 @@ def test_the_outcome_follows_the_rows_and_any_failed_step(s3, statuses, rejected
     _receipt(s3, *statuses)
     event = {**CONTEXT, "rejected": rejected, **({"error": {"Error": "X"}} if failed else {})}
     assert finalize.handler(event, None)["outcome"] == outcome
-    assert LOCK not in s3.objects
-
-
-def test_another_runs_lock_is_left_and_the_lock_is_released_even_on_an_error(s3):
-    s3.objects[LOCK] = json.dumps({"execution_arn": "another run"}).encode()
-    _receipt(s3, "UNEXPECTED")
-    finalize.handler(CONTEXT, None)
-    assert LOCK in s3.objects
-    s3.objects[LOCK] = json.dumps({"execution_arn": RUN}).encode()
-    del s3.objects[(RESULTS, "runs/run-1/receipt.json")]
-    with pytest.raises(FakeS3.exceptions.NoSuchKey):
-        finalize.handler(CONTEXT, None)
-    assert LOCK not in s3.objects
 
 
 def test_a_caught_errors_message_and_each_failed_files_error_are_the_cause(s3):

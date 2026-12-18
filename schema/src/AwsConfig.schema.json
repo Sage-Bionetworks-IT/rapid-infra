@@ -93,7 +93,7 @@
           "pattern": "^[^/]+$",
           "default": "_sidecar.json"
         },
-"files_per_batch": {
+        "files_per_batch": {
           "title": "Files per batch",
           "description": "The files each sync Lambda indexes, one after another, in one invocation: a batch of the run's Distributed Map. 1 indexes each file in an invocation of its own.",
           "type": "integer",

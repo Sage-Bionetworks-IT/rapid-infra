@@ -10,10 +10,10 @@ Output, the run context: {"run_id", "execution_arn", "start_time", "traceparent"
          "pat_secret", "notify", "receipt_key", "items_key", "results_prefix", "rejected",
          "busy"}
 
-1. Take the batch folder's lock (take_lock). While another running run holds it, return
-   busy: true and do nothing else.
-2. Check the sidecar (check_sidecar), with rddc-sidecar's validator. Any issue rejects the batch:
-   no file is registered.
+1. Claim the batch folder (take_lock): its first run claims it for good. Any other run of it, from
+   an event that EventBridge delivers twice, returns busy: true and does nothing else.
+2. Check the sidecar with rddc-sidecar's validator, then against the bucket's config
+   (check_sidecar). Any issue rejects the batch: no file is registered.
 3. List the folder and compare it with the sidecar's files: one report row per file (file_rows).
 4. Write runs/<run_id>/receipt.json (the run context, the issues and the rows) and
    runs/<run_id>/items.json (the files to register, each with its content type and
@@ -47,7 +47,6 @@ telemetry.setup()
 
 s3 = boto3.client("s3")
 ssm = boto3.client("ssm")
-sfn = boto3.client("stepfunctions")
 
 RESULTS_BUCKET = os.environ["RESULTS_BUCKET"]
 # The validator, which infra/deploy.sh puts beside this module (infra/rddc-sidecar.sh)
@@ -58,6 +57,10 @@ NAME_RULE = "(Synapse names allow letters, digits, spaces and _ . + ' ( ) -)"
 SIZE = re.compile(r"([0-9]+) B")
 # A rejected sidecar's issues all go in one report cell, and a large sidecar can have one per file
 MAX_ISSUES = 50
+# The largest sidecar Prepare reads, which its memory is sized for; a larger one is rejected unread
+MAX_SIDECAR_BYTES = 1024**3
+# Each validator run's limit, which leaves Prepare the time to write the rejected batch's receipt
+VALIDATOR_SECONDS = 600
 REJECTED = "not registered: the sidecar was rejected"
 COLUMNS = ("status", "expectedSize", "observedSize", "expectedMd5", "entityId", "message")
 # A file's fields that are no annotation of the same name: its identity, which rddcFileId and
@@ -115,19 +118,15 @@ def handler(event, _context):
         "rejected": False,
         "busy": False,
     }
-    if not take_lock(bucket, prefix, event["execution_arn"], run_id):
+    if not take_lock(bucket, prefix, event["execution_arn"]):
         sidecar["Body"].close()
         logger.info(json.dumps({"event": "batch_busy", "run_id": run_id, "prefix": prefix}))
         return {**context, "busy": True}
 
-    body = sidecar["Body"].read()
-    try:
-        doc = json.loads(body)
-    except ValueError:  # JSONDecodeError, UnicodeDecodeError: the validator reports it
-        doc = None
-    doc = doc if isinstance(doc, dict) else {}
+    doc, issues, inspected = _read_sidecar(sidecar)
     listing = _list_folder(bucket, prefix, key)
-    issues = check_sidecar(doc, body, bucket=bucket, prefix=prefix, config=config)
+    if doc is not None:
+        issues = check_sidecar(doc, bucket=bucket, prefix=prefix, config=config) + issues
     issues += [
         f"another {sidecar_name} is in this folder or below it: `{path}`"
         for path in listing
@@ -135,7 +134,7 @@ def handler(event, _context):
     ]
     if len(issues) > MAX_ISSUES:
         issues = [*issues[:MAX_ISSUES], f"and {len(issues) - MAX_ISSUES} more issues"]
-    rows, items = file_rows(declared_files(doc), listing, prefix=prefix)
+    rows, items = file_rows(declared_files(doc or {}), listing, prefix=prefix)
     rejected = bool(issues)
     if rejected:
         items = []
@@ -144,7 +143,7 @@ def handler(event, _context):
         sidecar_row = row_of(key[len(prefix) :], status="ERROR", message="; ".join(issues))
         rows.insert(0, {**sidecar_row, "observedSize": sidecar["ContentLength"]})
     else:
-        _annotate(items, doc, body, prefix)
+        _annotate(items, doc, inspected, prefix)
     # A rejected sidecar's batchId can be another batch's, so it names no batch
     context.update(batch_id=None if rejected else doc["batchId"], rejected=rejected)
     _put_json(context["items_key"], items)
@@ -163,11 +162,31 @@ def handler(event, _context):
     return context
 
 
-def check_sidecar(doc: dict, body: bytes, *, bucket: str, prefix: str, config: dict) -> list:
+def _read_sidecar(sidecar: dict) -> tuple[dict | None, list, dict]:
     """
-    The issues of the sidecar doc, parsed from its uploaded bytes body: it must be an add batch
-    of the bucket's source and contributor, in its batch folder <source_id>/<batchId>/, with
-    names Synapse allows; then the validator's errors.
+    (the parsed sidecar, the validator's errors, inspect_files() of it) from its GetObject
+    response. The validator runs, then inspect when it finds no error, then the parse, so their
+    memory peaks never overlap. A sidecar too large to check is (None, its issue, {}), unread.
+    """
+    if sidecar["ContentLength"] > MAX_SIDECAR_BYTES:
+        sidecar["Body"].close()
+        size = f"{sidecar['ContentLength']} B, more than the {MAX_SIDECAR_BYTES} B Prepare checks"
+        return None, [f"the sidecar is {size}"], {}
+    body = sidecar["Body"].read()
+    errors = validator_errors(body)
+    inspected = {} if errors else inspect_files(body)
+    try:
+        doc = json.loads(body)
+    # JSONDecodeError, UnicodeDecodeError, or nested too deep: the validator reports each
+    except (ValueError, RecursionError):
+        doc = None
+    return (doc if isinstance(doc, dict) else {}), errors, inspected
+
+
+def check_sidecar(doc: dict, *, bucket: str, prefix: str, config: dict) -> list:
+    """
+    The issues of the parsed sidecar doc: it must be an add batch of the bucket's source and
+    contributor, in its batch folder <source_id>/<batchId>/, with names Synapse allows.
     """
     issues = []
     # A notice (withdrawal, restriction, consent) has no files to register. No interaction is add
@@ -197,7 +216,7 @@ def check_sidecar(doc: dict, body: bytes, *, bucket: str, prefix: str, config: d
         for path in declared_files(doc)
         if not all(SYNAPSE_NAME.fullmatch(part) for part in path.split("/"))
     ]
-    return issues + validator_errors(body)
+    return issues
 
 
 def validator_errors(body: bytes) -> list:
@@ -206,14 +225,19 @@ def validator_errors(body: bytes) -> list:
     without the files (--no-data: Prepare reads none). Its findings name rules and JSON
     pointers, never data values, and its warnings reject nothing. It reads the sidecar on stdin
     and runs with an empty environment, so it gets none of the function's AWS credentials. Exit
-    status 0 is no errors and 1 errors; any other is a failure of the validator itself.
+    status 0 is no errors and 1 errors; any other is a failure of the validator itself. A run
+    longer than VALIDATOR_SECONDS is an error of the sidecar's.
     """
-    result = subprocess.run(
-        [str(VALIDATOR), "validate", "/dev/stdin", "--no-data", "--format", "json"],
-        input=body,
-        capture_output=True,
-        env={},
-    )
+    try:
+        result = subprocess.run(
+            [str(VALIDATOR), "validate", "/dev/stdin", "--no-data", "--format", "json"],
+            input=body,
+            capture_output=True,
+            env={},
+            timeout=VALIDATOR_SECONDS,
+        )
+    except subprocess.TimeoutExpired:
+        return [f"the validator did not finish checking the sidecar in {VALIDATOR_SECONDS} s"]
     if result.returncode not in (0, 1):
         raise RuntimeError(f"rddc-sidecar exited {result.returncode}: {result.stderr.decode()}")
     return [
@@ -223,12 +247,12 @@ def validator_errors(body: bytes) -> list:
     ]
 
 
-def _annotate(items: list, doc: dict, body: bytes, prefix: str) -> None:
+def _annotate(items: list, doc: dict, inspected: dict, prefix: str) -> None:
     """
     Give each file to register its content type, the sidecar's encodingFormat, and its
-    annotations: the batch's attribution, then annotations().
+    annotations: the batch's attribution, then annotations() with inspect_files()'s inspected.
     """
-    files, inspected = declared_files(doc), inspect_files(body)
+    files = declared_files(doc)
     attribution = {
         "sourceId": doc["sourceId"],
         "contributorId": doc["contributorId"],
@@ -285,6 +309,7 @@ def inspect_files(body: bytes) -> dict:
         capture_output=True,
         env={},
         check=True,
+        timeout=VALIDATOR_SECONDS,
     )
     return {f["contentUrl"]: f for f in json.loads(result.stdout)["files"]}
 
@@ -348,64 +373,33 @@ def row_of(path: str, **columns) -> dict:
 
 
 def lock_key(bucket: str, prefix: str) -> str:
-    """The batch's lock in the results bucket, which finalize.py releases."""
+    """The batch's claim in the results bucket."""
     return f"locks/{bucket}/{prefix}lock.json"
 
 
-def take_lock(bucket: str, prefix: str, execution_arn: str, run_id: str) -> bool:
+def take_lock(bucket: str, prefix: str, execution_arn: str) -> bool:
     """
-    Take the batch's lock: an object naming the run that holds it, written only where none is
-    (If-None-Match). A lock this run holds already, after a retried invocation, is kept. A lock
-    whose run is no longer running (it timed out, was aborted, or failed before Finalize) is
-    taken over, only if unchanged since it was read (If-Match). False while a running run holds
-    it.
+    Claim the batch for this run: an object naming the run, written only where none is
+    (If-None-Match) and never deleted, so each batch runs once. True for the run that wrote it,
+    and again for its retried invocation; False for any other run.
     """
     key = lock_key(bucket, prefix)
-    body = json.dumps({"execution_arn": execution_arn})
-    while True:
-        try:
-            s3.put_object(Bucket=RESULTS_BUCKET, Key=key, Body=body, IfNoneMatch="*")
-            return True
-        except ClientError as e:
-            # 409: a delete of the lock raced this write
-            if _code(e) not in ("PreconditionFailed", "ConditionalRequestConflict"):
-                raise
-        try:
-            held = s3.get_object(Bucket=RESULTS_BUCKET, Key=key)
-        except ClientError as e:
-            if _code(e) != "NoSuchKey":
-                raise
-            continue  # released after the write failed
-        holder = json.loads(held["Body"].read())["execution_arn"]
-        if holder == execution_arn:
-            return True
-        if _running(holder):
-            return False
-        if _take_over(key, body, held["ETag"]):
-            logger.warning(
-                json.dumps(
-                    {"event": "lock_taken_over", "run_id": run_id, "key": key, "holder": holder}
-                )
-            )
-            return True
-
-
-def _take_over(key: str, body: str, etag: str) -> bool:
-    """Write the lock if it is unchanged; False when another run took it or released it first."""
     try:
-        s3.put_object(Bucket=RESULTS_BUCKET, Key=key, Body=body, IfMatch=etag)
+        s3.put_object(
+            Bucket=RESULTS_BUCKET,
+            Key=key,
+            Body=json.dumps({"execution_arn": execution_arn}),
+            IfNoneMatch="*",
+        )
         return True
     except ClientError as e:
-        if _code(e) not in ("PreconditionFailed", "ConditionalRequestConflict", "NoSuchKey"):
+        # 409: another run's write of the claim is in flight
+        if _code(e) == "ConditionalRequestConflict":
+            return False
+        if _code(e) != "PreconditionFailed":
             raise
-        return False
-
-
-def _running(execution_arn: str) -> bool:
-    try:
-        return sfn.describe_execution(executionArn=execution_arn)["status"] == "RUNNING"
-    except sfn.exceptions.ExecutionDoesNotExist:
-        return False
+    held = s3.get_object(Bucket=RESULTS_BUCKET, Key=key)
+    return json.loads(held["Body"].read())["execution_arn"] == execution_arn
 
 
 def _open(bucket: str, key: str):

@@ -80,6 +80,11 @@ locals {
     "These projects' notify lists hold more than 50 distinct IDs, the most one Synapse message takes" = [
       for name, lists in local.notify : "'${local.projects[name][0].name}'" if length(distinct(flatten(values(lists)))) > 50
     ]
+    # Sync reuses any folder of the project by name, so a batch would land in one of these
+    "These BUCKETS' source_id names a folder the deploy makes in their project" = [
+      for name, bs in local.buckets : "${name} (${bs[0].source_id})"
+      if contains(["intake-reports", try(local.projects[name][0].sts_folder, "sts")], try(bs[0].source_id, ""))
+    ]
     "A principal gets one level in each ACL" = flatten([
       for name, ps in local.principals : [
         for key in distinct([for p in ps : "${p.acl} ${p.id}"]) : "${split(" ", key)[1]} in '${local.projects[name][0].name}' ${split(" ", key)[0]}"

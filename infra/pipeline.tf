@@ -24,21 +24,26 @@ module "sync_pipeline" {
   lambda_zips = {
     for name, zip in data.archive_file.lambda : name => { path = zip.output_path, hash = zip.output_base64sha256 }
   }
-  data_store_tags = local.config.DATA_STORE_TAGS
+  data_store_tags        = local.config.DATA_STORE_TAGS
+  spans_log_group_exists = local.spans_log_group_exists
 }
 
-# X-Ray makes aws/spans when an account's Transaction Search is first turned on, so a group that
-# exists already becomes the pipeline's (modules/sync-pipeline/tracing.tf)
+# Only X-Ray makes aws/spans, when an account's Transaction Search is first turned on, so a group
+# that exists becomes the pipeline's (modules/sync-pipeline/tracing.tf)
 data "aws_cloudwatch_log_groups" "spans" {
-  # As module.sync_pipeline's
+  # One while config has a bucket, as module.sync_pipeline's count is
   count = length(module.config.buckets) > 0 ? 1 : 0
 
   log_group_name_prefix = "aws/spans"
 }
 
+locals {
+  spans_log_group_exists = contains(flatten(data.aws_cloudwatch_log_groups.spans[*].log_group_names), "aws/spans")
+}
+
 import {
-  for_each = toset([for name in flatten(data.aws_cloudwatch_log_groups.spans[*].log_group_names) : name if name == "aws/spans"])
-  to       = module.sync_pipeline[0].aws_cloudwatch_log_group.spans
+  for_each = local.spans_log_group_exists ? toset(["aws/spans"]) : toset([])
+  to       = module.sync_pipeline[0].aws_cloudwatch_log_group.spans[0]
   id       = each.value
 }
 

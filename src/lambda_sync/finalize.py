@@ -1,8 +1,8 @@
 """
 Last step of every sync run that Prepare did not find busy: the receipt's rows completed with
 each file's result, the run's provenance activity deleted when no file is linked to it, the
-run's report published to Synapse with a message about it (report.py), its outcome in
-runs/<run ID>/outcome.json, and the batch's lock released.
+run's report published to Synapse with a message about it (report.py), and its outcome in
+runs/<run ID>/outcome.json.
 
 Input:  the run's state: Prepare's run context, "storage" from ResolveStorage, "uploader" from
         WaitForSubmitter, and "error" ({"Error", "Cause"}) when a later step failed and was
@@ -12,12 +12,9 @@ Output: {"outcome": "SUCCEEDED" | "SUCCEEDED_WITH_FINDINGS" | "FAILED"}, and a F
 
 Every run with storage, rejected and failed ones included, publishes its report, signed in as the
 bucket's service account. A run without storage (ResolveStorage failed) has no project to report
-to, and an error while publishing is logged: either run is FAILED, and still writes outcome.json
-and releases the lock. outcome.json is for the run explorer: no run reads an earlier run's.
-
-The lock is deleted only while it names this run. Reading it, then deleting it, races no other
-run: Prepare takes a lock over only once its holder is not running, and this run is running
-until Finalize returns.
+to, and an error while publishing is logged: either run is FAILED, and still writes outcome.json.
+A message that cannot be sent is logged, and leaves the outcome as it is. outcome.json is for the
+run explorer: no run reads an earlier run's.
 
 Last, the run's run_finalized line (run_metrics) gives CloudWatch the run's metrics, and the run
 explorer its list of runs.
@@ -36,7 +33,7 @@ from synapseclient.core.async_utils import wrap_async_to_sync
 
 import report
 import telemetry
-from sync import _reset, error_text, sign_in
+from sync import error_text, reset, sign_in
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
@@ -54,20 +51,15 @@ NOT_PROCESSED = {"status": "ERROR", "message": "not processed"}
 
 @telemetry.traced("finalize")
 def handler(event, _context):
-    try:
-        rows, failed_batches = report_rows(event)
-        failed = "error" in event
-        published, report_error = None, "the run has no storage: ResolveStorage failed"
-        if "storage" in event:
-            published, report_error = _publish(event, rows, failed=failed)
-        result = {
-            "outcome": outcome(rows, rejected=event["rejected"], failed=failed or not published)
-        }
-        if result["outcome"] == "FAILED":
-            result["cause"] = failure_cause(event, rows, failed_batches, report_error)
-        write_outcome(event, rows, result, published)
-    finally:
-        release_lock(event["bucket"], event["prefix"], event["execution_arn"])
+    rows, failed_batches = report_rows(event)
+    failed = "error" in event
+    published, report_error = None, "the run has no storage: ResolveStorage failed"
+    if "storage" in event:
+        published, report_error = _publish(event, rows, failed=failed)
+    result = {"outcome": outcome(rows, rejected=event["rejected"], failed=failed or not published)}
+    if result["outcome"] == "FAILED":
+        result["cause"] = failure_cause(event, rows, failed_batches, report_error)
+    write_outcome(event, rows, result, published)
     # Printed, not logged: CloudWatch takes metrics only from a log event that is all JSON
     print(json.dumps(run_metrics(event, rows, result["outcome"], len(failed_batches))), flush=True)
     return result
@@ -176,39 +168,39 @@ def report_rows(event: dict) -> tuple[list, list]:
             row.update(results.get(event["prefix"] + row["relativePath"], NOT_PROCESSED))
     if "uploader" in event and event["uploader"]["submitted_by"] is None:
         sidecar = posixpath.basename(event["sidecar_key"])
-        message = "CloudTrail names no Synapse user as the uploader of the sidecar"
+        message = (
+            "CloudTrail names no Synapse user as the uploader of the sidecar"
+            if event["uploader"]["recorded"]
+            else "CloudTrail's record of the sidecar's upload did not come in time"
+        )
         rows.insert(0, {"relativePath": sidecar, "status": "UPLOADER_UNKNOWN", "message": message})
     return rows, failed_batches
 
 
 def _publish(event: dict, rows: list, *, failed: bool) -> tuple[dict | None, str | None]:
     """
-    Delete the run's activity if no file is linked to it, then publish the report and message
-    its outcome: (what was published, None), or (None, the error's text) after an error, which
-    is logged.
+    Delete the run's activity if no file is linked to it, publish the report, then message its
+    outcome: (what was published, None), or (None, the error's text) after an error before the
+    report was published. Each error is logged; a message's leaves the report published.
     """
     try:
         syn = sign_in(event["pat_secret"])
         if activity_id := event["storage"]["activity_id"]:
             delete_unused_activity(syn, activity_id)
         record_set = report.store_report(syn, event, rows)
-        run_outcome = outcome(rows, rejected=event["rejected"], failed=failed)
-        recipients = report.send_message(syn, event, run_outcome, record_set.id)
     except Exception as e:
-        _reset()
+        reset()
         logger.exception(json.dumps({"event": "report_failed", "run_id": event["run_id"]}))
         return None, error_text(e)
     published = {"record_set_id": record_set.id, "record_set_version": record_set.version_number}
-    logger.info(
-        json.dumps(
-            {
-                "event": "report_published",
-                "run_id": event["run_id"],
-                **published,
-                "recipients": recipients,
-            }
-        )
-    )
+    line = {"event": "report_published", "run_id": event["run_id"], **published}
+    try:
+        run_outcome = outcome(rows, rejected=event["rejected"], failed=failed)
+        line["recipients"] = report.send_message(syn, event, run_outcome, record_set.id)
+    except Exception:
+        reset()
+        logger.exception(json.dumps({"event": "message_failed", "run_id": event["run_id"]}))
+    logger.info(json.dumps(line))
     return published, None
 
 
@@ -308,14 +300,3 @@ def outcome(rows: list, *, rejected: bool, failed: bool) -> str:
     if rejected or statuses - {None, "REGISTERED"}:
         return "SUCCEEDED_WITH_FINDINGS"
     return "SUCCEEDED"
-
-
-def release_lock(bucket: str, prefix: str, execution_arn: str) -> None:
-    # The lock's key, as prepare.lock_key() makes it
-    key = f"locks/{bucket}/{prefix}lock.json"
-    try:
-        held = json.loads(s3.get_object(Bucket=RESULTS_BUCKET, Key=key)["Body"].read())
-    except s3.exceptions.NoSuchKey:
-        return
-    if held["execution_arn"] == execution_arn:
-        s3.delete_object(Bucket=RESULTS_BUCKET, Key=key)

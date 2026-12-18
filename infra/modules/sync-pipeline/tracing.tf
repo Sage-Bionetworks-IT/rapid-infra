@@ -1,9 +1,13 @@
 # X-Ray Transaction Search, a setting of the whole account and region, which this deploy owns. X-Ray
 # keeps every span that the run functions send to its OTLP endpoint (src/telemetry.py) in the log
-# group aws/spans, and indexes 1% of them, its free share, as traces. An existing aws/spans is
-# imported (infra/pipeline.tf)
+# group aws/spans, and indexes 1% of them, its free share, as traces. Only X-Ray can make aws/spans,
+# when the account's Transaction Search is first turned on: CloudWatch Logs reserves names that start
+# with aws/. So this module keeps aws/spans 365 days once it exists, imported (infra/pipeline.tf),
+# and the deploy that first turns Transaction Search on leaves it to the next one
 
 resource "aws_cloudwatch_log_group" "spans" {
+  count = var.spans_log_group_exists ? 1 : 0
+
   name              = "aws/spans"
   retention_in_days = 365
 
@@ -38,7 +42,7 @@ resource "aws_cloudwatch_log_resource_policy" "transaction_search" {
 
 resource "aws_xray_trace_segment_destination" "transaction_search" {
   destination = "CloudWatchLogs"
-  depends_on  = [aws_cloudwatch_log_group.spans, aws_cloudwatch_log_resource_policy.transaction_search]
+  depends_on  = [aws_cloudwatch_log_resource_policy.transaction_search]
 
   lifecycle {
     destroy = false

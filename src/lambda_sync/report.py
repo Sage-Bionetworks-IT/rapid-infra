@@ -51,8 +51,8 @@ NOTICES = {
 # Synapse lets a sender send 10 messages a minute, so a message is retried for 120 s, not the
 # 60 s that sync.py gives every other Synapse call
 MESSAGE_RETRY = {"retry_max_wait_before_failure": 120}
-# A spreadsheet runs a cell that starts with one of these as a formula. A file name may start with
-# + or -, so relativePath's cells are checked for the others only
+# A spreadsheet runs a cell that starts with one of these as a formula. A Synapse file name may
+# start with + or -, so a relativePath that Synapse can name is checked for the others only
 FORMULA, PATH_FORMULA = ("=", "+", "-", "@", "\t", "\r"), ("=", "@", "\t", "\r")
 
 
@@ -78,9 +78,9 @@ def csv_text(rows: list) -> str:
 
 def _cell(value, column: str) -> str:
     text = "" if value is None else str(value)
-    return (
-        "'" + text if text.startswith(PATH_FORMULA if column in UPSERT_KEYS else FORMULA) else text
-    )
+    # An unexpected file's path may hold any character, so it is checked for all of them
+    synapse_path = column in UPSERT_KEYS and not NOT_SYNAPSE_NAME.search(text.replace("/", ""))
+    return "'" + text if text.startswith(PATH_FORMULA if synapse_path else FORMULA) else text
 
 
 def store_report(syn: Synapse, run: dict, rows: list) -> RecordSet:

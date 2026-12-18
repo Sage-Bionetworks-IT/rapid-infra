@@ -24,12 +24,12 @@ Three details catch uploads out:
 ## Write the sidecar last { #write-the-sidecar-last }
 
 The sidecar is the file `<sourceId>/<batchId>/_sidecar.json`, named by [`SYNC.sidecar_filename`](../reference/schemas.md#awsconfig.sync.sidecar_filename).
-Its arrival starts the [sync pipeline](../how-it-works/sync.md)'s run, which indexes every file under the batch's folder into the project.
+Its arrival starts the [sync pipeline](../how-it-works/sync.md)'s run, which indexes each file that the sidecar lists into the project.
 
 - **Last.** The run lists the batch's folder when it starts, and the bucket refuses a second sidecar at the same key, so a file that goes up after the sidecar stays out of Synapse.
-- **A JSON object.** The sidecar needs no fields: the project comes from config, never from the sidecar, so a sidecar cannot point a run at another project. A sidecar that is not a JSON object fails the run.
-- **At the batch's root, once.** A sidecar at the bucket's root starts no run. A sidecar in a subfolder starts a run of its own for that subfolder, so a batch has one sidecar, at the root of its folder.
-- **Never in Synapse.** The run indexes every file of the batch but its sidecars.
+- **An RDDC sidecar of the bucket's.** The sidecar is the one that `rddc-sidecar generate` writes. It must pass `rddc-sidecar validate`, and name the bucket's [`source_id`](../reference/schemas.md#bucket.source_id) and [`contributor_id`](../reference/schemas.md#bucket.contributor_id) ([What Prepare checks](../how-it-works/sync.md#what-prepare-checks)). The project comes from config, never from the sidecar, so a sidecar cannot point a run at another project. A sidecar with an issue rejects its batch: the run registers no file, and its report gives each issue.
+- **At the batch's root, once.** The sidecar is at `<source_id>/<batchId>/`, with no other sidecar in its folder or below it. A sidecar at the bucket's root starts no run.
+- **Never in Synapse.** The run indexes each file that the sidecar lists, never a sidecar.
 
 ## What the bucket refuses
 
