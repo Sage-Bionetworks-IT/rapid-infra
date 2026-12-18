@@ -5,9 +5,11 @@ from pathlib import Path
 
 import pytest
 
-# Lambda handlers import their siblings as top-level modules, as they do in the Lambda bundle
+# Lambda handlers import their siblings and telemetry as top-level modules, as they do in the
+# Lambda bundle
 ROOT = Path(__file__).parents[1]
 for _dir in (
+    ROOT / "src",
     ROOT / "src" / "lambda_prepare",
     ROOT / "src" / "lambda_sync",
     ROOT / "src" / "lambda_explorer",

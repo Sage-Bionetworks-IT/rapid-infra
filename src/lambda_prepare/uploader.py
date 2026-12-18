@@ -21,8 +21,12 @@ import time
 
 import boto3
 
+import telemetry
+
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
+
+telemetry.setup()
 
 logs = boto3.client("logs")
 
@@ -34,6 +38,7 @@ LOOK_BACK_MS = 2 * 24 * 3600 * 1000
 SESSION = re.compile(r"sts-([0-9]+)-(?:syn)?[0-9]+")
 
 
+@telemetry.traced("wait for submitter")
 def handler(event, _context):
     request_id = event["sidecar_request_id"]
     started = time.monotonic()
