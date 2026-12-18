@@ -32,10 +32,7 @@ variables {
   sidecar_filename        = "_sidecar.json"
   project_name            = "RAPID test A"
   sts_folder              = "sts"
-  pipeline_roles = {
-    prepare = "arn:aws:iam::111111111111:role/rapid-test-sync-prepare"
-    file    = "arn:aws:iam::111111111111:role/rapid-test-sync-file"
-  }
+  prepare_role            = "arn:aws:iam::111111111111:role/rapid-test-sync-prepare"
   project_acl = [
     { principal_id = "1000001", access_type = ["READ", "DOWNLOAD", "CREATE", "UPDATE"] },
     { principal_id = "1000002", access_type = ["READ"] },

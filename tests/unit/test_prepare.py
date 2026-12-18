@@ -94,6 +94,7 @@ def test_a_valid_batch_registers_every_file_it_lists(aws):
         "batch_id": "b01",
         "receipt_key": "runs/run-1/receipt.json",
         "items_key": "runs/run-1/items.json",
+        "results_prefix": "runs/run-1/map",
         "rejected": False,
         "busy": False,
         # The project, the secret, the source and the contributor come from config

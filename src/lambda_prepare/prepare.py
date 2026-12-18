@@ -6,7 +6,7 @@ Input:  {"detail": <the event's detail: {"bucket": {"name"}, "object": {"key"}, 
          "run_id", "execution_arn"}
 Output, the run context: {"run_id", "execution_arn", "bucket", "prefix", "sidecar_key",
          "source_id", "contributor_id", "batch_id", "project_name", "pat_secret",
-         "receipt_key", "items_key", "rejected", "busy"}
+         "receipt_key", "items_key", "results_prefix", "rejected", "busy"}
 
 1. Claim the batch folder (take_lock): its first run claims it for good. Any other run of it, from
    an event that EventBridge delivers twice, returns busy: true and does nothing else.
@@ -92,6 +92,8 @@ def handler(event, _context):
         "pat_secret": config["pat_secret"],
         "receipt_key": f"runs/{run_id}/receipt.json",
         "items_key": f"runs/{run_id}/items.json",
+        # Where the Distributed Map writes each file's result, which Finalize reads
+        "results_prefix": f"runs/{run_id}/map",
         "rejected": False,
         "busy": False,
     }

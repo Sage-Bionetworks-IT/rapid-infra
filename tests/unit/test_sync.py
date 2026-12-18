@@ -29,16 +29,16 @@ def env(monkeypatch):
             raise RuntimeError("Synapse 503")
         return "syn1", 42
 
-    def fake_index(syn, s3, **kwargs):
+    def fake_index(syn, **kwargs):
         calls["index"].append((syn.token, kwargs))
         if kwargs["key"].endswith("boom.csv"):
-            raise RuntimeError("Synapse 503")
-        return {"status": "created", "entity_id": "syn9"}
+            raise RuntimeError("Synapse 503 at a path")
+        return {"message": "created", "entityId": "syn9.1"}
 
     monkeypatch.setattr(sync, "secrets", FakeSecrets())
     monkeypatch.setattr(sync.synapseclient, "Synapse", FakeSynapse)
     monkeypatch.setattr(sync, "resolve_synapse_storage", fake_resolve)
-    monkeypatch.setattr(sync, "index_object", fake_index)
+    monkeypatch.setattr(sync, "index_file", fake_index)
     yield calls
     sync._reset()
 
@@ -46,14 +46,14 @@ def env(monkeypatch):
 SECRET = "rapid-test-synapse-pat-3"
 
 
-def _item(key, pat_secret=SECRET):
-    return {
+def _batch(*keys, pat_secret=SECRET):
+    batch = {
         "bucket": "provider-a",
-        "key": key,
         "project_id": "syn1",
         "storage_location_id": 42,
         "pat_secret": pat_secret,
     }
+    return {"Items": [{"key": k, "size": 5, "md5": "m"} for k in keys], "BatchInput": batch}
 
 
 def test_resolve_storage_signs_in_as_the_buckets_service_account(env):
@@ -76,44 +76,45 @@ def test_resolve_storage_error_resets_login(env):
     assert len(env["logins"]) == 2
 
 
-def test_indexes_a_file_with_the_given_location(env):
-    assert sync.handler(_item("b/data.csv"), None) == {
-        "key": "b/data.csv",
-        "status": "created",
-        "entity_id": "syn9",
+def test_indexes_each_file_of_its_batch_with_the_sidecars_md5_and_size(env):
+    assert sync.handler(_batch("b/1.csv", "b/2.csv"), None) == {
+        "results": [
+            {"key": "b/1.csv", "status": "REGISTERED", "message": "created", "entityId": "syn9.1"},
+            {"key": "b/2.csv", "status": "REGISTERED", "message": "created", "entityId": "syn9.1"},
+        ]
     }
-    assert env["index"] == [
-        (
-            f"token in {SECRET}",
-            {
-                "bucket": "provider-a",
-                "key": "b/data.csv",
-                "project_id": "syn1",
-                "storage_location_id": 42,
-            },
-        )
-    ]
-    assert env["resolve"] == []  # resolved once per execution, not per file
-
-
-def test_login_reused_while_warm(env):
-    sync.handler(_item("b/1.csv"), None)
-    sync.handler(_item("b/2.csv"), None)
+    assert env["index"][0] == (
+        f"token in {SECRET}",
+        {
+            "bucket": "provider-a",
+            "key": "b/1.csv",
+            "size": 5,
+            "md5": "m",
+            "project_id": "syn1",
+            "storage_location_id": 42,
+        },
+    )
+    assert env["resolve"] == []  # resolved once per run, not per file
+    # One sign-in for the warm container
     assert env["logins"] == [f"token in {SECRET}"]
 
 
 def test_each_service_account_signs_in_with_its_own_secret(env):
-    sync.handler(_item("b/1.csv"), None)
-    sync.handler(_item("b/2.csv", pat_secret="rapid-test-synapse-pat-4"), None)
+    sync.handler(_batch("b/1.csv"), None)
+    sync.handler(_batch("b/2.csv", pat_secret="rapid-test-synapse-pat-4"), None)
     assert [token for token, _ in env["index"]] == [
         f"token in {SECRET}",
         "token in rapid-test-synapse-pat-4",
     ]
 
 
-def test_error_resets_login(env):
-    sync.handler(_item("b/1.csv"), None)
-    with pytest.raises(RuntimeError):
-        sync.handler(_item("b/boom.csv"), None)
-    sync.handler(_item("b/2.csv"), None)
+def test_a_failed_file_is_an_error_result_and_the_batch_goes_on_signed_in_again(env):
+    results = sync.handler(_batch("b/1.csv", "b/boom.csv", "b/2.csv"), None)["results"]
+    assert [r["status"] for r in results] == ["REGISTERED", "ERROR", "REGISTERED"]
+    # The exception's message stays out of the result
+    assert results[1] == {
+        "key": "b/boom.csv",
+        "status": "ERROR",
+        "message": "indexing failed (RuntimeError)",
+    }
     assert len(env["logins"]) == 2

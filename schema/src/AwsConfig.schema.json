@@ -93,9 +93,17 @@
           "pattern": "^[^/]+$",
           "default": "_sidecar.json"
         },
+        "files_per_batch": {
+          "title": "Files per batch",
+          "description": "The files each sync Lambda indexes, one after another, in one invocation: a batch of the run's Distributed Map. 1 indexes each file in an invocation of its own.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "default": 25
+        },
         "max_concurrency": {
-          "title": "Files at once",
-          "description": "The sync Lambdas running at once for one sidecar. Synapse's request rate is the limit.",
+          "title": "Batches at once",
+          "description": "The sync Lambdas running at once for one sidecar, each on a batch of `files_per_batch` files. Synapse's request rate is the limit.",
           "type": "integer",
           "minimum": 1,
           "maximum": 1000,
@@ -103,7 +111,7 @@
         },
         "tolerated_failure_percentage": {
           "title": "Tolerated failures",
-          "description": "The percentage of a batch's files that may fail to index before its run fails. 0 fails the run on any failure.",
+          "description": "The percentage of the run's batches of files that may fail before SyncFiles stops starting the rest: a batch fails when its sync Lambda cannot sign in or times out. A file that fails on its own is an `ERROR` row of the receipt, and fails the run, whatever this is.",
           "type": "number",
           "minimum": 0,
           "maximum": 100,
@@ -119,6 +127,7 @@
       },
       "required": [
         "sidecar_filename",
+        "files_per_batch",
         "max_concurrency",
         "tolerated_failure_percentage",
         "results_retention_days"
