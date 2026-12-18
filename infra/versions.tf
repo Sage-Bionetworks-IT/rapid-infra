@@ -13,6 +13,10 @@ terraform {
       source  = "Sage-Bionetworks/synapse"
       version = "= 0.2.0-alpha.4"
     }
+    archive = {
+      source  = "hashicorp/archive"
+      version = "= 2.8.1"
+    }
   }
 
   # One state per environment, in the bootstrap's bucket (infra/state.yaml). OpenTofu evaluates

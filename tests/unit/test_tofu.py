@@ -1,7 +1,8 @@
 """
-The OpenTofu root module, infra/, through the plans its tofu tests make: every resource is kept
-when config drops it, the bucket policies, the order AWS and Synapse need, the Synapse ACLs and
-providers, and the pins of the Synapse provider and of the state's encryption.
+The OpenTofu root module, infra/, through the plans its tofu tests make: every resource but a
+bucket's sidecar rule, target and parameter is kept when config drops it, the bucket policies,
+the order AWS and Synapse need, the Synapse ACLs and providers, and the pins of the Synapse
+provider and of the state's encryption.
 
 Needs tofu (the version in infra/versions.tf) on PATH, and TF_CLI_CONFIG_FILE from
 infra/synapse-provider.sh: the tests run `tofu test` with mock providers, which needs no
@@ -19,6 +20,16 @@ import pytest
 from tests.conftest import ROOT
 
 INFRA = ROOT / "infra"
+# Each bucket's sidecar rule, its target and its parameter: a bucket that config drops starts no
+# run, and adding it back makes them again
+DESTROYED_WITH_THEIR_BUCKET = {
+    f"infra/modules/sync-pipeline/main.tf: {r}"
+    for r in (
+        "aws_cloudwatch_event_rule.sidecar_created",
+        "aws_cloudwatch_event_target.sidecar_created",
+        "aws_ssm_parameter.bucket",
+    )
+}
 # The admin level's access types
 ADMIN = [
     "READ",
@@ -43,7 +54,7 @@ def _block(text: str, start: int) -> str:
     raise ValueError("unclosed block")
 
 
-def test_every_resource_is_kept_when_config_drops_it():
+def test_every_resource_but_the_sidecar_wiring_is_kept_when_config_drops_it():
     # tofu test cannot read a resource's lifecycle, so this reads the .tf files themselves
     blocks = {
         f"{path.relative_to(ROOT)}: {m[1]}.{m[2]}": _block(path.read_text(), m.end())
@@ -51,7 +62,13 @@ def test_every_resource_is_kept_when_config_drops_it():
         if ".terraform" not in path.parts
         for m in RESOURCE.finditer(path.read_text())
     }
+    assert DESTROYED_WITH_THEIR_BUCKET <= set(blocks)
     for where, block in blocks.items():
+        if where in DESTROYED_WITH_THEIR_BUCKET:
+            assert not re.search(
+                r"\bdestroy\s*=", block
+            ), f"{where} must be destroyed when config drops it"
+            continue
         lifecycle = re.search(r"\blifecycle\s*\{", block)
         assert lifecycle, f"{where} has no lifecycle block"
         assert re.search(
@@ -98,18 +115,37 @@ def _actions(plan: dict) -> dict:
     return {rc["address"]: rc["change"]["actions"] for rc in plan["resource_changes"]}
 
 
-def test_a_dropped_bucket_is_forgotten(plans):
+def _destroyed_with_their_bucket(address: str) -> bool:
+    return any(f".{r.split(': ')[1]}[" in address for r in DESTROYED_WITH_THEIR_BUCKET)
+
+
+def test_a_dropped_bucket_destroys_only_its_sidecar_rule_target_and_parameter(plans):
     actions = _actions(plans["bucket_b_dropped"])
-    assert not [address for address, act in actions.items() if "delete" in act]
+    deleted = {address for address, act in actions.items() if "delete" in act}
+    assert {a.split(".")[-2] for a in deleted} == {
+        "aws_cloudwatch_event_rule",
+        "aws_cloudwatch_event_target",
+        "aws_ssm_parameter",
+    }
+    assert all('"rapid-test-b"' in a and actions[a] == ["delete"] for a in deleted)
     # Its bucket, policy, owner.txt and project are kept in AWS and Synapse
     module = [a for a in actions if a.startswith('module.provider_bucket["rapid-test-b"]')]
     assert module and {a: actions[a] for a in module} == {a: ["forget"] for a in module}
+    # The bucket's service account served no other bucket: its secret is forgotten
+    secret = 'module.sync_pipeline[0].aws_secretsmanager_secret.synapse_pat["3000002"]'
+    assert actions[secret] == ["forget"]
 
 
-def test_with_every_bucket_dropped_the_audit_trail_is_forgotten_too(plans):
+def test_with_every_bucket_dropped_the_audit_trail_and_sync_pipeline_are_forgotten_too(plans):
     actions = _actions(plans["every_bucket_dropped"])
     assert [a for a in actions if a.startswith(("aws_cloudtrail.audit", "module.audit_bucket"))]
-    assert actions == {a: ["forget"] for a in actions}
+    assert [a for a in actions if a.startswith("module.sync_pipeline[0].aws_sfn_state_machine")]
+    assert {a: act for a, act in actions.items() if not _destroyed_with_their_bucket(a)} == {
+        a: ["forget"] for a in actions if not _destroyed_with_their_bucket(a)
+    }
+    assert {tuple(act) for a, act in actions.items() if _destroyed_with_their_bucket(a)} == {
+        ("delete",)
+    }
 
 
 def _depends(plan: dict) -> dict:
@@ -155,6 +191,15 @@ def test_each_resource_waits_for_what_aws_needs_first(plans):
     ]
     # The trail records a bucket's objects before anything can reach them
     assert depends["module.provider_bucket"] == ["aws_cloudtrail.audit"]
+    # A function starts with its log permissions, and the run with its functions and policy
+    assert depends["module.sync_pipeline.aws_lambda_function.function"] == [
+        "aws_iam_role_policy_attachment.function_logs",
+        "aws_iam_role_policy.function",
+    ]
+    assert depends["module.sync_pipeline.aws_sfn_state_machine.sync"] == [
+        "aws_iam_role_policy.state_machine",
+        "aws_lambda_function.function",
+    ]
 
 
 def _planned(plan: dict, address: str) -> dict:
@@ -170,6 +215,7 @@ def _planned(plan: dict, address: str) -> dict:
 
 A = "arn:aws:s3:::rapid-test-a"
 SYNAPSE_ACCOUNTS = ["325565585839", "222222222222"]
+PIPELINE_ROLE = "arn:aws:iam::111111111111:role/rapid-test-sync"
 STS_SESSIONS = {
     "StringEquals": {"aws:PrincipalAccount": SYNAPSE_ACCOUNTS},
     "StringLike": {"aws:userid": "*:sts-*"},
@@ -240,6 +286,29 @@ def test_the_provider_bucket_policy_is_exactly_these_statements(bucket_plan):
             "Action": ["s3:PutObject*", "s3:DeleteObject*"],
             "Resource": [f"{A}/owner.txt", f"{A}/*/owner.txt"],
             "Condition": {"StringEquals": {"aws:PrincipalAccount": SYNAPSE_ACCOUNTS}},
+        },
+        # The sync pipeline: Prepare reads only sidecars in a folder, Sync the objects, and a
+        # run's map lists the bucket
+        {
+            "Sid": "SyncPipelineReadSidecars",
+            "Effect": "Allow",
+            "Principal": {"AWS": f"{PIPELINE_ROLE}-prepare"},
+            "Action": "s3:GetObject",
+            "Resource": f"{A}/*/sidecar.json",
+        },
+        {
+            "Sid": "SyncPipelineReadObjects",
+            "Effect": "Allow",
+            "Principal": {"AWS": f"{PIPELINE_ROLE}-file"},
+            "Action": "s3:GetObject",
+            "Resource": f"{A}/*",
+        },
+        {
+            "Sid": "SyncPipelineList",
+            "Effect": "Allow",
+            "Principal": {"AWS": PIPELINE_ROLE},
+            "Action": "s3:ListBucket",
+            "Resource": A,
         },
     ]
 

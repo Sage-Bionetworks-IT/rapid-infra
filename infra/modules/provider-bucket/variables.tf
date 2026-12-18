@@ -46,7 +46,21 @@ variable "synapse_aws_account_ids" {
   type        = list(string)
 }
 
+variable "sidecar_filename" {
+  description = "The name of the file whose upload starts a sync run (SYNC.sidecar_filename), which Prepare may read"
+  type        = string
+}
+
 variable "data_store_tags" {
   description = "Tags on the bucket, which holds contributed data (DATA_STORE_TAGS)"
   type        = map(string)
+}
+
+variable "pipeline_roles" {
+  description = "The ARNs of the sync pipeline's roles that the bucket's policy grants S3 access: the run's, Prepare's and Sync's"
+  type = object({
+    run     = string
+    prepare = string
+    file    = string
+  })
 }

@@ -6,58 +6,75 @@ import sync
 @pytest.fixture(autouse=True)
 def env(monkeypatch):
     monkeypatch.setenv("SIDECAR_FILENAME", "sidecar.json")
-    monkeypatch.setenv("SYNAPSE_PAT_SECRET_ARN", "arn:secret")
+    monkeypatch.setenv("SYNAPSE_ENDPOINT", "https://repo-prod.prod.sagebase.org")
     sync._reset()
-    calls = {"login": 0, "resolve": [], "index": []}
-    syn = object()
+    calls = {"logins": [], "resolve": [], "index": []}
 
-    def fake_synapse():
-        if sync._syn is None:
-            calls["login"] += 1
-            sync._syn = syn
-        return sync._syn
+    class FakeSecrets:
+        def get_secret_value(self, SecretId):
+            return {"SecretString": f"token in {SecretId}"}
 
-    def fake_resolve(s, project_name, bucket):
-        assert s is syn
-        calls["resolve"].append((project_name, bucket))
+    class FakeSynapse:
+        def __init__(self, **kwargs):
+            assert kwargs["repoEndpoint"] == "https://repo-prod.prod.sagebase.org/repo/v1"
+            assert kwargs["fileHandleEndpoint"] == "https://file-prod.prod.sagebase.org/file/v1"
+            self.token = None
+
+        def login(self, authToken, silent):
+            self.token = authToken
+            calls["logins"].append(authToken)
+
+    def fake_resolve(syn, project_name, bucket):
+        calls["resolve"].append((syn.token, project_name, bucket))
         if bucket == "broken":
             raise RuntimeError("Synapse 503")
         return "syn1", 42
 
-    def fake_index(s, s3, **kwargs):
-        assert s is syn
-        calls["index"].append(kwargs)
+    def fake_index(syn, s3, **kwargs):
+        calls["index"].append((syn.token, kwargs))
         if kwargs["key"].endswith("boom.csv"):
             raise RuntimeError("Synapse 503")
         return {"status": "created", "entity_id": "syn9"}
 
-    monkeypatch.setattr(sync, "_synapse", fake_synapse)
+    monkeypatch.setattr(sync, "secrets", FakeSecrets())
+    monkeypatch.setattr(sync.synapseclient, "Synapse", FakeSynapse)
     monkeypatch.setattr(sync, "resolve_synapse_storage", fake_resolve)
     monkeypatch.setattr(sync, "index_object", fake_index)
     yield calls
     sync._reset()
 
 
-def _item(key):
-    return {"bucket": "provider-a", "key": key, "project_id": "syn1", "storage_location_id": 42}
+SECRET = "rapid-test-synapse-pat-3"
 
 
-def test_resolve_storage(env):
+def _item(key, pat_secret=SECRET):
+    return {
+        "bucket": "provider-a",
+        "key": key,
+        "project_id": "syn1",
+        "storage_location_id": 42,
+        "pat_secret": pat_secret,
+    }
+
+
+def test_resolve_storage_signs_in_as_the_buckets_service_account(env):
     prepared = {
         "bucket": "provider-a",
         "prefix": "b/",
         "sidecar_key": "b/sidecar.json",
         "project_name": "RAPID A",
+        "pat_secret": SECRET,
     }
     assert sync.resolve_storage(prepared, None) == {"project_id": "syn1", "storage_location_id": 42}
-    assert env["resolve"] == [("RAPID A", "provider-a")]
+    assert env["resolve"] == [(f"token in {SECRET}", "RAPID A", "provider-a")]
 
 
 def test_resolve_storage_error_resets_login(env):
+    prepared = {"bucket": "broken", "project_name": "RAPID A", "pat_secret": SECRET}
     with pytest.raises(RuntimeError):
-        sync.resolve_storage({"bucket": "broken", "project_name": "RAPID A"}, None)
-    sync.resolve_storage({"bucket": "provider-a", "project_name": "RAPID A"}, None)
-    assert env["login"] == 2
+        sync.resolve_storage(prepared, None)
+    sync.resolve_storage({**prepared, "bucket": "provider-a"}, None)
+    assert len(env["logins"]) == 2
 
 
 def test_indexes_a_file_with_the_given_location(env):
@@ -67,12 +84,15 @@ def test_indexes_a_file_with_the_given_location(env):
         "entity_id": "syn9",
     }
     assert env["index"] == [
-        {
-            "bucket": "provider-a",
-            "key": "b/data.csv",
-            "project_id": "syn1",
-            "storage_location_id": 42,
-        }
+        (
+            f"token in {SECRET}",
+            {
+                "bucket": "provider-a",
+                "key": "b/data.csv",
+                "project_id": "syn1",
+                "storage_location_id": 42,
+            },
+        )
     ]
     assert env["resolve"] == []  # resolved once per execution, not per file
 
@@ -89,7 +109,16 @@ def test_skips(env, key, reason):
 def test_login_reused_while_warm(env):
     sync.handler(_item("b/1.csv"), None)
     sync.handler(_item("b/2.csv"), None)
-    assert env["login"] == 1
+    assert env["logins"] == [f"token in {SECRET}"]
+
+
+def test_each_service_account_signs_in_with_its_own_secret(env):
+    sync.handler(_item("b/1.csv"), None)
+    sync.handler(_item("b/2.csv", pat_secret="rapid-test-synapse-pat-4"), None)
+    assert [token for token, _ in env["index"]] == [
+        f"token in {SECRET}",
+        "token in rapid-test-synapse-pat-4",
+    ]
 
 
 def test_error_resets_login(env):
@@ -97,4 +126,4 @@ def test_error_resets_login(env):
     with pytest.raises(RuntimeError):
         sync.handler(_item("b/boom.csv"), None)
     sync.handler(_item("b/2.csv"), None)
-    assert env["login"] == 2
+    assert len(env["logins"]) == 2

@@ -15,7 +15,9 @@ module "provider_bucket" {
   project_acl             = each.value.project_acl
   sts_acl                 = each.value.sts_acl
   synapse_aws_account_ids = local.config.SYNAPSE.aws_account_ids
+  sidecar_filename        = local.config.SYNC.sidecar_filename
   data_store_tags         = local.config.DATA_STORE_TAGS
+  pipeline_roles          = module.sync_pipeline[0].roles
   # The audit trail records the bucket's objects before any grant or Synapse setup reaches them
   depends_on = [aws_cloudtrail.audit]
 }
