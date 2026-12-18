@@ -1,8 +1,8 @@
 ci:
   autoupdate_schedule: monthly
-  # pre-commit.ci has no network for the schemas cfn-lint needs; the test workflow's pre-commit
-  # runs it
-  skip: [cfn-python-lint]
+  # pre-commit.ci has neither tofu nor tflint, nor the network cfn-lint needs for its schemas; the
+  # test workflow's pre-commit runs all three
+  skip: [cfn-python-lint, tofu-fmt, tflint]
 
 default_language_version:
   python: python3.13
@@ -47,3 +47,17 @@ repos:
     hooks:
       - id: check-github-workflows
       - id: check-github-actions
+  # Need tofu (.opentofu-version) and tflint on PATH, and `tflint --init` once for its AWS rules
+  - repo: local
+    hooks:
+      - id: tofu-fmt
+        name: tofu fmt
+        entry: tofu fmt
+        language: system
+        files: \.(tf|tftest\.hcl)$
+      - id: tflint
+        name: tflint
+        entry: bash -c 'tflint --recursive --config "$PWD/.tflint.hcl"'
+        language: system
+        files: (\.tf|\.tflint\.hcl)$
+        pass_filenames: false

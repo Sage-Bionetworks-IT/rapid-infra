@@ -167,3 +167,11 @@ cython_debug/
 
 # temp files
 temp/
+
+
+# OpenTofu: each root's providers and modules (tofu init), and state or plan files left by hand.
+# Each root's .terraform.lock.hcl is committed
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
