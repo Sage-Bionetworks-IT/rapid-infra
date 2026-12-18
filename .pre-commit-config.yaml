@@ -1,5 +1,8 @@
 ci:
   autoupdate_schedule: monthly
+  # pre-commit.ci has no network for the schemas cfn-lint needs; the test workflow's pre-commit
+  # runs it
+  skip: [cfn-python-lint]
 
 default_language_version:
   python: python3.13
