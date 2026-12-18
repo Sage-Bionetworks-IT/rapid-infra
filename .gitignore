@@ -169,6 +169,9 @@ cython_debug/
 temp/
 
 
+# infra/deploy.sh's plan inputs, plans and outputs, by environment
+build/
+
 # OpenTofu: each root's providers and modules (tofu init), and state or plan files left by hand.
 # Each root's .terraform.lock.hcl is committed
 .terraform/
