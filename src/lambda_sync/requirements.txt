@@ -399,10 +399,12 @@ opentelemetry-api==1.46.1 \
     #   opentelemetry-exporter-http-transport
     #   opentelemetry-exporter-otlp-proto-http
     #   opentelemetry-instrumentation
+    #   opentelemetry-instrumentation-botocore
     #   opentelemetry-instrumentation-httpx
     #   opentelemetry-instrumentation-requests
     #   opentelemetry-instrumentation-threading
     #   opentelemetry-instrumentation-urllib
+    #   opentelemetry-propagator-aws-xray
     #   opentelemetry-sdk
     #   opentelemetry-semantic-conventions
     #   synapseclient
@@ -426,14 +428,21 @@ opentelemetry-instrumentation==0.67b1 \
     --hash=sha256:15cbc20a705e3a2be4ffb9c9b778fbb1cd5a0672f37cdfa9bbfd9b6b3ee55a31 \
     --hash=sha256:8c4fc7146f5ff0642c2e58a7e284762f79fcb4fe09c5e436e5f062f90ea7520c
     # via
+    #   opentelemetry-instrumentation-botocore
     #   opentelemetry-instrumentation-httpx
     #   opentelemetry-instrumentation-requests
     #   opentelemetry-instrumentation-threading
     #   opentelemetry-instrumentation-urllib
+opentelemetry-instrumentation-botocore==0.67b1 \
+    --hash=sha256:1965f3ce6ef149395559240631dc94087f0dd1f5defb0e07d53a7446c2d982ab \
+    --hash=sha256:1f06a878174017e8e167896ed7c2300e269c06284ade8d32b593323cc079712a
+    # via -r src/lambda_sync/requirements.in
 opentelemetry-instrumentation-httpx==0.67b1 \
     --hash=sha256:292a02036c04a885148bade65b4e34f1d2d837cc1d0de84ce9d04385dff5a7f7 \
     --hash=sha256:5467e1b819590514ee8b8e8b13e9a6d992161136d1242b6fc1d9e2684dcf5cd0
-    # via synapseclient
+    # via
+    #   -r src/lambda_sync/requirements.in
+    #   synapseclient
 opentelemetry-instrumentation-requests==0.67b1 \
     --hash=sha256:8efcf9c52b5096abc51ee0c60ac7c42afe6dd8f1ba478819c5385d70929c385c \
     --hash=sha256:a783aa7276bd07ab66da1cbf478052012a2da20f0c9a22b7484ac7f92ac22996
@@ -446,6 +455,10 @@ opentelemetry-instrumentation-urllib==0.67b1 \
     --hash=sha256:55552c5635ed4042c8dcc184e90f231c9b0fb70458c9dbc3197d0a325076174c \
     --hash=sha256:f13a9e32d5bdbd8ff1812f160873fe4add7ba9f6099c373760fe2489b78dd65e
     # via synapseclient
+opentelemetry-propagator-aws-xray==1.0.2 \
+    --hash=sha256:1c99181ee228e99bddb638a0c911a297fa21f1c3a0af951f841e79919b5f1934 \
+    --hash=sha256:6b2cee5479d2ef0172307b66ed2ed151f598a0fd29b3c01133ac87ca06326260
+    # via opentelemetry-instrumentation-botocore
 opentelemetry-proto==1.46.1 \
     --hash=sha256:434cad6e36f5a009a35805abb0feb3fd7a061a9ab43fcf8b33312d2a550b9793 \
     --hash=sha256:a7548cab4c5211b75ca87f8cc8a49dff19d2f70785fd7074833604401e5b4234
@@ -464,6 +477,7 @@ opentelemetry-semantic-conventions==0.67b1 \
     --hash=sha256:d791e8a68949c606b1e47c0eaadca2ea7e100923852e7cd0d2957f5c6b46b19c
     # via
     #   opentelemetry-instrumentation
+    #   opentelemetry-instrumentation-botocore
     #   opentelemetry-instrumentation-httpx
     #   opentelemetry-instrumentation-requests
     #   opentelemetry-instrumentation-urllib
@@ -657,5 +671,6 @@ wrapt==2.5.2 \
     # via
     #   deprecated
     #   opentelemetry-instrumentation
+    #   opentelemetry-instrumentation-botocore
     #   opentelemetry-instrumentation-httpx
     #   opentelemetry-instrumentation-threading

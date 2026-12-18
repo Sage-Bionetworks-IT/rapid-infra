@@ -54,7 +54,8 @@ variables {
     sync     = { path = "tests/lambda.zip", hash = "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=" }
     explorer = { path = "tests/lambda.zip", hash = "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=" }
   }
-  data_store_tags = { VantaContainsUserData = "true" }
+  data_store_tags        = { VantaContainsUserData = "true" }
+  spans_log_group_exists = true
 }
 
 run "each_bucket_signs_in_as_its_service_account_from_its_own_secret" {
@@ -177,6 +178,60 @@ run "each_function_reads_only_what_its_step_needs" {
   }
 }
 
+run "each_run_function_sends_its_spans_to_xray_which_keeps_them_365_days" {
+  command = plan
+
+  module {
+    source = "./modules/sync-pipeline"
+  }
+
+  assert {
+    condition = {
+      for k, f in aws_lambda_function.function : k => lookup(f.environment[0].variables, "OTEL_SERVICE_NAME", "")
+      } == {
+      prepare            = "rapid-test-sync-prepare"
+      resolve_storage    = "rapid-test-sync-resolve-storage"
+      wait_for_submitter = "rapid-test-sync-wait-for-submitter"
+      sync               = "rapid-test-sync-file"
+      finalize           = "rapid-test-sync-finalize"
+      explorer           = ""
+    }
+    error_message = "Each run function, and not the explorer, must trace under its own name"
+  }
+  assert {
+    condition = {
+      for k, f in aws_lambda_function.function : k => lookup(f.environment[0].variables, "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "")
+      } == {
+      for k in keys(aws_lambda_function.function) : k => k == "explorer" ? "" : "https://xray.us-east-1.amazonaws.com/v1/traces"
+    } && keys(aws_iam_role_policy_attachment.function_traces) == ["finalize", "prepare", "resolve_storage", "sync", "wait_for_submitter"]
+    error_message = "Each run function must send its spans to the region's X-Ray OTLP endpoint, which its role may write to"
+  }
+  assert {
+    condition = (
+      aws_cloudwatch_log_group.spans[0].retention_in_days == 365 &&
+      aws_xray_trace_segment_destination.transaction_search.destination == "CloudWatchLogs"
+    )
+    error_message = "Transaction Search must keep every span in aws/spans for 365 days, as Vanta requires"
+  }
+}
+
+run "an_account_without_aws_spans_turns_transaction_search_on_and_leaves_aws_spans_to_x_ray" {
+  command = plan
+
+  module {
+    source = "./modules/sync-pipeline"
+  }
+
+  variables {
+    spans_log_group_exists = false
+  }
+
+  assert {
+    condition     = length(aws_cloudwatch_log_group.spans) == 0 && aws_xray_trace_segment_destination.transaction_search.destination == "CloudWatchLogs"
+    error_message = "A deploy must turn Transaction Search on, and make no aws/spans, a name only X-Ray may make"
+  }
+}
+
 run "the_dashboard_ends_with_the_run_explorer_and_names_no_bucket" {
   command = plan
 
@@ -274,6 +329,7 @@ run "a_run_maps_over_the_files_prepare_lists_then_finalizes" {
       MaxItemsPerBatch = 3
       BatchInput = {
         "run_id.$"              = "$.run_id"
+        "traceparent.$"         = "$.traceparent"
         "bucket.$"              = "$.bucket"
         "pat_secret.$"          = "$.pat_secret"
         "project_id.$"          = "$.storage.project_id"
@@ -282,7 +338,7 @@ run "a_run_maps_over_the_files_prepare_lists_then_finalizes" {
         "submitted_by.$"        = "$.uploader.submitted_by"
       }
     }
-    error_message = "Each Sync must get SYNC.files_per_batch files, with their run, bucket, secret, project, location, activity and uploader"
+    error_message = "Each Sync must get SYNC.files_per_batch files, with their run, its trace, bucket, secret, project, location, activity and uploader"
   }
   assert {
     condition = (

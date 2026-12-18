@@ -8,10 +8,12 @@ from tests.unit.fakes import FakeS3
 
 RESULTS = "rapid-test-sync-results-111111111111"
 RUN = "arn:aws:states:us-east-1:111111111111:execution:rapid-test-sync:run-1"
+TRACE = "0af7651916cd43dd8448eb211c80319c"
 CONTEXT = {
     "run_id": "run-1",
     "execution_arn": RUN,
     "start_time": "2026-12-17T10:00:00.000Z",
+    "traceparent": f"00-{TRACE}-b7ad6b7169203331-01",
     "bucket": "provider-a",
     "prefix": "source-a/b01/",
     "sidecar_key": "source-a/b01/_sidecar.json",
@@ -149,6 +151,7 @@ def test_the_report_is_published_messaged_and_kept_in_outcome_json(s3, syn):
         "uploader": "NOT_CHECKED",
         "submitted_by": None,
         "activity_id": None,
+        "trace_id": TRACE,
         "published": {"record_set_id": "syn7", "record_set_version": 2},
         "rows": [{"relativePath": "f0", "status": "UNEXPECTED"}],
     }

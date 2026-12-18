@@ -1,0 +1,8 @@
+# The prepare bundle (src/lambda_prepare/ and src/telemetry.py), whose pinned dependencies and
+# hashes requirements.txt holds:
+#   uv pip compile src/lambda_prepare/requirements.in --generate-hashes --python-version 3.13 \
+#     --python-platform aarch64-manylinux_2_28 -o src/lambda_prepare/requirements.txt
+# Tracing (src/telemetry.py), at the sync bundle's versions
+opentelemetry-sdk==1.46.1
+opentelemetry-exporter-otlp-proto-http==1.46.1
+opentelemetry-instrumentation-botocore==0.67b1

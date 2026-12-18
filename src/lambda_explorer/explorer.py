@@ -11,10 +11,10 @@ Output: the widget's HTML
 It reads Step Functions (ListExecutions, DescribeExecution, and GetExecutionHistory without any
 state's input or output), runs/<run_id>/outcome.json (finalize.write_outcome), and Logs Insights:
 for level 1, one query of Finalize's run_finalized lines; for level 2, over the run's start to
-its stop only, the run's own lines (run_lines) and its Synapse 429s and 5xx (run_calls). It never
-reads Synapse and caches nothing. Each query is stopped after QUERY_SECONDS, and a stopped one is
-shown as incomplete. A run ID goes into a query only if it has an execution name's form (RUN_ID),
-and a path never does.
+its stop only, the run's own lines (run_lines) and its Synapse 429s and 5xx (run_calls). Level 2
+links the run's trace, whose ID its outcome.json gives. It never reads Synapse and caches nothing.
+Each query is stopped after QUERY_SECONDS, and a stopped one is shown as incomplete. A run ID goes
+into a query only if it has an execution name's form (RUN_ID), and a path never does.
 """
 
 import json
@@ -35,6 +35,7 @@ RESULTS_BUCKET = os.environ["RESULTS_BUCKET"]
 FINALIZE_LOGS = os.environ["FINALIZE_LOG_GROUP"]
 # The log groups of the five Lambdas whose lines name a run
 RUN_LOGS = os.environ["RUN_LOG_GROUPS"].split(",")
+REGION = STATE_MACHINE_ARN.split(":")[3]
 
 sfn = boto3.client("stepfunctions")
 logs = boto3.client("logs")
@@ -42,6 +43,8 @@ s3 = boto3.client("s3")
 
 # An execution name's form: only a run ID of this form goes in a query
 RUN_ID = re.compile(r"[A-Za-z0-9_-]{1,80}")
+# A W3C trace ID, which X-Ray writes 1-<its first 8 digits>-<the other 24>
+TRACE_ID = re.compile(r"[0-9a-f]{32}")
 QUERY_SECONDS = 40
 # Level 1 lists at most this many executions, newest first
 MAX_EXECUTIONS = 2000
@@ -236,6 +239,8 @@ def run_view(run_id: str, deadline: float) -> dict:
     events = [line for line in map(_line, results["lines"]["rows"]) if "event" in line]
     sidecar, rows = _split(record) if record else (None, [])
     stages, retries, timeouts = _stages(history, execution)
+    trace_id = record.get("trace_id") or ""
+    console = f"https://{REGION}.console.aws.amazon.com/cloudwatch/home?region={REGION}"
     # The run's requests: each with a line that names the run; a printed line has no request
     calls = [r for r in results["calls"]["rows"] if r.get("@requestId") and _number(r.get("mine"))]
     return {
@@ -259,6 +264,9 @@ def run_view(run_id: str, deadline: float) -> dict:
         "throttled": sum(_number(row.get("throttled")) for row in calls),
         "server_errors": sum(_number(row.get("failed")) for row in calls),
         "incomplete": [name for name, result in results.items() if not result["complete"]],
+        # The run's trace (src/telemetry.py) in CloudWatch's console
+        "trace_url": TRACE_ID.fullmatch(trace_id)
+        and f"{console}#xray:traces/1-{trace_id[:8]}-{trace_id[8:]}",
     }
 
 

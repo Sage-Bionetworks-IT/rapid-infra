@@ -65,6 +65,11 @@ variable "lambda_zips" {
   })
 }
 
+variable "spans_log_group_exists" {
+  description = "Whether the account's aws/spans exists: X-Ray makes it when Transaction Search is first turned on, and only then can this module keep it 365 days"
+  type        = bool
+}
+
 variable "data_store_tags" {
   description = "Tags on the results bucket, whose results list file paths"
   type        = map(string)
