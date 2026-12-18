@@ -1,0 +1,40 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Principals",
+  "description": "Synapse principals, by kind: teams and users. Team IDs and user IDs share one ID space, so each ID's kind is stated. The config check rejects an ID that a project lists as a team in one place and as a user in another, and the schema rejects Synapse's public groups (273948 all signed-in users, 273949 the public): RAPID data is never shared with them. Either list may be left out.",
+  "type": "object",
+  "properties": {
+    "team_ids": {
+      "title": "Team IDs",
+      "description": "Synapse team IDs: every member of a team gets what the team is given.",
+      "type": "array",
+      "items": {
+        "title": "Team ID",
+        "description": "A Synapse team's ID.",
+        "type": "integer",
+        "minimum": 1,
+        "not": {"enum": [273948, 273949]}
+      },
+      "uniqueItems": true,
+      "default": [],
+      "examples": [[1000001]]
+    },
+    "user_ids": {
+      "title": "User IDs",
+      "description": "Synapse user IDs.",
+      "type": "array",
+      "items": {
+        "title": "User ID",
+        "description": "A Synapse user's ID.",
+        "type": "integer",
+        "minimum": 1,
+        "not": {"enum": [273948, 273949]}
+      },
+      "uniqueItems": true,
+      "default": [],
+      "examples": [[2000001]]
+    }
+  },
+  "additionalProperties": false,
+  "examples": [{"team_ids": [1000001], "user_ids": [2000001]}]
+}
