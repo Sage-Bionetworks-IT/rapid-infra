@@ -2,11 +2,11 @@
 First step of a sync run: check a sidecar and its folder, and turn the sidecar's S3 "Object
 Created" event into the run context, the only input the later steps read.
 
-Input:  {"detail": <the event's detail: {"bucket": {"name"}, "object": {"key"}, ...}>,
-         "run_id", "execution_arn"}
+Input:  {"detail": <the event's detail: {"bucket": {"name"}, "object": {"key"}, "request-id",
+         ...}>, "run_id", "execution_arn"}
 Output, the run context: {"run_id", "execution_arn", "bucket", "prefix", "sidecar_key",
-         "source_id", "contributor_id", "batch_id", "project_name", "pat_secret",
-         "receipt_key", "items_key", "results_prefix", "rejected", "busy"}
+         "sidecar_request_id", "source_id", "contributor_id", "batch_id", "project_name",
+         "pat_secret", "receipt_key", "items_key", "results_prefix", "rejected", "busy"}
 
 1. Claim the batch folder (take_lock): its first run claims it for good. Any other run of it, from
    an event that EventBridge delivers twice, returns busy: true and does nothing else.
@@ -14,8 +14,8 @@ Output, the run context: {"run_id", "execution_arn", "bucket", "prefix", "sideca
    (check_sidecar). Any issue rejects the batch: no file is registered.
 3. List the folder and compare it with the sidecar's files: one report row per file (file_rows).
 4. Write runs/<run_id>/receipt.json (the run context, the issues and the rows) and
-   runs/<run_id>/items.json (the files to register, none when the batch is rejected) to the
-   results bucket.
+   runs/<run_id>/items.json (the files to register, each with its content type and
+   annotations; none when the batch is rejected) to the results bucket.
 
 A rejected batch is an outcome, not an error: only an infrastructure error raises. The project,
 the secret of the service account's token, the source and the contributor come from the
@@ -57,6 +57,14 @@ MAX_SIDECAR_BYTES = 1024**3
 VALIDATOR_SECONDS = 600
 REJECTED = "not registered: the sidecar was rejected"
 COLUMNS = ("status", "expectedSize", "observedSize", "expectedMd5", "entityId", "message")
+# A file's fields that are no annotation of the same name: its identity, which rddcFileId and
+# rddcClass annotate, its file handle's fields, free text, and subjectIds, which can outnumber
+# Synapse's values per annotation
+NOT_ANNOTATED = {
+    "@id", "@type", "additionalType", "contentUrl", "contentSize", "md5", "sha256",
+    "encodingFormat", "name", "description", "subjectIds",
+}  # fmt: skip
+SIDECAR_VERSION = "https://w3id.org/rddc/sidecar/"
 
 
 class InvalidSidecarError(Exception):
@@ -85,6 +93,8 @@ def handler(event, _context):
         "bucket": bucket,
         "prefix": prefix,
         "sidecar_key": key,
+        # The upload's S3 request ID, which its CloudTrail record has too (uploader.py)
+        "sidecar_request_id": event["detail"]["request-id"],
         "source_id": config["source_id"],
         "contributor_id": config["contributor_id"],
         "batch_id": None,
@@ -102,7 +112,7 @@ def handler(event, _context):
         logger.info(json.dumps({"event": "batch_busy", "run_id": run_id, "prefix": prefix}))
         return {**context, "busy": True}
 
-    doc, issues = _read_sidecar(sidecar)
+    doc, issues, inspected = _read_sidecar(sidecar)
     listing = _list_folder(bucket, prefix, key)
     if doc is not None:
         issues = check_sidecar(doc, bucket=bucket, prefix=prefix, config=config) + issues
@@ -121,6 +131,8 @@ def handler(event, _context):
             row.update(status=row["status"] or "ERROR", message=row["message"] or REJECTED)
         sidecar_row = row_of(key[len(prefix) :], status="ERROR", message="; ".join(issues))
         rows.insert(0, {**sidecar_row, "observedSize": sidecar["ContentLength"]})
+    else:
+        _annotate(items, doc, inspected, prefix)
     # A rejected sidecar's batchId can be another batch's, so it names no batch
     context.update(batch_id=None if rejected else doc["batchId"], rejected=rejected)
     _put_json(context["items_key"], items)
@@ -139,24 +151,25 @@ def handler(event, _context):
     return context
 
 
-def _read_sidecar(sidecar: dict) -> tuple[dict | None, list]:
+def _read_sidecar(sidecar: dict) -> tuple[dict | None, list, dict]:
     """
-    (the parsed sidecar, the validator's errors) from its GetObject response. The validator runs,
-    then the parse, so their memory peaks never overlap. A sidecar too large to check is (None,
-    its issue), unread.
+    (the parsed sidecar, the validator's errors, inspect_files() of it) from its GetObject
+    response. The validator runs, then inspect when it finds no error, then the parse, so their
+    memory peaks never overlap. A sidecar too large to check is (None, its issue, {}), unread.
     """
     if sidecar["ContentLength"] > MAX_SIDECAR_BYTES:
         sidecar["Body"].close()
         size = f"{sidecar['ContentLength']} B, more than the {MAX_SIDECAR_BYTES} B Prepare checks"
-        return None, [f"the sidecar is {size}"]
+        return None, [f"the sidecar is {size}"], {}
     body = sidecar["Body"].read()
     errors = validator_errors(body)
+    inspected = {} if errors else inspect_files(body)
     try:
         doc = json.loads(body)
     # JSONDecodeError, UnicodeDecodeError, or nested too deep: the validator reports each
     except (ValueError, RecursionError):
         doc = None
-    return (doc if isinstance(doc, dict) else {}), errors
+    return (doc if isinstance(doc, dict) else {}), errors, inspected
 
 
 def check_sidecar(doc: dict, *, bucket: str, prefix: str, config: dict) -> list:
@@ -221,6 +234,73 @@ def validator_errors(body: bytes) -> list:
         for f in json.loads(result.stdout)["findings"]
         if f["severity"] == "error"
     ]
+
+
+def _annotate(items: list, doc: dict, inspected: dict, prefix: str) -> None:
+    """
+    Give each file to register its content type, the sidecar's encodingFormat, and its
+    annotations: the batch's attribution, then annotations() with inspect_files()'s inspected.
+    """
+    files = declared_files(doc)
+    attribution = {
+        "sourceId": doc["sourceId"],
+        "contributorId": doc["contributorId"],
+        "batchId": doc["batchId"],
+        "sidecarId": doc.get("@id"),
+        "sidecarVersion": next(
+            url.removeprefix(SIDECAR_VERSION)
+            for url in doc["conformsTo"]
+            if url.startswith(SIDECAR_VERSION)
+        ),
+    }
+    for item in items:
+        path = item["key"][len(prefix) :]
+        item["content_type"] = files[path]["encodingFormat"]
+        item["annotations"] = attribution | annotations(files[path], inspected[path])
+
+
+def annotations(item: dict, inspected: dict) -> dict:
+    """
+    A file's annotations, from its sidecar item and what rddc-sidecar's inspect --files resolves
+    for it (inspected): its modality, its rddcFileId and rddcClass, each sensitivity flag, the
+    file sets it is in (fileSetId) and the standards they conform to (conformsTo); each field of
+    the item that holds a string, a number, a boolean or a list of strings, under its own name;
+    and each extension ext:<namespace>:<key> as ext.<namespace>.<key>, since Synapse allows only
+    letters, digits, _ and . in an annotation's name. A key with no value is left out: Synapse
+    drops an empty one.
+    """
+    sets = inspected["fileSets"]
+    values = {
+        "modality": inspected["modality"],
+        "rddcFileId": item["@id"],
+        "rddcClass": item["additionalType"].removeprefix("rddc:"),
+        **inspected["sensitivity"],
+        "fileSetId": [s["@id"] for s in sets],
+        "conformsTo": sorted({standard for s in sets for standard in s["conformsTo"]}),
+        **{k: v for k, v in item.items() if k not in NOT_ANNOTATED and _annotatable(v)},
+    }
+    for extension in item.get("additionalProperty") or []:
+        values.setdefault(extension["propertyID"].replace(":", "."), []).append(extension["value"])
+    return {k: v for k, v in values.items() if v not in (None, "", [])}
+
+
+def _annotatable(value) -> bool:
+    if isinstance(value, list):
+        return all(isinstance(v, str) for v in value)
+    return isinstance(value, (str, int, float, bool))
+
+
+def inspect_files(body: bytes) -> dict:
+    """By contentUrl, each file's class, modality, sensitivity and file sets, as rddc-sidecar resolves them."""
+    result = subprocess.run(
+        [str(VALIDATOR), "inspect", "--files", "/dev/stdin"],
+        input=body,
+        capture_output=True,
+        env={},
+        check=True,
+        timeout=VALIDATOR_SECONDS,
+    )
+    return {f["contentUrl"]: f for f in json.loads(result.stdout)["files"]}
 
 
 def declared_files(doc: dict) -> dict:

@@ -28,6 +28,11 @@ variable "synapse_endpoint" {
   type        = string
 }
 
+variable "synapse_aws_account_ids" {
+  description = "The AWS accounts of the Synapse stacks, whose upload sessions name the Synapse user who uploads (SYNAPSE.aws_account_ids)"
+  type        = list(string)
+}
+
 variable "sync" {
   description = "How the pipeline indexes a batch (SYNC)"
   type = object({

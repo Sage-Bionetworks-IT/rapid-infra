@@ -31,6 +31,7 @@ class FakeSynapse:
         self.locations = {}  # id -> {"bucket", "type"}
         self.readable = set()  # location ids this user created (the only ones it can get)
         self.folder_stores = []  # (name, create_or_update)
+        self.generated_by = {}  # entity id -> activity id, of its current version
         self._next = 100
 
     def new_id(self):
@@ -45,6 +46,18 @@ class FakeSynapse:
         handle = {**json.loads(body), "id": str(len(self.handles) + 1)}
         self.handles[handle["id"]] = handle
         return handle
+
+    async def rest_put_async(self, uri):
+        entity_id, _, activity_id = uri.removeprefix("/entity/").partition(
+            "/generatedBy?generatedBy="
+        )
+        self.generated_by[entity_id] = activity_id
+
+    async def rest_get_async(self, uri):
+        entity_id = uri.removeprefix("/entity/").removesuffix("/generatedBy")
+        if entity_id not in self.generated_by:
+            raise _http_error(404)
+        return {"id": self.generated_by[entity_id]}
 
 
 class _World:
@@ -121,11 +134,13 @@ class FakeFile:
         synapse_store=True,
         create_or_update=True,
         download_file=True,
+        annotations=None,
     ):
         assert download_file is False or id is None, "indexer must never download"
         self.id, self.parent_id, self.name = id, parent_id, name
         self.data_file_handle_id, self.synapse_store = data_file_handle_id, synapse_store
         self.create_or_update, self.file_handle = create_or_update, None
+        self.annotations, self.force_version = annotations, True
 
     def get(self, *, synapse_client):
         w = client(synapse_client)
@@ -133,6 +148,10 @@ class FakeFile:
         self.data_file_handle_id = entity["handle_id"]
         handle = w.handles[entity["handle_id"]]
         self.version_number = entity["versions"]
+        # Synapse gives every annotation as a list
+        self.annotations = {
+            k: v if isinstance(v, list) else [v] for k, v in entity["annotations"].items()
+        }
         self.file_handle = SimpleNamespace(
             content_md5=handle["contentMd5"], content_size=handle["contentSize"]
         )
@@ -144,7 +163,9 @@ class FakeFile:
         if self.id:
             entity = w.by_id(self.id)
             if entity["handle_id"] != self.data_file_handle_id:
+                assert self.force_version, "a new file handle with force_version off"
                 entity.update(handle_id=self.data_file_handle_id, versions=entity["versions"] + 1)
+            entity["annotations"] = dict(self.annotations)
             self.version_number = entity["versions"]
             return self
         if (self.parent_id, self.name) in w.entities and not self.create_or_update:
@@ -154,6 +175,7 @@ class FakeFile:
             "type": "file",
             "handle_id": self.data_file_handle_id,
             "versions": 1,
+            "annotations": dict(self.annotations or {}),
         }
         w.entities[(self.parent_id, self.name)] = entity
         self.id, self.version_number = entity["id"], 1
@@ -177,15 +199,18 @@ def syn(monkeypatch):
     indexer.folder_ids.clear()
 
 
-def _index(syn, key="batch1/sub/data.csv", body=b"hello"):
+def _index(syn, key="batch1/sub/data.csv", body=b"hello", annotations=None, activity_id="act-1"):
     return indexer.index_file(
         syn,
         bucket="provider-a",
         key=key,
         size=len(body),
         md5=hashlib.md5(body).hexdigest(),
+        content_type="text/csv",
+        annotations={"batchId": "b01"} if annotations is None else annotations,
         project_id="syn1",
         storage_location_id=42,
+        activity_id=activity_id,
     )
 
 
@@ -209,6 +234,8 @@ def test_creates_folders_and_file(syn):
     sub = syn.entities[(batch1["id"], "sub")]
     file = syn.entities[(sub["id"], "data.csv")]
     assert result == {"message": "created", "entityId": f"{file['id']}.1"}
+    assert file["annotations"] == {"batchId": "b01"}
+    assert syn.generated_by == {file["id"]: "act-1"}
     assert syn.handles[file["handle_id"]] == {
         "concreteType": "org.sagebionetworks.repo.model.file.S3FileHandle",
         "fileName": "data.csv",
@@ -224,8 +251,36 @@ def test_creates_folders_and_file(syn):
 
 def test_unchanged_file_is_left_alone(syn):
     first = _index(syn)
-    assert _index(syn) == {"message": "unchanged", "entityId": first["entityId"]}
+    assert _index(syn, activity_id="act-2") == {
+        "message": "unchanged",
+        "entityId": first["entityId"],
+    }
     assert len(syn.handles) == 1
+    # Still the first run's file, linked to its activity
+    assert set(syn.generated_by.values()) == {"act-1"}
+
+
+def test_other_annotations_are_set_with_no_new_version_and_a_users_own_kept(syn):
+    first = _index(syn)
+    entity = syn.by_id(first["entityId"].removesuffix(".1"))
+    entity["annotations"]["note"] = "a curator's"
+    second = _index(
+        syn, annotations={"batchId": "b01", "submittedBy": "7000001"}, activity_id="act-2"
+    )
+    assert second == {"message": "annotations updated", "entityId": first["entityId"]}
+    assert entity["annotations"] == {
+        "batchId": "b01",
+        "note": ["a curator's"],
+        "submittedBy": "7000001",
+    }
+    assert len(syn.handles) == 1 and syn.generated_by[entity["id"]] == "act-2"
+
+
+def test_a_file_without_an_activity_is_linked_to_the_runs(syn):
+    first = _index(syn)
+    syn.generated_by.clear()
+    assert _index(syn, activity_id="act-2")["message"] == "provenance linked"
+    assert syn.generated_by == {first["entityId"].removesuffix(".1"): "act-2"}
 
 
 @pytest.mark.parametrize("body", [b"v2", b"hello, longer"])
@@ -246,8 +301,11 @@ def test_a_size_alone_that_differs_adds_a_version(syn):
         key="batch1/sub/data.csv",
         size=6,
         md5=hashlib.md5(b"hello").hexdigest(),
+        content_type="text/csv",
+        annotations={},
         project_id="syn1",
         storage_location_id=42,
+        activity_id="act-1",
     )
     assert second["message"] == "new version" and second["entityId"] != first["entityId"]
 
@@ -271,11 +329,6 @@ def test_concurrent_create_of_the_same_file_conflicts(syn):
     indexer.find_entity_id = find_then_lose_race
     with pytest.raises(SynapseHTTPError):
         _index(syn, key="b/data.csv")
-
-
-def test_an_unknown_extension_has_no_content_type(syn):
-    _index(syn, key="b/data.zzz-unknown")
-    assert next(iter(syn.handles.values()))["contentType"] is None
 
 
 def test_folders_are_created_without_create_or_update_and_found_once(syn, monkeypatch):

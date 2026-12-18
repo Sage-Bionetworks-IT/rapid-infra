@@ -2,19 +2,23 @@
 The sync execution's Synapse steps. Two handlers in one bundle:
 
 resolve_storage  once per execution, before the Map:
-    Input:  {"bucket", "project_name", "pat_secret", ...}
-    Output: {"project_id", "storage_location_id"}
+    Input:  the run context (prepare.py): {"bucket", "sidecar_key", "source_id", "batch_id",
+            "project_name", "pat_secret", "rejected", ...}
+    Output: {"project_id", "storage_location_id", "activity_id"}
     The bucket's project and its storage location on the bucket (indexer.resolve_storage),
     looked up once rather than per file. Never created here: each deploy sets them up
-    (infra/bucket); if either is missing, it raises IndexingError (not retried).
+    (infra/bucket); if either is missing, it raises IndexingError (not retried). activity_id is
+    the run's own new provenance activity, which used the sidecar; None for a rejected batch.
 
 handler          one batch of the Distributed Map, SYNC.files_per_batch files of Prepare's
                  items.json:
-    Input:  {"Items": [{"key", "size", "md5"}],
-             "BatchInput": {"bucket", "project_id", "storage_location_id", "pat_secret"}}
+    Input:  {"Items": [{"key", "size", "md5", "content_type", "annotations"}],
+             "BatchInput": {"bucket", "project_id", "storage_location_id", "pat_secret",
+                            "activity_id", "submitted_by"}}
     Output: {"results": [{"key", "status": "REGISTERED" | "ERROR", "message", "entityId"}]}
-    Each file is indexed on its own (indexer.index_file), with the MD5 and size of its item: no
-    S3 object is read. A file's error is its ERROR result, and the batch's other files go on. A
+    Each file is indexed on its own (indexer.index_file), with the MD5, size, content type and
+    annotations of its item, and submittedBy, the sidecar's uploader, when it is known: no S3
+    object is read. A file's error is its ERROR result, and the batch's other files go on. A
     failed sign-in, or the function's timeout, fails the batch: Step Functions retries it,
     which a file indexed already leaves unchanged, then counts it against the map's tolerated
     failure percentage.
@@ -27,11 +31,12 @@ location's creator may register files in it.
 import json
 import logging
 import os
+from urllib.parse import quote
 
 import boto3
 import synapseclient
 
-from indexer import folder_ids, index_file
+from indexer import create_activity, folder_ids, index_file
 from indexer import resolve_storage as resolve_synapse_storage
 
 logger = logging.getLogger()
@@ -52,13 +57,25 @@ _syns = {}
 def resolve_storage(event, _context):
     bucket, project_name = event["bucket"], event["project_name"]
     try:
-        project_id, location_id = resolve_synapse_storage(
-            _synapse(event["pat_secret"]), project_name, bucket
-        )
+        syn = sign_in(event["pat_secret"])
+        project_id, location_id = resolve_synapse_storage(syn, project_name, bucket)
+        activity_id = None
+        if not event["rejected"]:
+            batch = f"{event['source_id']}/{event['batch_id']}"
+            activity_id = create_activity(
+                syn,
+                name=f"RAPID intake of {batch}",
+                description=f"The sync pipeline indexed batch {batch} from its sidecar",
+                used_url=f"https://{bucket}.s3.amazonaws.com/{quote(event['sidecar_key'])}",
+            )
     except Exception:
         _reset()
         raise
-    result = {"project_id": project_id, "storage_location_id": location_id}
+    result = {
+        "project_id": project_id,
+        "storage_location_id": location_id,
+        "activity_id": activity_id,
+    }
     logger.info(
         json.dumps(
             {"event": "storage_location", "bucket": bucket, "project_name": project_name, **result}
@@ -74,7 +91,7 @@ def handler(event, _context):
 
 def _sync(batch: dict, item: dict) -> dict:
     # Not caught: a failed sign-in fails the batch, which Step Functions retries
-    syn = _synapse(batch["pat_secret"])
+    syn = sign_in(batch["pat_secret"])
     try:
         result = {"key": item["key"], "status": "REGISTERED"} | index_file(
             syn,
@@ -82,8 +99,11 @@ def _sync(batch: dict, item: dict) -> dict:
             key=item["key"],
             size=item["size"],
             md5=item["md5"],
+            content_type=item["content_type"],
+            annotations=item["annotations"] | _submitted_by(batch),
             project_id=batch["project_id"],
             storage_location_id=batch["storage_location_id"],
+            activity_id=batch["activity_id"],
         )
     except Exception as e:
         _reset()
@@ -99,7 +119,13 @@ def _sync(batch: dict, item: dict) -> dict:
     return result
 
 
-def _synapse(pat_secret: str) -> synapseclient.Synapse:
+def _submitted_by(batch: dict) -> dict:
+    """The submittedBy annotation, or none when the uploader is unknown."""
+    return {"submittedBy": batch["submitted_by"]} if batch["submitted_by"] else {}
+
+
+def sign_in(pat_secret: str) -> synapseclient.Synapse:
+    """The service account whose token is in the secret, signed in once per warm container."""
     if pat_secret not in _syns:
         pat = secrets.get_secret_value(SecretId=pat_secret)["SecretString"]
         endpoint = os.environ["SYNAPSE_ENDPOINT"]
