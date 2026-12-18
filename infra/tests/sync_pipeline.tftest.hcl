@@ -35,10 +35,11 @@ mock_provider "aws" {
 }
 
 variables {
-  prefix           = "rapid-test"
-  account          = "111111111111"
-  region           = "us-east-1"
-  synapse_endpoint = "https://repo-prod.prod.sagebase.org"
+  prefix                  = "rapid-test"
+  account                 = "111111111111"
+  region                  = "us-east-1"
+  synapse_endpoint        = "https://repo-prod.prod.sagebase.org"
+  synapse_aws_account_ids = ["325565585839", "222222222222"]
   buckets = {
     rapid-test-a = { project_name = "RAPID test A", service_account_id = "3000001", source_id = "source-a", contributor_id = "contributor-a" }
     # One service account may serve many buckets: it has one secret
@@ -110,10 +111,23 @@ run "each_function_reads_only_what_its_step_needs" {
   }
   assert {
     condition = jsondecode(aws_iam_role_policy.function["finalize"].policy).Statement == [
+      {
+        Effect   = "Allow"
+        Action   = ["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue"]
+        Resource = "arn:aws:secretsmanager:us-east-1:111111111111:secret:rapid-test-synapse-pat-*"
+      },
       { Effect = "Allow", Action = "s3:GetObject", Resource = "arn:aws:s3:::rapid-test-sync-results-111111111111/runs/*" },
       { Effect = "Allow", Action = "s3:ListBucket", Resource = "arn:aws:s3:::rapid-test-sync-results-111111111111" },
     ]
-    error_message = "Finalize must read runs/ only"
+    error_message = "Finalize must read the token secrets and runs/ only"
+  }
+  assert {
+    condition = jsondecode(aws_iam_role_policy.function["wait_for_submitter"].policy).Statement == [{
+      Effect   = "Allow"
+      Action   = "logs:FilterLogEvents"
+      Resource = "arn:aws:logs:us-east-1:111111111111:log-group:/aws/events/rapid-test-sidecar-uploads:*"
+    }]
+    error_message = "WaitForSubmitter must search the uploads log group only"
   }
   assert {
     condition = alltrue([
@@ -129,12 +143,13 @@ run "each_function_reads_only_what_its_step_needs" {
     condition = {
       for k, f in aws_lambda_function.function : k => [f.function_name, f.handler, f.architectures[0]]
       } == {
-      prepare         = ["rapid-test-sync-prepare", "prepare.handler", "arm64"]
-      resolve_storage = ["rapid-test-sync-resolve-storage", "sync.resolve_storage", "arm64"]
-      sync            = ["rapid-test-sync-file", "sync.handler", "arm64"]
-      finalize        = ["rapid-test-sync-finalize", "finalize.handler", "arm64"]
+      prepare            = ["rapid-test-sync-prepare", "prepare.handler", "arm64"]
+      resolve_storage    = ["rapid-test-sync-resolve-storage", "sync.resolve_storage", "arm64"]
+      wait_for_submitter = ["rapid-test-sync-wait-for-submitter", "uploader.handler", "arm64"]
+      sync               = ["rapid-test-sync-file", "sync.handler", "arm64"]
+      finalize           = ["rapid-test-sync-finalize", "finalize.handler", "arm64"]
     }
-    error_message = "The four functions must be the bundles' handlers, on arm64"
+    error_message = "The five functions must be the bundles' handlers, on arm64"
   }
   assert {
     condition     = [for k in ["prepare", "finalize"] : aws_lambda_function.function[k].memory_size] == [10240, 10240]
@@ -163,18 +178,19 @@ run "a_run_maps_over_the_files_prepare_lists_then_finalizes" {
     condition = {
       for name, s in jsondecode(aws_sfn_state_machine.sync.definition).States : name => try(s.Next, s.Default, s.Type)
       } == {
-      Prepare        = "CheckBusy"
-      CheckBusy      = "ResolveStorage"
-      BatchBusy      = "Succeed"
-      ResolveStorage = "CheckRejected"
-      CheckRejected  = "SyncFiles"
-      SyncFiles      = "Finalize"
-      Finalize       = "CheckOutcome"
-      CheckOutcome   = "Synced"
-      Failed         = "Fail"
-      Synced         = "Succeed"
+      Prepare          = "CheckBusy"
+      CheckBusy        = "ResolveStorage"
+      BatchBusy        = "Succeed"
+      ResolveStorage   = "CheckRejected"
+      CheckRejected    = "WaitForSubmitter"
+      WaitForSubmitter = "SyncFiles"
+      SyncFiles        = "Finalize"
+      Finalize         = "CheckOutcome"
+      CheckOutcome     = "Synced"
+      Failed           = "Fail"
+      Synced           = "Succeed"
     }
-    error_message = "A run must go Prepare, ResolveStorage, SyncFiles, then Finalize"
+    error_message = "A run must go Prepare, ResolveStorage, WaitForSubmitter, SyncFiles, then Finalize"
   }
   assert {
     condition = [
@@ -184,7 +200,7 @@ run "a_run_maps_over_the_files_prepare_lists_then_finalizes" {
   }
   assert {
     condition = alltrue([
-      for name in ["ResolveStorage", "SyncFiles"] : jsondecode(aws_sfn_state_machine.sync.definition).States[name].Catch == [
+      for name in ["ResolveStorage", "WaitForSubmitter", "SyncFiles"] : jsondecode(aws_sfn_state_machine.sync.definition).States[name].Catch == [
         { ErrorEquals = ["States.ALL"], ResultPath = "$.error", Next = "Finalize" }
       ]
     ])
@@ -216,9 +232,11 @@ run "a_run_maps_over_the_files_prepare_lists_then_finalizes" {
         "pat_secret.$"          = "$.pat_secret"
         "project_id.$"          = "$.storage.project_id"
         "storage_location_id.$" = "$.storage.storage_location_id"
+        "activity_id.$"         = "$.storage.activity_id"
+        "submitted_by.$"        = "$.uploader.submitted_by"
       }
     }
-    error_message = "Each Sync must get SYNC.files_per_batch files, with their bucket, secret, project and location"
+    error_message = "Each Sync must get SYNC.files_per_batch files, with their bucket, secret, project, location, activity and uploader"
   }
   assert {
     condition = (
@@ -291,6 +309,48 @@ run "a_sidecar_in_a_folder_of_a_bucket_starts_a_run_through_the_buckets_own_rule
   }
 }
 
+run "each_buckets_uploaded_rule_puts_its_sidecar_writes_in_the_uploads_log_group" {
+  command = plan
+
+  module {
+    source = "./modules/sync-pipeline"
+  }
+
+  assert {
+    condition = jsondecode(aws_cloudwatch_event_rule.sidecar_uploaded["rapid-test-a"].event_pattern) == {
+      source      = ["aws.s3"]
+      detail-type = ["AWS API Call via CloudTrail"]
+      detail = {
+        eventSource = ["s3.amazonaws.com"]
+        eventName   = ["PutObject", "CompleteMultipartUpload"]
+        errorCode   = [{ exists = false }]
+        requestParameters = {
+          bucketName = ["rapid-test-a"]
+          key        = [{ suffix = "/_sidecar.json" }]
+        }
+      }
+    }
+    error_message = "A bucket's uploaded rule must match a successful write of a sidecar of that bucket only"
+  }
+  assert {
+    condition = alltrue([
+      for b, t in aws_cloudwatch_event_target.sidecar_uploaded :
+      t.rule == aws_cloudwatch_event_rule.sidecar_uploaded[b].name && t.arn == aws_cloudwatch_log_group.sidecar_uploads.arn
+    ])
+    error_message = "Each uploaded rule must put its events in the uploads log group"
+  }
+  assert {
+    condition = jsondecode(aws_cloudwatch_log_resource_policy.sidecar_uploads.policy_document).Statement[0].Condition == {
+      ArnLike = { "aws:SourceArn" = "arn:aws:events:us-east-1:111111111111:rule/rapid-test-sidecar-uploaded-*" }
+    }
+    error_message = "Only the pipeline's uploaded rules may write the uploads log group"
+  }
+  assert {
+    condition     = aws_lambda_function.function["wait_for_submitter"].environment[0].variables.SYNAPSE_AWS_ACCOUNT_IDS == "325565585839,222222222222"
+    error_message = "WaitForSubmitter must take an upload session's user only from Synapse's accounts"
+  }
+}
+
 run "a_rules_name_fits_for_the_longest_bucket_name" {
   command = plan
 
@@ -304,7 +364,7 @@ run "a_rules_name_fits_for_the_longest_bucket_name" {
   }
 
   assert {
-    condition     = alltrue([for r in aws_cloudwatch_event_rule.sidecar_created : length(r.name) <= 64])
+    condition     = alltrue([for r in concat(values(aws_cloudwatch_event_rule.sidecar_created), values(aws_cloudwatch_event_rule.sidecar_uploaded)) : length(r.name) <= 64])
     error_message = "A rule's name must be at most 64 characters"
   }
 }
@@ -327,6 +387,7 @@ run "every_alarm_is_emailed" {
       "rapid-test-sync-finalize-errors",
       "rapid-test-sync-prepare-errors",
       "rapid-test-sync-resolve-storage-errors",
+      "rapid-test-sync-wait-for-submitter-errors",
     ])
     error_message = "Each function must have an Errors alarm, and the DLQ a count and an age alarm"
   }
