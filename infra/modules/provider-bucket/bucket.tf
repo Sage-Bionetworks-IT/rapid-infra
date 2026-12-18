@@ -17,9 +17,9 @@
 # - owner.txt at the root lists the principals who may create a storage location on the bucket,
 #   always including the bucket's service account, who must be the location's creator.
 # - The sync pipeline (modules/sync-pipeline) reads the bucket's sidecars and lists it as Prepare
-#   (SyncPipelineReadSidecars, SyncPipelineList), and reads its objects as Sync
-#   (SyncPipelineReadObjects). The policy takes those roles' ARNs from the sync pipeline, so
-#   it waits for them: S3 refuses a policy that names a role that does not exist.
+#   (SyncPipelineReadSidecars, SyncPipelineList), and reads no other object. The policy takes
+#   Prepare's role's ARN from the sync pipeline, so it waits for the role: S3 refuses a policy
+#   that names a role that does not exist.
 # - The bucket sends its S3 events to EventBridge, where its sidecar rule (modules/sync-pipeline)
 #   picks out sidecars.
 # - CORS for browser uploads (any origin).
@@ -103,24 +103,16 @@ module "provider_bucket" {
     {
       Sid       = "SyncPipelineReadSidecars"
       Effect    = "Allow"
-      Principal = { AWS = var.pipeline_roles.prepare }
+      Principal = { AWS = var.prepare_role }
       Action    = "s3:GetObject"
       Resource  = "arn:aws:s3:::${var.bucket}/*/${var.sidecar_filename}"
-    },
-    # A file's MD5, when its ETag is not one, is read from the object
-    {
-      Sid       = "SyncPipelineReadObjects"
-      Effect    = "Allow"
-      Principal = { AWS = var.pipeline_roles.file }
-      Action    = "s3:GetObject"
-      Resource  = "arn:aws:s3:::${var.bucket}/*"
     },
     # Prepare compares the sidecar's folder with the sidecar, and a missing sidecar reads as
     # NoSuchKey, not AccessDenied
     {
       Sid       = "SyncPipelineList"
       Effect    = "Allow"
-      Principal = { AWS = var.pipeline_roles.prepare }
+      Principal = { AWS = var.prepare_role }
       Action    = "s3:ListBucket"
       Resource  = "arn:aws:s3:::${var.bucket}"
     },

@@ -32,6 +32,7 @@ variable "sync" {
   description = "How the pipeline indexes a batch (SYNC)"
   type = object({
     sidecar_filename             = string
+    files_per_batch              = number
     max_concurrency              = number
     tolerated_failure_percentage = number
     results_retention_days       = number

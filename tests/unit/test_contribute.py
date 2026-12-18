@@ -41,7 +41,6 @@ class FakeS3:
         self.uploads = []  # (bucket, key, the write's settings), in order
         self.parts = {}  # upload ID → {part number: bytes}
         self.aborted = []
-        self.metadata = {}  # key → the metadata of its multipart upload
         self.conflicts = 0  # the number of writes to answer 409
 
     def _create(self, operation, bucket, key, body, acl, if_none_match):
@@ -59,10 +58,9 @@ class FakeS3:
         body = Body if isinstance(Body, bytes) else Body.read()
         self._create("PutObject", Bucket, Key, body, ACL, IfNoneMatch)
 
-    def create_multipart_upload(self, Bucket, Key, ACL=None, Metadata=None):
+    def create_multipart_upload(self, Bucket, Key, ACL=None):
         upload_id = f"upload-{len(self.parts) + 1}"
         self.parts[upload_id] = {"ACL": ACL}
-        self.metadata[Key] = Metadata
         return {"UploadId": upload_id}
 
     def upload_part(self, Bucket, Key, UploadId, PartNumber, Body):
@@ -264,8 +262,6 @@ def test_a_large_file_goes_up_in_parts_and_is_created_only_where_none_is(s3, bat
     assert parts == {"ACL": STS_ACL, 1: b"0123", 2: b"4567", 3: b"89"}
     (write,) = [w for _, key, w in s3.uploads if key == "src-1/batch1/large.bin"]
     assert write["operation"] == "CompleteMultipartUpload"
-    # Its ETag is not its MD5, so the sync pipeline reads its content-md5 instead
-    assert s3.metadata["src-1/batch1/large.bin"] == {"content-md5": "eB5eJF1ptWaXm4bijSPyxw=="}
 
 
 def test_a_large_file_in_the_bucket_is_skipped_before_any_part_is_sent(s3, batch, monkeypatch):

@@ -31,12 +31,9 @@ variables {
   sidecar_filename        = "_sidecar.json"
   project_name            = "RAPID test A"
   sts_folder              = "sts"
-  pipeline_roles = {
-    prepare = "arn:aws:iam::111111111111:role/rapid-test-sync-prepare"
-    file    = "arn:aws:iam::111111111111:role/rapid-test-sync-file"
-  }
-  project_acl = []
-  sts_acl     = []
+  prepare_role            = "arn:aws:iam::111111111111:role/rapid-test-sync-prepare"
+  project_acl             = []
+  sts_acl                 = []
 }
 
 run "owner_txt_lists_the_owners_then_the_service_account" {
@@ -93,7 +90,6 @@ run "synapse_reads_and_writes_but_its_sts_sessions_only_upload" {
       DenyStsOverwrite          = "Deny"
       DenySynapseOwnerFileWrite = "Deny"
       SyncPipelineReadSidecars  = "Allow"
-      SyncPipelineReadObjects   = "Allow"
       SyncPipelineList          = "Allow"
     }
     error_message = "The provider bucket's policy must have exactly these statements"
@@ -139,10 +135,9 @@ run "each_pipeline_role_gets_only_what_its_step_needs" {
       if startswith(s.Sid, "SyncPipeline")
       } == {
       SyncPipelineReadSidecars = ["arn:aws:iam::111111111111:role/rapid-test-sync-prepare", "s3:GetObject", "arn:aws:s3:::rapid-test-a/*/_sidecar.json"]
-      SyncPipelineReadObjects  = ["arn:aws:iam::111111111111:role/rapid-test-sync-file", "s3:GetObject", "arn:aws:s3:::rapid-test-a/*"]
       SyncPipelineList         = ["arn:aws:iam::111111111111:role/rapid-test-sync-prepare", "s3:ListBucket", "arn:aws:s3:::rapid-test-a"]
     }
-    error_message = "Prepare must read only sidecars in a folder and list the bucket, and Sync read the objects"
+    error_message = "Prepare must read only sidecars in a folder and list the bucket, and no other function read an object"
   }
   assert {
     condition     = aws_s3_bucket_notification.this.eventbridge

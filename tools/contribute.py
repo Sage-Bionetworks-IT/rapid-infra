@@ -25,7 +25,6 @@ is not the local file's, since the sidecar would index the bucket's copy.
 """
 
 import argparse
-import base64
 import hashlib
 import json
 import os
@@ -186,13 +185,7 @@ def _create_in_parts(s3, path: Path, bucket: str, key: str) -> None:
     """
     # ponytail: parts go up one at a time; send them from a thread pool if large files are slow
     size = _part_size(path)
-    # A multipart object's ETag is not its MD5, so the sync pipeline takes it from content-md5
-    # rather than read the whole object
-    with path.open("rb") as f:
-        md5 = base64.b64encode(hashlib.file_digest(f, "md5").digest()).decode()
-    upload_id = s3.create_multipart_upload(
-        Bucket=bucket, Key=key, ACL=ACL, Metadata={"content-md5": md5}
-    )["UploadId"]
+    upload_id = s3.create_multipart_upload(Bucket=bucket, Key=key, ACL=ACL)["UploadId"]
     try:
         parts = []
         with path.open("rb") as f:
