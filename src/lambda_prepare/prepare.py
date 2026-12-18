@@ -3,8 +3,8 @@ First step of a sync run: check a sidecar and its folder, and turn the sidecar's
 Created" event into the run context, the only input the later steps read.
 
 Input:  {"detail": <the event's detail: {"bucket": {"name"}, "object": {"key"}, "request-id",
-         ...}>, "run_id", "execution_arn"}
-Output, the run context: {"run_id", "execution_arn", "bucket", "prefix", "sidecar_key",
+         ...}>, "run_id", "execution_arn", "start_time"}
+Output, the run context: {"run_id", "execution_arn", "start_time", "bucket", "prefix", "sidecar_key",
          "sidecar_request_id", "source_id", "contributor_id", "batch_id", "project_name",
          "pat_secret", "notify", "receipt_key", "items_key", "results_prefix", "rejected",
          "busy"}
@@ -91,6 +91,7 @@ def handler(event, _context):
     context = {
         "run_id": run_id,
         "execution_arn": event["execution_arn"],
+        "start_time": event["start_time"],
         "bucket": bucket,
         "prefix": prefix,
         "sidecar_key": key,

@@ -57,10 +57,11 @@ variable "lambda_errors_per_5_minutes" {
 }
 
 variable "lambda_zips" {
-  description = "The Lambda bundles' zip files and their SHA-256 (base64): prepare holds src/lambda_prepare with the rddc-sidecar validator, sync src/lambda_sync with its requirements"
+  description = "The Lambda bundles' zip files and their SHA-256 (base64): prepare holds src/lambda_prepare with the rddc-sidecar validator, sync src/lambda_sync with its requirements, and explorer src/lambda_explorer with src/web"
   type = object({
-    prepare = object({ path = string, hash = string })
-    sync    = object({ path = string, hash = string })
+    prepare  = object({ path = string, hash = string })
+    sync     = object({ path = string, hash = string })
+    explorer = object({ path = string, hash = string })
   })
 }
 

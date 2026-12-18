@@ -11,8 +11,10 @@ RUN = "arn:aws:states:us-east-1:111111111111:execution:rapid-test-sync:run-1"
 CONTEXT = {
     "run_id": "run-1",
     "execution_arn": RUN,
+    "start_time": "2026-12-17T10:00:00.000Z",
     "bucket": "provider-a",
     "prefix": "source-a/b01/",
+    "sidecar_key": "source-a/b01/_sidecar.json",
     "receipt_key": "runs/run-1/receipt.json",
     "results_prefix": "runs/run-1/map",
     "rejected": False,
@@ -103,7 +105,8 @@ def test_each_file_to_register_gets_its_result_and_one_without_is_not_processed(
         "entityId": "syn9.1",
     }
     _map_results(s3, succeeded=[[registered]], failed=[[{"key": "source-a/b01/f1"}]])
-    rows = finalize.report_rows(CONTEXT)
+    rows, failed_batches = finalize.report_rows(CONTEXT)
+    assert failed_batches == ["Lambda.Timeout: a path"]
     assert [
         (r["relativePath"], r["status"], r.get("message"), r.get("entityId")) for r in rows
     ] == [
@@ -113,7 +116,11 @@ def test_each_file_to_register_gets_its_result_and_one_without_is_not_processed(
         ("f2", "ERROR", "not processed", None),
         ("f3", "UNEXPECTED", None, None),
     ]
-    assert finalize.handler(CONTEXT, None) == {"outcome": "FAILED"}
+    assert finalize.handler(CONTEXT, None) == {
+        "outcome": "FAILED",
+        "cause": "1 Map batches failed: Lambda.Timeout: a path; 2 files ERROR: indexing failed"
+        " (Lambda.Timeout); not processed",
+    }
 
 
 @pytest.mark.parametrize("linked, kept", [([{"id": "syn9"}], True), ([], False)])
@@ -134,9 +141,12 @@ def test_the_report_is_published_messaged_and_kept_in_outcome_json(s3, syn):
         "run_id": "run-1",
         "bucket": "provider-a",
         "prefix": "source-a/b01/",
+        "sidecar_key": "source-a/b01/_sidecar.json",
         "batch_id": "b01",
         "rejected": False,
         "outcome": "SUCCEEDED_WITH_FINDINGS",
+        "cause": None,
+        "uploader": "NOT_CHECKED",
         "submitted_by": None,
         "activity_id": None,
         "published": {"record_set_id": "syn7", "record_set_version": 2},
@@ -150,7 +160,9 @@ def test_the_report_is_published_messaged_and_kept_in_outcome_json(s3, syn):
 )
 def test_a_run_whose_report_cannot_be_published_fails(s3, event):
     _receipt(s3, "REGISTERED")
-    assert finalize.handler(event, None) == {"outcome": "FAILED"}
+    result = finalize.handler(event, None)
+    assert result["outcome"] == "FAILED"
+    assert result["cause"].startswith("report not published: ")
     assert s3.json(RESULTS, "runs/run-1/outcome.json")["published"] is None
 
 
@@ -164,17 +176,20 @@ def test_a_message_that_cannot_be_sent_leaves_the_report_published_and_the_outco
     assert syn.published == [("report", ["REGISTERED"])]
 
 
-def test_an_unknown_uploader_is_a_finding_on_the_sidecars_row(s3):
+@pytest.mark.parametrize(
+    "recorded, message",
+    [
+        (True, "CloudTrail names no Synapse user as the uploader of the sidecar"),
+        (False, "CloudTrail's record of the sidecar's upload did not come in time"),
+    ],
+)
+def test_an_unknown_uploader_is_a_finding_on_the_sidecars_row(s3, recorded, message):
     _receipt(s3, "REGISTERED")
-    event = {
-        **CONTEXT,
-        "sidecar_key": "source-a/b01/_sidecar.json",
-        "uploader": {"submitted_by": None},
-    }
-    assert finalize.report_rows(event)[0] == {
+    event = {**CONTEXT, "uploader": {"submitted_by": None, "recorded": recorded}}
+    assert finalize.report_rows(event)[0][0] == {
         "relativePath": "_sidecar.json",
         "status": "UPLOADER_UNKNOWN",
-        "message": "CloudTrail names no Synapse user as the uploader of the sidecar",
+        "message": message,
     }
     assert finalize.handler(event, None) == {"outcome": "SUCCEEDED_WITH_FINDINGS"}
 
@@ -193,4 +208,63 @@ def test_an_unknown_uploader_is_a_finding_on_the_sidecars_row(s3):
 def test_the_outcome_follows_the_rows_and_any_failed_step(s3, statuses, rejected, failed, outcome):
     _receipt(s3, *statuses)
     event = {**CONTEXT, "rejected": rejected, **({"error": {"Error": "X"}} if failed else {})}
-    assert finalize.handler(event, None) == {"outcome": outcome}
+    assert finalize.handler(event, None)["outcome"] == outcome
+
+
+def test_a_caught_errors_message_and_each_failed_files_error_are_the_cause(s3):
+    _receipt(s3, None)
+    failed = {"key": "source-a/b01/f0", "status": "ERROR", "message": "m"}
+    _map_results(s3, succeeded=[[{**failed, "error": "RuntimeError: Synapse 503"}]])
+    cause = json.dumps({"errorMessage": "Synapse 503", "errorType": "SynapseHTTPError"})
+    event = {**CONTEXT, "error": {"Error": "SynapseHTTPError", "Cause": cause}}
+    assert finalize.handler(event, None)["cause"] == (
+        "SynapseHTTPError: Synapse 503; 1 files ERROR: m; RuntimeError: Synapse 503"
+    )
+    assert s3.json(RESULTS, "runs/run-1/outcome.json")["rows"][0]["error"] == (
+        "RuntimeError: Synapse 503"
+    )
+
+
+@pytest.mark.parametrize(
+    "uploader, decided",
+    [
+        (None, "NOT_CHECKED"),
+        ({"submitted_by": "7000001", "recorded": True}, "SYNAPSE_STS"),
+        ({"submitted_by": None, "recorded": True}, "OTHER_CREDENTIALS"),
+        ({"submitted_by": None, "recorded": False}, "NO_RECORD"),
+    ],
+)
+def test_the_run_finalized_line_has_the_runs_metrics_and_how_its_uploader_was_decided(
+    s3, capsys, uploader, decided
+):
+    _receipt(s3, "UNEXPECTED", "MISSING", "MISSING")
+    event = {**CONTEXT, **({"uploader": uploader} if uploader else {})}
+    finalize.handler(event, None)
+    line = json.loads(capsys.readouterr().out)
+    emf = line.pop("_aws")
+    assert [
+        (m["Dimensions"], [n["Name"] for n in m["Metrics"]]) for m in emf["CloudWatchMetrics"]
+    ] == [
+        ([["Outcome"]], ["Runs"]),
+        ([[]], ["Files", "DurationSeconds", "BatchesFailed", "UNEXPECTED", "MISSING"]),
+    ]
+    assert {m["Namespace"] for m in emf["CloudWatchMetrics"]} == {"rapid-test/intake"}
+    assert line.pop("DurationSeconds") > 0
+    unknown = uploader and not uploader["submitted_by"]
+    assert line == {
+        "event": "run_finalized",
+        "run_id": "run-1",
+        "bucket": "provider-a",
+        "prefix": "source-a/b01/",
+        "batch_id": "b01",
+        "rejected": False,
+        "uploader": decided,
+        # The sidecar's own row is no file
+        "sidecar_status": "UPLOADER_UNKNOWN" if unknown else None,
+        "Outcome": "SUCCEEDED_WITH_FINDINGS",
+        "Runs": 1,
+        "Files": 3,
+        "BatchesFailed": 0,
+        "UNEXPECTED": 1,
+        "MISSING": 2,
+    }

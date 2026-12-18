@@ -7,8 +7,8 @@
 #   infra/deploy.sh apply <env>
 #
 # Both first put the functions' bundles in build/lambda/<env>/, which infra/pipeline.tf zips:
-# prepare/, src/lambda_prepare with the rddc-sidecar validator, and sync/, src/lambda_sync with its
-# wheels. Then:
+# prepare/, src/lambda_prepare with the rddc-sidecar validator; sync/, src/lambda_sync with its
+# wheels; and explorer/, src/lambda_explorer with src/web. Then:
 # plan:
 #   1. Plans into build/<env>/infra.tfplan and shows it. In CI, it also writes the plan to the job
 #      summary and sets the step output changes to true or false
@@ -80,6 +80,12 @@ prepare_bundle="$PWD/build/lambda/$env_name/prepare"
 rm -rf "$prepare_bundle"
 infra/rddc-sidecar.sh "$prepare_bundle" aarch64-unknown-linux-musl
 cp src/lambda_prepare/*.py "$prepare_bundle"
+# The run explorer's modules, and the theme and logo it inlines
+explorer_bundle="$PWD/build/lambda/$env_name/explorer"
+rm -rf "$explorer_bundle"
+mkdir -p "$explorer_bundle"
+cp src/lambda_explorer/*.py "$explorer_bundle"
+cp -r src/web "$explorer_bundle/web"
 
 tofu -chdir=infra init -input=false -reconfigure -lockfile=readonly > /dev/null
 

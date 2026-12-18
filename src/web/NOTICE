@@ -1,0 +1,12 @@
+synapse-theme.css and icons/ come from Sage Bionetworks' synapse-web-monorepo,
+https://github.com/Sage-Bionetworks/synapse-web-monorepo, commit
+c3fa87e0db40873eb6f5cd7f1fa968164eece30c, licensed under the Apache License, Version 2.0:
+https://www.apache.org/licenses/LICENSE-2.0
+
+- synapse-theme.css: the colors, fonts and spacing of packages/synapse-react-client/src/theme/
+  and src/template_style/_theme.scss, as CSS custom properties, then this repo's page styles
+  that use them.
+- Copies of packages/synapse-react-client/src/assets/icons/, unchanged:
+  - icons/synapse-logo.svg
+
+tools/copy_synapse_theme.py writes them.

@@ -77,6 +77,10 @@ def repo(tmp_path):
     (tmp_path / "src" / "lambda_sync" / "sync.py").write_text("")
     (tmp_path / "src" / "lambda_prepare").mkdir(parents=True)
     (tmp_path / "src" / "lambda_prepare" / "prepare.py").write_text("")
+    (tmp_path / "src" / "lambda_explorer").mkdir(parents=True)
+    (tmp_path / "src" / "lambda_explorer" / "explorer.py").write_text("")
+    (tmp_path / "src" / "web").mkdir(parents=True)
+    (tmp_path / "src" / "web" / "NOTICE").write_text("")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     for name, body in STUBS.items():
@@ -133,6 +137,8 @@ def test_plan_builds_the_bundles_then_plans_once(repo):
     assert (bundle / "sync.py").exists() and (bundle / "tqdm-1.dist-info" / "METADATA").exists()
     # Each names the Python that ran pip, so another machine's bundle would differ
     assert not (bundle / "bin").exists() and not (bundle / "tqdm-1.dist-info" / "RECORD").exists()
+    explorer = repo / "build" / "lambda" / "dev" / "explorer"
+    assert (explorer / "explorer.py").exists() and (explorer / "web" / "NOTICE").exists()
     # Prepare's bundle holds its modules and the validator's arm64 Linux build
     prepare = repo / "build" / "lambda" / "dev" / "prepare"
     assert calls[2].endswith(f"rddc-sidecar.sh {prepare} aarch64-unknown-linux-musl")

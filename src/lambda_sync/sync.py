@@ -14,15 +14,16 @@ resolve_storage  once per execution, before the Map:
 handler          one batch of the Distributed Map, SYNC.files_per_batch files of Prepare's
                  items.json:
     Input:  {"Items": [{"key", "size", "md5", "content_type", "annotations"}],
-             "BatchInput": {"bucket", "project_id", "storage_location_id", "pat_secret",
-                            "activity_id", "submitted_by"}}
-    Output: {"results": [{"key", "status": "REGISTERED" | "ERROR", "message", "entityId"}]}
+             "BatchInput": {"run_id", "bucket", "project_id", "storage_location_id",
+                            "pat_secret", "activity_id", "submitted_by"}}
+    Output: {"results": [{"key", "status": "REGISTERED" | "ERROR", "message", "entityId",
+             "error"}]}
     Each file is indexed on its own (indexer.index_file), with the MD5, size, content type and
     annotations of its item, and submittedBy, the sidecar's uploader, when it is known: no S3
-    object is read. A file's error is its ERROR result, and the batch's other files go on. A
-    failed sign-in, or the function's timeout, fails the batch: Step Functions retries it,
-    which a file indexed already leaves unchanged, then counts it against the map's tolerated
-    failure percentage.
+    object is read. A file's error is its ERROR result, with the exception's type and message as
+    error, and the batch's other files go on. A failed sign-in, or the function's timeout, fails
+    the batch: Step Functions retries it, which a file indexed already leaves unchanged, then
+    counts it against the map's tolerated failure percentage.
 
 Both sign in to Synapse as the bucket's service account, with the token in the secret pat_secret
 names: the service account created the bucket's storage locations, and only a storage
@@ -80,7 +81,7 @@ def resolve_storage(event, _context):
                 used_url=f"https://{bucket}.s3.amazonaws.com/{quote(event['sidecar_key'])}",
             )
     except Exception:
-        _reset()
+        reset()
         raise
     result = {
         "project_id": project_id,
@@ -90,7 +91,13 @@ def resolve_storage(event, _context):
     }
     logger.info(
         json.dumps(
-            {"event": "storage_location", "bucket": bucket, "project_name": project_name, **result}
+            {
+                "event": "storage_location",
+                "run_id": event["run_id"],
+                "bucket": bucket,
+                "project_name": project_name,
+                **result,
+            }
         )
     )
     return result
@@ -118,17 +125,24 @@ def _sync(batch: dict, item: dict) -> dict:
             activity_id=batch["activity_id"],
         )
     except Exception as e:
-        _reset()
-        # The exception's message, which can quote a path, stays in the log, out of the receipt
+        reset()
+        # The exception's message, which can quote a path, goes in error: outcome.json and the
+        # log keep it, and the report, which anyone who can view the project reads, does not
         result = {
             "key": item["key"],
             "status": "ERROR",
             "message": f"indexing failed ({type(e).__name__})",
+            "error": error_text(e),
         }
-        logger.exception(json.dumps({"event": "file_sync", **result}))
+        logger.exception(json.dumps({"event": "file_sync", "run_id": batch["run_id"], **result}))
         return result
-    logger.info(json.dumps({"event": "file_sync", **result}))
+    logger.info(json.dumps({"event": "file_sync", "run_id": batch["run_id"], **result}))
     return result
+
+
+def error_text(e: Exception) -> str:
+    """An exception's type and message, at most 300 characters."""
+    return f"{type(e).__name__}: {e}"[:300]
 
 
 def _submitted_by(batch: dict) -> dict:
@@ -155,6 +169,6 @@ def sign_in(pat_secret: str) -> synapseclient.Synapse:
     return _syns[pat_secret]
 
 
-def _reset():
+def reset():
     _syns.clear()
     folder_ids.clear()

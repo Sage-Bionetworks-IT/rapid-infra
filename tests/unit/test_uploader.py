@@ -67,7 +67,7 @@ def logs(monkeypatch):
 
 
 def _wait(request_id="req-7"):
-    return uploader.handler({"sidecar_request_id": request_id}, None)
+    return uploader.handler({"run_id": "run-1", "sidecar_request_id": request_id}, None)
 
 
 def test_the_upload_sessions_synapse_user_is_the_uploader(logs):
@@ -75,7 +75,7 @@ def test_the_upload_sessions_synapse_user_is_the_uploader(logs):
         _event({"type": "AssumedRole", "arn": STS_ARN}, "req-6"),
         _event({"type": "AssumedRole", "arn": STS_ARN}),
     ]
-    assert _wait() == {"submitted_by": "7000001"}
+    assert _wait() == {"submitted_by": "7000001", "recorded": True}
     assert logs.calls == [
         ("/aws/events/rapid-test-sidecar-uploads", '{ $.detail.requestID = "req-7" }')
     ]
@@ -84,11 +84,11 @@ def test_the_upload_sessions_synapse_user_is_the_uploader(logs):
 def test_the_run_waits_for_cloudtrail_then_goes_on_without_an_uploader(logs, monkeypatch):
     clock = Clock(logs, arrives_after=3, event=_event({"type": "AssumedRole", "arn": STS_ARN}))
     monkeypatch.setattr(uploader, "time", clock)
-    assert _wait() == {"submitted_by": "7000001"}
+    assert _wait() == {"submitted_by": "7000001", "recorded": True}
     assert clock.sleeps == [15, 15, 15]
     clock = Clock(logs)
     monkeypatch.setattr(uploader, "time", clock)
-    assert _wait("never-recorded") == {"submitted_by": None}
+    assert _wait("never-recorded") == {"submitted_by": None, "recorded": False}
     assert sum(clock.sleeps) == 300
 
 
