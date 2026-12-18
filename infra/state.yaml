@@ -1,0 +1,104 @@
+# What an environment's OpenTofu state lives in. It is made before any `tofu init`:
+# - the state bucket, rapid-<env>-tofu-state-<account>. It is versioned, blocks public access,
+#   owns every object, encrypts at rest (SSE-S3) and refuses any request without TLS
+# - the state key, alias/rapid-<env>-tofu-state, rotated yearly. OpenTofu encrypts every state
+#   and plan file with it (AES-GCM) before writing it, so the bucket holds only ciphertext
+# Every resource is kept when the stack is deleted, and when an update would replace it: a new key
+# could not decrypt the state, and the bucket holds the only record of what OpenTofu made. A
+# retained alias also makes a second stack of the same environment fail, rather than point the
+# alias at a new key.
+#
+# It is deployed by hand, once per account with that account's credentials, and again whenever
+# this file changes; CI never deploys it:
+#   aws cloudformation deploy --region us-east-1 --stack-name rapid-<env>-tofu-state \
+#     --template-file infra/state.yaml --parameter-overrides Environment=<env>
+AWSTemplateFormatVersion: "2010-09-09"
+Description: rapid-infra's OpenTofu state bucket and state encryption key, for one environment
+
+Parameters:
+  Environment:
+    Type: String
+    AllowedPattern: "[a-z][a-z0-9-]*"
+
+Resources:
+  StateBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName:
+        Fn::Sub: rapid-${Environment}-tofu-state-${AWS::AccountId}
+      VersioningConfiguration:
+        Status: Enabled
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        IgnorePublicAcls: true
+        BlockPublicPolicy: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      Tags:
+        - {Key: Environment, Value: {Ref: Environment}}
+        - {Key: ManagedBy, Value: infra/state.yaml}
+        # config/aws/base.yaml's TAGS.CostCenter, which tests/unit/test_state_template.py checks
+        - {Key: CostCenter, Value: "RAPID - ARPA-H - BP01 / 126500"}
+        - {Key: VantaContainsUserData, Value: "false"}
+        - Key: VantaDescription
+          Value:
+            Fn::Sub: OpenTofu state of rapid-infra ${Environment}
+
+  StateBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Bucket: {Ref: StateBucket}
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: {AWS: "*"}
+            Action: s3:*
+            Resource:
+              - Fn::GetAtt: [StateBucket, Arn]
+              - Fn::Sub: ${StateBucket.Arn}/*
+            Condition:
+              Bool: {aws:SecureTransport: "false"}
+
+  # The default key policy: the account's IAM policies decide who uses it
+  StateKey:
+    Type: AWS::KMS::Key
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description:
+        Fn::Sub: "rapid-infra ${Environment}: OpenTofu state and plan encryption"
+      EnableKeyRotation: true
+      Tags:
+        - {Key: Environment, Value: {Ref: Environment}}
+        - {Key: ManagedBy, Value: infra/state.yaml}
+        # config/aws/base.yaml's TAGS.CostCenter, which tests/unit/test_state_template.py checks
+        - {Key: CostCenter, Value: "RAPID - ARPA-H - BP01 / 126500"}
+
+  StateKeyAlias:
+    Type: AWS::KMS::Alias
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      AliasName:
+        Fn::Sub: alias/rapid-${Environment}-tofu-state
+      TargetKeyId: {Ref: StateKey}
+
+Outputs:
+  StateBucketName:
+    Description: The bucket OpenTofu's S3 backend keeps the environment's state in
+    Value: {Ref: StateBucket}
+  StateKeyAlias:
+    Description: The KMS key OpenTofu encrypts the environment's state and plan files with
+    Value: {Ref: StateKeyAlias}
