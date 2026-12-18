@@ -1,10 +1,12 @@
 """
 The JSON Schemas of the config files (schema/src/), the example files they describe, and the files
-tools/make_schema_docs.py generates from them.
+and site tools/make_schema_docs.py generates from them.
 """
 
 import json
 import re
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -141,6 +143,20 @@ def test_the_synapse_endpoint_is_an_https_base_url():
 def test_generated_files_are_current():
     for path, text in make_schema_docs.outputs().items():
         assert path.read_text() == text, f"{path} is stale: run python tools/make_schema_docs.py"
+
+
+def test_the_site_builds_with_every_link_resolving(tmp_path):
+    # Zensical takes only a relative docs_dir, so build a copy
+    shutil.copytree("docs", tmp_path / "docs")
+    shutil.copy("mkdocs.yml", tmp_path)
+    built = subprocess.run(
+        [sys.executable, "-m", "zensical", "build", "--strict"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert built.returncode == 0, built.stdout + built.stderr
+    assert (tmp_path / "site" / "index.html").exists()
 
 
 def test_each_config_file_follows_the_schema_its_first_line_names():

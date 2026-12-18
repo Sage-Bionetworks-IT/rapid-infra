@@ -3,6 +3,8 @@ pre-commit~=4.3
 pyyaml>=6.0
 jsonschema==4.25.1
 pytest~=8.4
+# Builds the GitHub Pages site (mkdocs.yml)
+zensical==0.1.6
 -r tools/requirements.txt
 # The run functions' own dependencies, for their unit tests (unhashed: each hashed set is its
 # bundle's, for arm64 Linux)
