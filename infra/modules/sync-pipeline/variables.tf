@@ -36,6 +36,16 @@ variable "sync" {
   })
 }
 
+variable "alarm_email" {
+  description = "Where the alarms are emailed (ALARM_EMAIL); empty for no email"
+  type        = string
+}
+
+variable "lambda_errors_per_5_minutes" {
+  description = "The errors in 5 minutes at which a Lambda function's Errors alarm goes off"
+  type        = number
+}
+
 variable "lambda_zips" {
   description = "The Lambda bundles' zip files and their SHA-256 (base64): prepare holds src/lambda_prepare, sync src/lambda_sync with its requirements"
   type = object({
