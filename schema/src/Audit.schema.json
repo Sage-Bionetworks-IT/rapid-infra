@@ -1,0 +1,38 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Audit",
+  "description": "`AUDIT`: the audit trail of the buckets that hold controlled data. CloudTrail records every read and write of the objects of the provider buckets, their S3 data events, in the environment's audit bucket, which S3 Object Lock keeps from any change or delete for `retention_days`. The audit bucket is a stand-in for delivering these events to log-central, which IT-5276 tracks (PSI-258 REQ-06).",
+  "type": "object",
+  "properties": {
+    "object_lock_mode": {
+      "title": "Object Lock mode",
+      "description": "The audit bucket's default Object Lock mode, for each log file CloudTrail writes.",
+      "oneOf": [
+        {
+          "const": "GOVERNANCE",
+          "title": "Governance",
+          "description": "No one can change or delete a log file before its retention ends without `s3:BypassGovernanceRetention`, which the audit bucket's policy denies to everyone: only a principal who may first change that policy can."
+        },
+        {
+          "const": "COMPLIANCE",
+          "title": "Compliance",
+          "description": "No one, the account's root user included, can change or delete a log file, or shorten its retention, before its retention ends. A log file written in this mode cannot be taken back."
+        }
+      ],
+      "default": "GOVERNANCE"
+    },
+    "retention_days": {
+      "title": "Retention",
+      "description": "Days each log file is locked; it expires when the lock ends. At least 90, the least that Synapse's System Security Plan keeps audit records (AU-11), and at most 36500, the longest default retention S3 allows. Lowering it hides each log file older than the new value from listings, under a delete marker: the file stays locked, and readable by its version ID, until its own retention ends.",
+      "type": "integer",
+      "minimum": 90,
+      "maximum": 36500,
+      "default": 365
+    }
+  },
+  "required": [
+    "object_lock_mode",
+    "retention_days"
+  ],
+  "additionalProperties": false
+}

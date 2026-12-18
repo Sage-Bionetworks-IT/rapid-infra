@@ -1,0 +1,482 @@
+"""
+Write the generated files from the JSON Schemas in schema/src/ (src/config_schema.py):
+
+- schema/rapid-config.schema.json: every schema in one draft-07 document, under definitions,
+  plus AwsEnvConfig (env_config()) for an editor; each config file's first line names its root
+  there (EDITOR_LINE)
+- docs/reference/schemas.md: a provider's entry in each config file (EXAMPLES),
+  then a table per object, each type linked to its object
+
+    python tools/make_schema_docs.py
+
+On the page, a code span that names a key, an enumeration value or a thing in LINKS links to
+it, and so does the first name in WORDS in each section. A table cell holds a long description's
+first sentence, and the rest is under the table, in a Details block.
+
+Zensical builds the Markdown page into the GitHub Pages site, with the rest of docs/
+(mkdocs.yml).
+
+A unit test fails when a committed file is not what this writes.
+"""
+
+import html
+import json
+import re
+import sys
+from pathlib import Path
+
+import yaml
+
+sys.path.insert(0, str(Path(__file__).parents[1]))
+
+from src.config_schema import SCHEMA_DIR, bundle  # noqa: E402
+
+# The config files' root objects
+ROOTS = ["AwsConfig", "SynapseTemplate"]
+# A provider's entry in each config file, by root: a unit test loads each as infra/deploy.sh does
+EXAMPLES = {
+    "AwsConfig": SCHEMA_DIR.parent / "config" / "aws" / "example.yaml",
+    "SynapseTemplate": SCHEMA_DIR.parent / "config" / "synapse" / "example.yaml",
+}
+# A YAML editor (yaml-language-server) checks a file against the schema this comment names
+EDITOR_LINE = "# yaml-language-server: $schema="
+INTRO = (
+    "Every key of the two config files. The same schemas are in {bundle}, one draft-07 document."
+)
+HOW_TO = (
+    "A provider needs one entry in each config file, added in one pull request into the "
+    "environment's branch, `dev` or `prod`. Each comment says what its key does, and the "
+    "AwsConfig and SynapseTemplate tables describe every key. [Adding a provider]"
+    "(../develop/add-a-provider.md) gives the steps, with the checks to run first."
+)
+PURPOSE = (
+    "The keys of `config/aws/{env}.yaml` (AwsConfig) and `config/synapse/{env}.yaml` "
+    "(SynapseTemplate), and the objects they use."
+)
+NOTE = "Written by tools/make_schema_docs.py from schema/src/: edit the files there, then run it."
+# The site's source (mkdocs.yml's docs_dir), and the generated page's path in it
+DOCS = SCHEMA_DIR.parent / "docs"
+SCHEMAS_PAGE = "reference/schemas.md"
+# Where the site links the generated JSON document, which stays in schema/ beside its sources
+GITHUB = "https://github.com/Sage-Bionetworks-IT/rapid-infra/blob/dev/"
+SCHEMA_URL = GITHUB + "schema"
+CONFIG_URL = "https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/config"
+
+# Where a code span links when it names no key or enumeration value. A path is relative to the
+# schemas page's folder, docs/reference/, as in WORDS. #x is object or row x of the schemas page.
+LINKS = {
+    "$ref.BucketName.<bucket_name>": "#project.bucket",
+    "BucketName": "#project.bucket",
+    "base.yaml": GITHUB + "config/aws/base.yaml",
+    "config/aws/base.yaml": GITHUB + "config/aws/base.yaml",
+    "config/aws/{env}.yaml": CONFIG_URL + "/aws",
+    "config/synapse/{env}.yaml": CONFIG_URL + "/synapse",
+    "dev": "../develop/deploy.md#environments",
+    "prod": "../develop/deploy.md#environments",
+    "owner.txt": "glossary.md#owner-txt",
+    "sts": "glossary.md#sts-folder",
+    "infra": "https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/infra",
+    "Errors": "https://docs.aws.amazon.com/lambda/latest/dg/monitoring-metrics-types.html",
+}
+# Names in plain text that link to what they name, each target only at its first name in a
+# section. An object's name is here only when it cannot be read as a plain word, so the object
+# Bucket is not.
+WORDS = {
+    "AwsConfig": "#awsconfig",
+    "SynapseTemplate": "#synapsetemplate",
+    "audit bucket": "glossary.md#audit-bucket",
+    "audit trail": "../how-it-works/access.md#the-audit-trail",
+    "results bucket": "glossary.md#results-bucket",
+    "service account": "glossary.md#service-account",
+    "sharing settings": "glossary.md#sharing-settings",
+    "sidecar": "glossary.md#sidecar",
+    "storage location": "glossary.md#storage-location",
+    "sync pipeline": "../how-it-works/sync.md",
+    "upload credentials": "glossary.md#upload-credentials",
+    "Vanta": "glossary.md#vanta",
+}
+# A description of more words than this keeps only its first sentence in its table cell
+LONG = 30
+# A constraint of more characters than this, such as a long pattern, is under the table instead
+WIDE = 60
+_WORD = re.compile(r"\b(" + "|".join(sorted(map(re.escape, WORDS), key=len, reverse=True)) + r")\b")
+# A Markdown link, a code span or a URL: the parts of a text that _Linker.text keeps whole
+_PART = re.compile(r"(\[[^\]]+\]\([^)]+\)|`[^`]*`|https://\S+[^\s.,;:)])")
+_LINK = re.compile(r"\[([^\]]+)\]\(([^)]+)\)")
+# Where a description's sentence ends: a full stop, then the next sentence's first character
+_SENTENCE = re.compile(r"\.\s+(?=[A-Z0-9`(])")
+
+
+def outputs() -> dict:
+    """{path: text} of every generated file."""
+    document = bundle()
+    definitions = {**document["definitions"], "AwsEnvConfig": env_config(document["definitions"])}
+    return {
+        SCHEMA_DIR / "rapid-config.schema.json": _json({**document, "definitions": definitions}),
+        DOCS / SCHEMAS_PAGE: markdown(document),
+    }
+
+
+def env_config(definitions: dict) -> dict:
+    """
+    The schema of one file of config/aws/ on its own: AwsConfig with no key of a mapping
+    required, since the deploy merges config/aws/{env}.yaml over base.yaml. A list item keeps its
+    required keys, since the env file's list replaces base.yaml's.
+    """
+    found = _optional(definitions["AwsConfig"], definitions)
+    found["title"] = "AWS config file"
+    found["description"] = (
+        "One file of `config/aws/`, `base.yaml` or an environment's `config/aws/{env}.yaml`: the "
+        "AwsConfig keys the file sets, each optional. The deploy merges the environment's file "
+        "over `config/aws/base.yaml`."
+    )
+    return found
+
+
+def _optional(schema: dict, definitions: dict) -> dict:
+    """A copy of a mapping's schema with no key required in it or in a mapping under it."""
+    if "$ref" in schema:
+        found = {**definitions[schema["$ref"].rpartition("/")[2]], **schema}
+        del found["$ref"]
+    else:
+        found = dict(schema)
+    found.pop("required", None)
+    if "properties" in found:
+        found["properties"] = {
+            key: prop if prop.get("type") == "array" else _optional(prop, definitions)
+            for key, prop in found["properties"].items()
+        }
+    return found
+
+
+def _json(value) -> str:
+    return json.dumps(value, indent=2, ensure_ascii=False) + "\n"
+
+
+def order(definitions: dict) -> list:
+    """The name of every object: each root, then the objects it uses, depth first."""
+    seen = []
+
+    def visit(name):
+        if name not in seen:
+            seen.append(name)
+            for ref in re.findall(r'"#/definitions/(\w+)"', json.dumps(definitions[name])):
+                visit(ref)
+
+    for name in ROOTS + sorted(definitions):
+        visit(name)
+    return seen
+
+
+def _enum(schema: dict) -> bool:
+    return "oneOf" in schema and all("const" in value for value in schema["oneOf"])
+
+
+def _const(value: dict) -> str:
+    """An enumeration value's const, as written in a config: null for None."""
+    return value["const"] if isinstance(value["const"], str) else json.dumps(value["const"])
+
+
+def rows(schema: dict, prefix: str = "") -> list:
+    """
+    (field, required, property) of each property, an inline object's properties after it
+    (SYNAPSE.aws_account_ids), and * for additionalProperties beside properties.
+    """
+    found = []
+    for field, prop in schema.get("properties", {}).items():
+        found.append((prefix + field, field in schema.get("required", []), prop))
+        if "properties" in prop:
+            found += rows(prop, f"{prefix}{field}.")
+    other = schema.get("additionalProperties")
+    if isinstance(other, dict) and "properties" in schema:
+        found.append((f"{prefix}*", False, other))
+    return found
+
+
+def _type(schema: dict) -> list:
+    """(text, the object it names or None) of each part of a property's type."""
+    if "$ref" in schema:
+        name = schema["$ref"].rpartition("/")[2]
+        return [(name, name)]
+    kind = schema.get("type") or ("string" if isinstance(schema.get("const"), str) else None)
+    if kind == "array":
+        return [("array of ", None)] + _type(schema["items"])
+    if kind == "object" and isinstance(schema.get("additionalProperties"), dict):
+        if "properties" not in schema:
+            return [("map of ", None)] + _type(schema["additionalProperties"])
+    if isinstance(kind, list):
+        return [(" or ".join(kind), None)]
+    return [(kind or "any", None)]
+
+
+def _constraints(schema: dict) -> list:
+    found = []
+    if "const" in schema:
+        found.append(f"always {json.dumps(schema['const'])}")
+    if "pattern" in schema:
+        found.append(f"matches `{schema['pattern']}`")
+    if "format" in schema:
+        found.append(f"format {schema['format']}")
+    for low, high, unit in (
+        ("minimum", "maximum", ""),
+        ("minLength", "maxLength", " characters"),
+        ("minItems", "maxItems", " items"),
+    ):
+        if low in schema and high in schema:
+            found.append(f"{schema[low]} to {schema[high]}{unit}")
+        elif low in schema:
+            found.append(f"at least {schema[low]}{unit}")
+        elif high in schema:
+            found.append(f"at most {schema[high]}{unit}")
+    if schema.get("uniqueItems"):
+        found.append("no duplicates")
+    for key, what in (("items", "each"), ("additionalProperties", "each value")):
+        if isinstance(schema.get(key), dict) and "$ref" not in schema[key]:
+            found += [f"{what} {c}" for c in _constraints(schema[key])]
+    return found
+
+
+def _md(text: str) -> str:
+    """
+    Markdown text for a table cell. Outside `code`, HTML, * and | are escaped. A | in `code` is
+    left as it is, since a table keeps it in its cell and would show an escape's backslash.
+    """
+    parts = re.split(r"(`[^`]*`)", text.replace("\n", " "))
+    escaped = [
+        (
+            p
+            if p.startswith("`")
+            else html.escape(p, quote=False).replace("*", "\\*").replace("|", "\\|")
+        )
+        for p in parts
+    ]
+    return "".join(escaped)
+
+
+def _sentences(text: str) -> list:
+    """
+    A description's sentences, or the whole description as one if it is LONG words or fewer. A
+    full stop in `code` ends no sentence.
+    """
+    if len(text.split()) <= LONG:
+        return [text]
+    code = [m.span() for m in re.finditer(r"`[^`]*`", text)]
+    found, start = [], 0
+    for m in _SENTENCE.finditer(text):
+        if not any(a <= m.start() < b for a, b in code):
+            found.append(text[start : m.start() + 1])
+            start = m.end()
+    return found + [text[start:]]
+
+
+def _code(value) -> str:
+    """A JSON value as a code span."""
+    return f"`{json.dumps(value, ensure_ascii=False)}`"
+
+
+def _indent(lines: list) -> list:
+    return [f"    {line}" if line else "" for line in lines]
+
+
+def anchor(name: str, key: str) -> str:
+    """
+    The anchor element of object name's row key on the schemas page, whose id is <name>.<key> in
+    lowercase.
+    """
+    target = f"{name}.{key}".lower()
+    return f'<a id="{target}"></a>'
+
+
+class _Linker:
+    """
+    Markdown of the schemas page's descriptions, each code span and the first of each WORDS name
+    in a section linked to what it names.
+    """
+
+    def __init__(self, definitions: dict):
+        self.definitions = definitions
+        # {const: [(object, anchor)]} of every string enumeration value
+        self.values = {}
+        for name, schema in definitions.items():
+            enums = [("", schema)] + [(f"{f}.", p) for f, _, p in rows(schema)]
+            for prefix, enum in enums:
+                for value in enum.get("oneOf", []) if _enum(enum) else []:
+                    if isinstance(value["const"], str):
+                        target = f"{name}.{prefix}{value['const']}".lower()
+                        self.values.setdefault(value["const"], []).append((name, target))
+
+    def key(self, name: str, path: str):
+        """The anchor of key path a.b in object name, through each $ref; None if it is not one."""
+        schema, field = self.definitions[name], []
+        parts = path.split(".")
+        for i, part in enumerate(parts):
+            prop = schema.get("properties", {}).get(part)
+            if prop is None:
+                return None
+            field.append(part)
+            ref = (prop.get("items") or prop).get("$ref")
+            if i < len(parts) - 1 and ref:
+                name, field = ref.rpartition("/")[2], []
+                schema = self.definitions[name]
+            elif i < len(parts) - 1:
+                schema = prop
+        return f"{name}.{'.'.join(field)}".lower()
+
+    def target(self, span: str, owner: str | None = None, field: str | None = None):
+        """
+        Where a code span in owner's description (field's, if given) links: owner's own key, else
+        LINKS, else the one key or value of another object it names. None for a span that names
+        nothing, or names the row it is in.
+        """
+        own = f"{owner}.{field}" if field else owner
+        found = None
+        if owner:
+            key = self.key(owner, span)
+            found = f"#{key}" if key and key != (own or "").lower() else None
+        if found is None:
+            found = LINKS.get(span)
+        if found is None:
+            named = [(n, self.key(n, span)) for n in self.definitions if n != owner]
+            named = [(n, k) for n, k in named if k] + self.values.get(span, [])
+            if len(named) == 1:
+                found = f"#{named[0][1]}"
+        return None if own and found == f"#{own.lower()}" else found
+
+    def link(self, label: str, target: str) -> str:
+        return f"[{label}]({target})"
+
+    def text(self, text: str, owner=None, field=None, seen=None) -> str:
+        """
+        Markdown of text: each code span linked (target), each [label](#Name) linked to Name on
+        the schemas page, each URL a link, and each WORDS name linked unless seen holds its
+        target. seen gets every target linked.
+        """
+        seen = set() if seen is None else seen
+        if owner:
+            seen.add(f"#{owner.lower()}")
+
+        def word(match):
+            target = WORDS[match[0]]
+            if target in seen:
+                return match[0]
+            seen.add(target)
+            return self.link(match[0], target)
+
+        out = []
+        for part in _PART.split(text.replace("\n", " ")):
+            if part.startswith("`"):
+                target = self.target(part[1:-1], owner, field)
+                seen.add(target)
+                out.append(self.link(_md(part), target) if target else _md(part))
+            elif part.startswith("https://"):
+                out.append(f"<{part}>")
+            elif (link := _LINK.fullmatch(part)) is not None:
+                label, target = link[1], link[2]
+                target = target.lower() if target.startswith("#") else target
+                out.append(self.link(_md(label), target))
+            else:
+                out.append(_WORD.sub(word, _md(part)))
+        return "".join(out)
+
+
+def _details(lines: list, title: str) -> list:
+    """An open Details block of lines."""
+    return ["", f'???+ note "{title}"', ""] + _indent(lines)
+
+
+def _object(linker: _Linker, name: str) -> list:
+    """An object's section: its purpose, its table, then the rest of each description."""
+    schema = linker.definitions[name]
+    seen = set()
+
+    def md(text, field=None):
+        return linker.text(text, name, field, seen)
+
+    purpose, *more = _sentences(schema["description"])
+    lines = ["", f"### {name}", "", f"**{_md(schema['title'])}.** {md(purpose)}", ""]
+    lines += [f"- {md(sentence)}" for sentence in more] + ([""] if more else [])
+    notes = []
+    if _enum(schema):
+        lines += ["| Value | Description |", "|---|---|"]
+        for value in schema["oneOf"]:
+            const = _const(value)
+            lead, *rest = _sentences(value["description"])
+            lines.append(
+                f"| {anchor(name, const)}`{const}` | **{_md(value['title'])}.** {md(lead)} |"
+            )
+            if rest:
+                term = linker.link(f"`{const}`", f"#{name}.{const}".lower())
+                notes += [term, f":   {md(' '.join(rest))}", ""]
+    else:
+        found = rows(schema)
+        defaults = any("default" in prop for _, _, prop in found)
+        lines += [
+            f"| Field | Type |{' Default |' if defaults else ''} Description |",
+            f"|---|---|{'---|' if defaults else ''}---|",
+        ]
+        values = []
+        for field, required, prop in found:
+            target = f"#{name}.{field}".lower()
+            if _enum(prop):
+                values.append((field, prop))
+                consts = [_const(value) for value in prop["oneOf"]]
+                cell = "one of " + ", ".join(
+                    linker.link(f"`{c}`", f"{target}.{c}".lower()) for c in consts
+                )
+            else:
+                cell = "".join(
+                    linker.link(t, f"#{ref}".lower()) if ref else t for t, ref in _type(prop)
+                )
+            rules = _constraints(prop)
+            cell += "".join(f"<br>{_md(rule)}" for rule in rules if len(rule) <= WIDE)
+            lead, *rest = _sentences(prop.get("description", ""))
+            rest += [f"{rule[0].upper()}{rule[1:]}." for rule in rules if len(rule) > WIDE]
+            described = f"**{_md(prop.get('title', ''))}.** {md(lead, field)}"
+            described += "".join(f" Example: {_md(_code(e))}." for e in prop.get("examples", []))
+            default = f" {_md(_code(prop['default']))} |" if "default" in prop else "  |"
+            lines.append(
+                f"| {anchor(name, field)}`{field}`{' (required)' if required else ''} "
+                f"| {cell} |{default if defaults else ''} {described} |"
+            )
+            if rest:
+                notes += [linker.link(f"`{field}`", target), f":   {md(' '.join(rest), field)}", ""]
+        for field, prop in values:
+            target = f"#{name}.{field}".lower()
+            lines += ["", f"Values of {linker.link(f'`{field}`', target)}:", ""]
+            lines += ["| Value | Description |", "|---|---|"]
+            lines += [
+                f"| {anchor(name, f'{field}.{_const(v)}')}`{_const(v)}` "
+                f"| **{_md(v['title'])}.** {md(v['description'], field)} |"
+                for v in prop["oneOf"]
+            ]
+    if notes:
+        lines += _details(notes[:-1], "Details")
+    for value in schema.get("examples", []):
+        text = yaml.safe_dump(value, sort_keys=False, default_flow_style=None).strip()
+        lines += ["", "Example:", "", "```yaml", text, "```"]
+    return lines
+
+
+def markdown(document: dict) -> str:
+    definitions = document["definitions"]
+    linker = _Linker(definitions)
+    bundle_link = f"[rapid-config.schema.json]({SCHEMA_URL}/rapid-config.schema.json)"
+    lines = ["# Configuration", "", f"<!-- {NOTE} -->", "", INTRO.format(bundle=bundle_link)]
+    lines += ["", "## Adding a provider", "", linker.text(HOW_TO)]
+    for root in ROOTS:
+        text = EXAMPLES[root].read_text().splitlines()
+        example = "\n".join(line for line in text if not line.startswith(EDITOR_LINE))
+        lines += ["", "```yaml", example.strip(), "```"]
+    lines += ["", "## Configuration", "", linker.text(PURPOSE)]
+    for name in order(definitions):
+        lines += _object(linker, name)
+    return "\n".join(lines) + "\n"
+
+
+def main() -> None:
+    for path, text in outputs().items():
+        path.write_text(text)
+
+
+if __name__ == "__main__":
+    main()
