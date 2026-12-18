@@ -55,4 +55,5 @@ jobs:
           tofu -chdir=infra init -backend=false -input=false -lockfile=readonly
           tofu -chdir=infra validate
           tofu -chdir=infra test
+      # Includes tests/unit/test_tofu.py, which reads the plans tofu test makes
       - run: python -m pytest tests/ -v
