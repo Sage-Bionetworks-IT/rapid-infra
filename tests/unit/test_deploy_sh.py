@@ -65,10 +65,18 @@ def repo(tmp_path):
         '[ -z "${PROVIDER_RC:-}" ] || exit "$PROVIDER_RC"\necho "true"\n'
     )
     build.chmod(0o755)
+    # The validator's download, which puts a stand-in binary in its folder
+    validator = tmp_path / "infra" / "rddc-sidecar.sh"
+    validator.write_text(
+        f'#!/usr/bin/env bash\n{LOG_CALL}mkdir -p "$1" && touch "$1/rddc-sidecar"\n'
+    )
+    validator.chmod(0o755)
     (tmp_path / "config" / "aws").mkdir(parents=True)
     (tmp_path / "config" / "aws" / "dev.yaml").write_text("")
     (tmp_path / "src" / "lambda_sync").mkdir(parents=True)
     (tmp_path / "src" / "lambda_sync" / "sync.py").write_text("")
+    (tmp_path / "src" / "lambda_prepare").mkdir(parents=True)
+    (tmp_path / "src" / "lambda_prepare" / "prepare.py").write_text("")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     for name, body in STUBS.items():
@@ -104,10 +112,10 @@ def _commands(calls):
     return [" ".join(w for w in c.split()[:3] if not w.startswith("-chdir")) for c in calls]
 
 
-BUILD = ["synapse-provider.sh", "python3 -m pip", "tofu init"]
+BUILD = ["synapse-provider.sh", "python3 -m pip", "rddc-sidecar.sh", "tofu init"]
 
 
-def test_plan_builds_the_bundle_then_plans_once(repo):
+def test_plan_builds_the_bundles_then_plans_once(repo):
     done, calls = _run(repo, "plan", "dev", PLAN_RC="2")
     assert done.returncode == 0, done.stderr
     assert [c.split(" /")[0] for c in _commands(calls)] == [
@@ -125,7 +133,11 @@ def test_plan_builds_the_bundle_then_plans_once(repo):
     assert (bundle / "sync.py").exists() and (bundle / "tqdm-1.dist-info" / "METADATA").exists()
     # Each names the Python that ran pip, so another machine's bundle would differ
     assert not (bundle / "bin").exists() and not (bundle / "tqdm-1.dist-info" / "RECORD").exists()
-    assert f"-out={repo}/build/dev/infra.tfplan" in calls[3] and "-detailed-exitcode" in calls[3]
+    # Prepare's bundle holds its modules and the validator's arm64 Linux build
+    prepare = repo / "build" / "lambda" / "dev" / "prepare"
+    assert calls[2].endswith(f"rddc-sidecar.sh {prepare} aarch64-unknown-linux-musl")
+    assert (prepare / "prepare.py").exists() and (prepare / "rddc-sidecar").exists()
+    assert f"-out={repo}/build/dev/infra.tfplan" in calls[4] and "-detailed-exitcode" in calls[4]
     # The secret has no value yet, so it differs from the token
     assert (repo / "github_output").read_text() == "changes=true\nsecret_changes=true\n"
     assert "the plan" in (repo / "summary.md").read_text()
@@ -199,8 +211,8 @@ def test_apply_applies_the_saved_plan_puts_the_tokens_then_plans_again(repo):
         "tofu state",
         "tofu output",
     ]
-    assert calls[3].endswith(f"{build}/infra.tfplan")
-    assert "https://repo-prod.prod.sagebase.org/repo/v1/userProfile" in calls[7]
+    assert calls[4].endswith(f"{build}/infra.tfplan")
+    assert "https://repo-prod.prod.sagebase.org/repo/v1/userProfile" in calls[8]
     # The token goes in on stdin, never in a process's arguments
     assert (repo / "calls.log.curl").read_text() == "Authorization: Bearer token-1\n"
     assert (repo / "calls.log.put").read_text() == "token-1"

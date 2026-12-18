@@ -15,6 +15,8 @@ A provider needs one entry in each config file, added in one pull request into t
 BUCKETS:
   - bucket_name: rapid-dev-provider-example  # the S3 bucket's name, globally unique
     service_account_id: "2000003"  # the Synapse service account that sets up the bucket's project
+    source_id: example-source      # the RDDC source: each batch's folder is <source_id>/<batchId>/
+    contributor_id: example-contributor  # the RDDC contributor every sidecar must name
     synapse_owners:                  # the principals in owner.txt, plus the service account
       team_ids: [1000006]            # Synapse team IDs
       user_ids: [2000004]            # Synapse user IDs
@@ -58,10 +60,10 @@ The keys of [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rap
 | <a id="awsconfig.synapse.endpoint"></a>`SYNAPSE.endpoint` (required) | string<br>matches `^https://[^/?#]+$` | `"https://repo-prod.prod.sagebase.org"` | **Endpoint.** The Synapse stack's base URL: its REST API is at `/repo/v1`. Each deploy checks the service accounts' tokens and sets up each project there, and the [sync pipeline](../how-it-works/sync.md) indexes there. Example: `"https://repo-prod.dev.sagebase.org"`. |
 | <a id="awsconfig.synapse.aws_account_ids"></a>`SYNAPSE.aws_account_ids` (required) | array of string<br>at least 1 items<br>no duplicates<br>each matches `^[0-9]{12}$` | `["325565585839"]` | **Synapse's AWS accounts.** The AWS account IDs of the Synapse stacks that read and write the provider buckets for Synapse uploads and downloads: <https://help.synapse.org/docs/Custom-Storage-Locations.2048327803.html> |
 | <a id="awsconfig.sync"></a>`SYNC` (required) | object |  | **Sync.** The sync pipeline, which indexes a batch into its bucket's Synapse project when the batch's [sidecar](glossary.md#sidecar) arrives. |
-| <a id="awsconfig.sync.sidecar_filename"></a>`SYNC.sidecar_filename` (required) | string<br>matches `^[^/]+$` | `"sidecar.json"` | **Sidecar file name.** The completion sentinel: uploading `<folder>/<sidecar_filename>` indexes everything under `<folder>/`. A sidecar at the bucket's root is ignored. |
+| <a id="awsconfig.sync.sidecar_filename"></a>`SYNC.sidecar_filename` (required) | string<br>matches `^[^/]+$` | `"_sidecar.json"` | **Sidecar file name.** The name of a batch's RDDC sidecar, which the batch's folder gets last: its arrival indexes the files it lists. |
 | <a id="awsconfig.sync.max_concurrency"></a>`SYNC.max_concurrency` (required) | integer<br>1 to 1000 | `10` | **Files at once.** The sync Lambdas running at once for one sidecar. Synapse's request rate is the limit. |
 | <a id="awsconfig.sync.tolerated_failure_percentage"></a>`SYNC.tolerated_failure_percentage` (required) | number<br>0 to 100 | `0` | **Tolerated failures.** The percentage of a batch's files that may fail to index before its run fails. 0 fails the run on any failure. |
-| <a id="awsconfig.sync.results_retention_days"></a>`SYNC.results_retention_days` (required) | integer<br>at least 1 | `90` | **Results retention.** Days each run's per-file results are kept in the [results bucket](glossary.md#results-bucket). |
+| <a id="awsconfig.sync.results_retention_days"></a>`SYNC.results_retention_days` (required) | integer<br>at least 1 | `90` | **Results retention.** Days each run's receipt and per-file results are kept in the [results bucket](glossary.md#results-bucket). |
 | <a id="awsconfig.alarm_email"></a>`ALARM_EMAIL` (required) | string<br>matches `^([^@\s]+@[^@\s]+)?$` | `""` | **Alarm email.** Where the alarms are emailed: a failed sync run, a sidecar event the pipeline could not start a run for, and a Lambda error. Example: `"aws-rapid-dev@sagebase.org"`. |
 | <a id="awsconfig.lambda_error_alarms"></a>`LAMBDA_ERROR_ALARMS` (required) | object |  | **Lambda error alarms.** Every Lambda function has an [`Errors`](https://docs.aws.amazon.com/lambda/latest/dg/monitoring-metrics-types.html) alarm, which Vanta requires. |
 | <a id="awsconfig.lambda_error_alarms.errors_per_5_minutes"></a>`LAMBDA_ERROR_ALARMS.errors_per_5_minutes` (required) | integer<br>at least 1 | `1` | **Errors per 5 minutes.** The alarm goes off when a function has at least this many errors in 5 minutes. |
@@ -74,7 +76,10 @@ The keys of [`config/aws/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rap
     :   The compliance tool [Vanta](glossary.md#vanta) reads them to classify the data.
 
     [`SYNC`](#awsconfig.sync)
-    :   Each file becomes a Synapse file at the same path as its S3 key, pointing at the S3 object: no data is copied. The pipeline signs in to Synapse as the bucket's [service account](glossary.md#service-account).
+    :   Each file the sidecar lists becomes a Synapse file at the same path as its S3 key, pointing at the S3 object: no data is copied. The pipeline signs in to Synapse as the bucket's [service account](glossary.md#service-account).
+
+    [`SYNC.sidecar_filename`](#awsconfig.sync.sidecar_filename)
+    :   A sidecar at the bucket's root is ignored. `_sidecar.json` is the name rddc-sidecar writes.
 
     [`ALARM_EMAIL`](#awsconfig.alarm_email)
     :   Confirm the SNS subscription email once. Empty: no email.
@@ -111,12 +116,17 @@ Values of [`object_lock_mode`](#audit.object_lock_mode):
 |---|---|---|
 | <a id="bucket.bucket_name"></a>`bucket_name` (required) | string<br>matches `^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$` | **Bucket name.** The S3 bucket's name, unique across S3, following S3's naming rules without dots. [`config/synapse/{env}.yaml`](https://github.com/Sage-Bionetworks-IT/rapid-infra/tree/dev/config/synapse) refers to the bucket by this name. Example: `"rapid-dev-provider-example"`. |
 | <a id="bucket.service_account_id"></a>`service_account_id` (required) | string<br>matches `^[0-9]+$` | **Service account.** The Synapse user ID of the [service account](glossary.md#service-account) that each deploy sets up the bucket's Synapse project as, and that the [sync pipeline](../how-it-works/sync.md) signs in as. Example: `"3631461"`. |
+| <a id="bucket.source_id"></a>`source_id` (required) | string<br>matches `^(?!\.{1,2}$)[A-Za-z0-9._-]{1,256}$` | **Source.** The RDDC source the bucket is registered for. Example: `"example-source-dev"`. |
+| <a id="bucket.contributor_id"></a>`contributor_id` (required) | string<br>matches `^[A-Za-z0-9._:-]+$` | **Contributor.** The RDDC contributor the bucket is registered for. Every sidecar's `contributorId` must be it. It follows the RDDC sidecar schema's `contributorId` pattern. Example: `"example-contributor-dev"`. |
 | <a id="bucket.synapse_owners"></a>`synapse_owners` | [Principals](#principals) | **owner.txt.** The principals in the bucket's [`owner.txt`](glossary.md#owner-txt), who may create a Synapse [storage location](glossary.md#storage-location) on the bucket, and so register and download through Synapse any object in it. |
 
 ???+ note "Details"
 
     [`service_account_id`](#bucket.service_account_id)
     :   It is written to [`owner.txt`](glossary.md#owner-txt). The account creates the bucket's storage locations, so only it can register file handles in them. One account can serve many buckets, all of one environment.
+
+    [`source_id`](#bucket.source_id)
+    :   Every [sidecar](glossary.md#sidecar)'s `sourceId` must be it, and each batch's folder is `<source_id>/<batchId>/`, the RDDC batch location. It follows the RDDC sidecar schema's `sourceId` pattern without `:`, which no Synapse folder name holds.
 
     [`synapse_owners`](#bucket.synapse_owners)
     :   The service account is always added. Synapse matches a user, or any team the user is in.

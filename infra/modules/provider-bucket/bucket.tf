@@ -16,9 +16,9 @@
 #   storage location on that prefix and register (and so download) any key in the bucket.
 # - owner.txt at the root lists the principals who may create a storage location on the bucket,
 #   always including the bucket's service account, who must be the location's creator.
-# - The sync pipeline (modules/sync-pipeline) reads the bucket's sidecars as Prepare
-#   (SyncPipelineReadSidecars), reads its objects as Sync (SyncPipelineReadObjects) and lists it
-#   as a run (SyncPipelineList). The policy takes those roles' ARNs from the sync pipeline, so
+# - The sync pipeline (modules/sync-pipeline) reads the bucket's sidecars and lists it as Prepare
+#   (SyncPipelineReadSidecars, SyncPipelineList), and reads its objects as Sync
+#   (SyncPipelineReadObjects). The policy takes those roles' ARNs from the sync pipeline, so
 #   it waits for them: S3 refuses a policy that names a role that does not exist.
 # - The bucket sends its S3 events to EventBridge, where its sidecar rule (modules/sync-pipeline)
 #   picks out sidecars.
@@ -115,11 +115,12 @@ module "provider_bucket" {
       Action    = "s3:GetObject"
       Resource  = "arn:aws:s3:::${var.bucket}/*"
     },
-    # A run's Distributed Map lists the sidecar's folder
+    # Prepare compares the sidecar's folder with the sidecar, and a missing sidecar reads as
+    # NoSuchKey, not AccessDenied
     {
       Sid       = "SyncPipelineList"
       Effect    = "Allow"
-      Principal = { AWS = var.pipeline_roles.run }
+      Principal = { AWS = var.pipeline_roles.prepare }
       Action    = "s3:ListBucket"
       Resource  = "arn:aws:s3:::${var.bucket}"
     },

@@ -11,6 +11,8 @@ module "sync_pipeline" {
     for name, b in module.config.buckets : name => {
       project_name       = b.project_name
       service_account_id = b.service_account_id
+      source_id          = b.source_id
+      contributor_id     = b.contributor_id
     }
   }
   synapse_endpoint            = local.config.SYNAPSE.endpoint
@@ -23,20 +25,18 @@ module "sync_pipeline" {
   data_store_tags = local.config.DATA_STORE_TAGS
 }
 
-# The functions' bundles, in build/<env>/lambda/, which the apply job gets with the plan: prepare
-# holds src/lambda_prepare, and sync the modules and wheels infra/deploy.sh puts in
-# build/lambda/<env>/sync/, so that deploys of two environments never share them.
-# A zip of the same files is the same bytes every time, so a plan changes a function only when its
-# code or a pinned wheel does
+# The functions' bundles, in build/<env>/lambda/, which the apply job gets with the plan: the
+# folders infra/deploy.sh puts in build/lambda/<env>/, so that deploys of two environments never
+# share them. prepare holds src/lambda_prepare and the rddc-sidecar validator, and sync
+# src/lambda_sync with its wheels. A zip of the same files is the same bytes every time, so a plan
+# changes a function only when its code, the validator or a pinned wheel does. Every file can be
+# run, as the validator must be
 data "archive_file" "lambda" {
-  for_each = {
-    prepare = "${path.root}/../src/lambda_prepare"
-    sync    = "${path.root}/../build/lambda/${var.env}/sync"
-  }
+  for_each = toset(["prepare", "sync"])
 
   type             = "zip"
-  source_dir       = each.value
+  source_dir       = "${path.root}/../build/lambda/${var.env}/${each.key}"
   excludes         = ["__pycache__"]
   output_path      = "${path.root}/../build/${var.env}/lambda/${each.key}.zip"
-  output_file_mode = "0644"
+  output_file_mode = "0755"
 }

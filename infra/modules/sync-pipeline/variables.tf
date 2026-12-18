@@ -14,10 +14,12 @@ variable "region" {
 }
 
 variable "buckets" {
-  description = "The provider buckets the pipeline indexes, by name: each one's Synapse project and service account"
+  description = "The provider buckets the pipeline indexes, by name: each one's Synapse project, service account, source and contributor"
   type = map(object({
     project_name       = string
     service_account_id = string
+    source_id          = string
+    contributor_id     = string
   }))
 }
 
@@ -47,7 +49,7 @@ variable "lambda_errors_per_5_minutes" {
 }
 
 variable "lambda_zips" {
-  description = "The Lambda bundles' zip files and their SHA-256 (base64): prepare holds src/lambda_prepare, sync src/lambda_sync with its requirements"
+  description = "The Lambda bundles' zip files and their SHA-256 (base64): prepare holds src/lambda_prepare with the rddc-sidecar validator, sync src/lambda_sync with its requirements"
   type = object({
     prepare = object({ path = string, hash = string })
     sync    = object({ path = string, hash = string })
