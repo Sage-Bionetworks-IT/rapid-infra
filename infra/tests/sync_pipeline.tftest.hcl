@@ -9,6 +9,12 @@ mock_provider "aws" {
     }
   }
 
+  mock_resource "aws_sns_topic" {
+    defaults = {
+      arn = "arn:aws:sns:us-east-1:111111111111:mock"
+    }
+  }
+
   mock_resource "aws_sqs_queue" {
     defaults = {
       arn = "arn:aws:sqs:us-east-1:111111111111:mock"
@@ -39,7 +45,9 @@ variables {
     rapid-test-b = { project_name = "RAPID test B", service_account_id = "3000001" }
     rapid-test-c = { project_name = "RAPID test C", service_account_id = "3000002" }
   }
-  sync = { sidecar_filename = "sidecar.json", max_concurrency = 7, tolerated_failure_percentage = 5, results_retention_days = 30 }
+  sync                        = { sidecar_filename = "sidecar.json", max_concurrency = 7, tolerated_failure_percentage = 5, results_retention_days = 30 }
+  alarm_email                 = "alerts@example.org"
+  lambda_errors_per_5_minutes = 2
   lambda_zips = {
     prepare = { path = "tests/lambda.zip", hash = "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=" }
     sync    = { path = "tests/lambda.zip", hash = "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=" }
@@ -225,5 +233,94 @@ run "a_rules_name_fits_for_the_longest_bucket_name" {
   assert {
     condition     = alltrue([for r in aws_cloudwatch_event_rule.sidecar_created : length(r.name) <= 64])
     error_message = "A rule's name must be at most 64 characters"
+  }
+}
+
+run "every_alarm_is_emailed" {
+  command = plan
+
+  module {
+    source = "./modules/sync-pipeline"
+  }
+
+  assert {
+    condition = jsonencode(sort(concat(
+      [for a in aws_cloudwatch_metric_alarm.function_errors : a.alarm_name],
+      [aws_cloudwatch_metric_alarm.sidecar_dlq.alarm_name, aws_cloudwatch_metric_alarm.sidecar_dlq_age.alarm_name],
+      ))) == jsonencode([
+      "rapid-test-sidecar-created-dlq-age",
+      "rapid-test-sidecar-created-dlq-messages",
+      "rapid-test-sync-file-errors",
+      "rapid-test-sync-prepare-errors",
+      "rapid-test-sync-resolve-storage-errors",
+    ])
+    error_message = "Each function must have an Errors alarm, and the DLQ a count and an age alarm"
+  }
+  assert {
+    condition     = alltrue([for a in aws_cloudwatch_metric_alarm.function_errors : a.threshold == 2])
+    error_message = "A function's alarm must go off at LAMBDA_ERROR_ALARMS' errors"
+  }
+  assert {
+    condition     = aws_cloudwatch_metric_alarm.sidecar_dlq_age.threshold <= 5000
+    error_message = "Vanta requires a queue's age alarm at 5000 s or less"
+  }
+  assert {
+    condition     = aws_sns_topic_subscription.alarm_email[0].endpoint == "alerts@example.org"
+    error_message = "The alarms must be emailed to ALARM_EMAIL"
+  }
+  assert {
+    condition = alltrue([
+      for a in concat(values(aws_cloudwatch_metric_alarm.function_errors), [aws_cloudwatch_metric_alarm.sidecar_dlq, aws_cloudwatch_metric_alarm.sidecar_dlq_age]) :
+      a.alarm_actions == toset([aws_sns_topic.alarms.arn])
+    ])
+    error_message = "Every alarm must publish to the alarm topic"
+  }
+  assert {
+    condition     = alltrue([for a in aws_cloudwatch_metric_alarm.function_errors : a.ok_actions == toset([aws_sns_topic.alarms.arn])])
+    error_message = "A function's alarm must also email when it recovers"
+  }
+  assert {
+    condition = (
+      jsondecode(aws_cloudwatch_event_rule.run_failed.event_pattern).detail.status == ["FAILED", "TIMED_OUT", "ABORTED"] &&
+      aws_cloudwatch_event_target.run_failed.arn == aws_sns_topic.alarms.arn
+    )
+    error_message = "Each failed, timed-out or aborted run must be emailed"
+  }
+  assert {
+    condition = (
+      aws_cloudwatch_event_target.run_failed.role_arn == aws_iam_role.run_failed.arn &&
+      jsondecode(aws_iam_role_policy.run_failed.policy).Statement == [
+        { Effect = "Allow", Action = "sns:Publish", Resource = "arn:aws:sns:us-east-1:111111111111:rapid-test-alarms" }
+      ] &&
+      !anytrue([for st in jsondecode(aws_sns_topic_policy.alarms.policy).Statement : try(st.Principal.Service, "") == "events.amazonaws.com"])
+    )
+    error_message = "The failed-run rule must publish as its own role, which may only publish to the alarm topic, and the topic must grant EventBridge nothing"
+  }
+  assert {
+    condition = [
+      for st in jsondecode(aws_sns_topic_policy.alarms.policy).Statement : [st.Principal, st.Condition]
+      if st.Sid == "Alarms"
+      ] == [[{ Service = "cloudwatch.amazonaws.com" }, {
+        StringEquals   = { "aws:SourceAccount" = "111111111111" }
+        ArnLike        = { "aws:SourceArn" = "arn:aws:cloudwatch:us-east-1:111111111111:alarm:rapid-test-*" }
+    }]]
+    error_message = "The pipeline's alarms, and only they, must publish to the alarm topic"
+  }
+}
+
+run "no_alarm_email_no_subscription" {
+  command = plan
+
+  module {
+    source = "./modules/sync-pipeline"
+  }
+
+  variables {
+    alarm_email = ""
+  }
+
+  assert {
+    condition     = length(aws_sns_topic_subscription.alarm_email) == 0
+    error_message = "An empty ALARM_EMAIL must email no one"
   }
 }

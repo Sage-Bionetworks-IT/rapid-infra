@@ -13,8 +13,10 @@ module "sync_pipeline" {
       service_account_id = b.service_account_id
     }
   }
-  synapse_endpoint = local.config.SYNAPSE.endpoint
-  sync             = local.config.SYNC
+  synapse_endpoint            = local.config.SYNAPSE.endpoint
+  sync                        = local.config.SYNC
+  alarm_email                 = local.config.ALARM_EMAIL
+  lambda_errors_per_5_minutes = local.config.LAMBDA_ERROR_ALARMS.errors_per_5_minutes
   lambda_zips = {
     for name, zip in data.archive_file.lambda : name => { path = zip.output_path, hash = zip.output_base64sha256 }
   }

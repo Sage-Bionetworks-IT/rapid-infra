@@ -13,11 +13,14 @@
 #                         makes it a Synapse file at the same path, as the service account
 #         Synced          each file's result is in the results bucket, under runs/
 #
+# A failed run, an event the rule could not deliver, and a Lambda error are emailed.
+#
 # Each bucket has its own sidecar rule, target and parameter here, so no shared resource lists
 # every bucket. modules/provider-bucket makes the bucket's EventBridge notification, and the
 # bucket's policy grants the roles here their S3 access. A bucket that config drops destroys its rule, target and
-# parameter, so its sidecars start no run; every other resource is kept in AWS when config drops
-# it (lifecycle { destroy = false }).
+# parameter, so its sidecars start no run, and an ALARM_EMAIL that config changes or clears
+# destroys its subscription; every other resource is kept in AWS when config drops it
+# (lifecycle { destroy = false }).
 
 locals {
   run_name  = "${var.prefix}-sync"
@@ -33,6 +36,7 @@ locals {
   # Every bucket's sidecar rule, each named after its bucket
   rule_arns         = "arn:aws:events:${var.region}:${var.account}:rule/${local.rule_name}-*"
   dlq_arn           = "arn:aws:sqs:${var.region}:${var.account}:${local.rule_name}-dlq"
+  alarms_arn        = "arn:aws:sns:${var.region}:${var.account}:${var.prefix}-alarms"
   bucket_parameters = "/${local.run_name}/buckets"
   # Each service account's token is in its own secret, which the deploy keeps equal to the
   # environment's copy: the pipeline signs in to Synapse as the bucket's service account, the
@@ -212,6 +216,29 @@ resource "aws_lambda_function" "function" {
     log_group  = aws_cloudwatch_log_group.function[each.key].name
   }
   depends_on = [aws_iam_role_policy_attachment.function_logs, aws_iam_role_policy.function]
+
+  lifecycle {
+    destroy = false
+  }
+}
+
+# Each function's Errors alarm, which Vanta requires of every Lambda function
+resource "aws_cloudwatch_metric_alarm" "function_errors" {
+  for_each = local.functions
+
+  alarm_name          = "${each.value}-errors"
+  alarm_description   = "Lambda ${each.value} had ${var.lambda_errors_per_5_minutes}+ errors in 5 minutes. Check its log group, ${aws_cloudwatch_log_group.function[each.key].name}."
+  namespace           = "AWS/Lambda"
+  metric_name         = "Errors"
+  dimensions          = { FunctionName = each.value }
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  threshold           = var.lambda_errors_per_5_minutes
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.alarms.arn]
+  ok_actions          = [aws_sns_topic.alarms.arn]
 
   lifecycle {
     destroy = false
@@ -503,5 +530,172 @@ resource "aws_cloudwatch_event_target" "sidecar_created" {
   }
   dead_letter_config {
     arn = aws_sqs_queue.sidecar_dlq.arn
+  }
+}
+
+# The alarms, each emailed through one topic
+
+resource "aws_sns_topic" "alarms" {
+  name = "${var.prefix}-alarms"
+
+  lifecycle {
+    destroy = false
+  }
+}
+
+resource "aws_sns_topic_policy" "alarms" {
+  arn = aws_sns_topic.alarms.arn
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid       = "DenyInsecureTransport"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = "sns:Publish"
+        Resource  = local.alarms_arn
+        Condition = { Bool = { "aws:SecureTransport" = "false" } }
+      },
+      {
+        # This policy replaces SNS's default one, without which no CloudWatch alarm could publish
+        Sid       = "Alarms"
+        Effect    = "Allow"
+        Principal = { Service = "cloudwatch.amazonaws.com" }
+        Action    = "sns:Publish"
+        Resource  = local.alarms_arn
+        # Only this pipeline's alarms, each named after var.prefix
+        Condition = {
+          StringEquals = { "aws:SourceAccount" = var.account }
+          ArnLike      = { "aws:SourceArn" = "arn:aws:cloudwatch:${var.region}:${var.account}:alarm:${var.prefix}-*" }
+        }
+      },
+    ]
+  })
+
+  lifecycle {
+    destroy = false
+  }
+}
+
+# Confirm the subscription email once
+# An ALARM_EMAIL that config changes or clears destroys it, which unsubscribes the address
+resource "aws_sns_topic_subscription" "alarm_email" {
+  count = var.alarm_email == "" ? 0 : 1
+
+  topic_arn = aws_sns_topic.alarms.arn
+  protocol  = "email"
+  endpoint  = var.alarm_email
+}
+
+resource "aws_cloudwatch_event_rule" "run_failed" {
+  name        = "${local.run_name}-failed"
+  description = "Email each failed, timed-out or aborted sync run"
+  event_pattern = jsonencode({
+    source      = ["aws.states"]
+    detail-type = ["Step Functions Execution Status Change"]
+    detail = {
+      stateMachineArn = [local.state_machine_arn]
+      status          = ["FAILED", "TIMED_OUT", "ABORTED"]
+    }
+  })
+
+  lifecycle {
+    destroy = false
+  }
+}
+
+# The failed-run rule publishes as this role, so the topic's policy grants EventBridge nothing: no
+# rule in another account can pass a role of this one
+resource "aws_iam_role" "run_failed" {
+  name = "${local.run_name}-failed"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "events.amazonaws.com" }
+      Action    = "sts:AssumeRole"
+    }]
+  })
+
+  lifecycle {
+    destroy = false
+  }
+}
+
+resource "aws_iam_role_policy" "run_failed" {
+  name = "email-failed-run"
+  role = aws_iam_role.run_failed.name
+  policy = jsonencode({
+    Version   = "2012-10-17"
+    Statement = [{ Effect = "Allow", Action = "sns:Publish", Resource = local.alarms_arn }]
+  })
+
+  lifecycle {
+    destroy = false
+  }
+}
+
+resource "aws_cloudwatch_event_target" "run_failed" {
+  rule     = aws_cloudwatch_event_rule.run_failed.name
+  arn      = aws_sns_topic.alarms.arn
+  role_arn = aws_iam_role.run_failed.arn
+  input_transformer {
+    input_paths = {
+      status       = "$.detail.status"
+      input        = "$.detail.input"
+      error        = "$.detail.error"
+      cause        = "$.detail.cause"
+      executionArn = "$.detail.executionArn"
+    }
+    input_template = <<-EOT
+      "S3 → Synapse sync run <status>"
+      "Input: <input>"
+      "Error: <error>"
+      "Cause: <cause>"
+      "https://${var.region}.console.aws.amazon.com/states/home?region=${var.region}#/v2/executions/details/<executionArn>"
+    EOT
+  }
+
+  lifecycle {
+    destroy = false
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "sidecar_dlq" {
+  alarm_name          = "${local.rule_name}-dlq-messages"
+  alarm_description   = "EventBridge failed to start an S3 → Synapse sync run"
+  namespace           = "AWS/SQS"
+  metric_name         = "ApproximateNumberOfMessagesVisible"
+  dimensions          = { QueueName = aws_sqs_queue.sidecar_dlq.name }
+  statistic           = "Maximum"
+  period              = 300
+  evaluation_periods  = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.alarms.arn]
+
+  lifecycle {
+    destroy = false
+  }
+}
+
+# Vanta requires an age alarm on every queue, at 5000 s or less
+resource "aws_cloudwatch_metric_alarm" "sidecar_dlq_age" {
+  alarm_name          = "${local.rule_name}-dlq-age"
+  alarm_description   = "A sidecar event has sat in the DLQ for an hour: redrive or purge it"
+  namespace           = "AWS/SQS"
+  metric_name         = "ApproximateAgeOfOldestMessage"
+  dimensions          = { QueueName = aws_sqs_queue.sidecar_dlq.name }
+  statistic           = "Maximum"
+  period              = 300
+  evaluation_periods  = 1
+  threshold           = 3600
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.alarms.arn]
+
+  lifecycle {
+    destroy = false
   }
 }
