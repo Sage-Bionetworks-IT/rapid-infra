@@ -1,0 +1,210 @@
+/* Written by tools/copy_synapse_theme.py from synapse-web-monorepo c3fa87e0db40873eb6f5cd7f1fa968164eece30c
+   (Apache-2.0, see NOTICE). Do not edit. */
+:root {
+  --synapse-primary-main: #395979;
+  --synapse-primary-100: #d7dee4;
+  --synapse-primary-200: #b0bdc9;
+  --synapse-primary-300: #889baf;
+  --synapse-primary-400: #617a94;
+  --synapse-primary-500: #395979;
+  --synapse-primary-600: #2e4761;
+  --synapse-primary-700: #223549;
+  --synapse-primary-800: #172430;
+  --synapse-primary-900: #0b1218;
+  --synapse-secondary-main: #469285;
+  --synapse-secondary-100: #dae9e7;
+  --synapse-secondary-200: #b5d3ce;
+  --synapse-secondary-300: #90beb6;
+  --synapse-secondary-400: #6ba89d;
+  --synapse-secondary-500: #469285;
+  --synapse-secondary-600: #38756a;
+  --synapse-secondary-700: #2a6960;
+  --synapse-secondary-800: #1c3a35;
+  --synapse-secondary-900: #0e1d1b;
+  --synapse-tertiary-main: #EDC766;
+  --synapse-tertiary-100: #fbf4e0;
+  --synapse-tertiary-200: #f8e9c2;
+  --synapse-tertiary-300: #f4dda3;
+  --synapse-tertiary-400: #f1d285;
+  --synapse-tertiary-500: #edc766;
+  --synapse-tertiary-600: #be9f52;
+  --synapse-tertiary-700: #8e773d;
+  --synapse-tertiary-800: #5f5029;
+  --synapse-tertiary-900: #2f2814;
+  --synapse-grey-1000: #22252a;
+  --synapse-grey-900: #353a3f;
+  --synapse-grey-800: #4a5056;
+  --synapse-grey-700: #71767F;
+  --synapse-grey-600: #aeb5bc;
+  --synapse-grey-500: #d0d4d9;
+  --synapse-grey-400: #dfe2e6;
+  --synapse-grey-300: #eaecee;
+  --synapse-grey-200: #f1f3f5;
+  --synapse-grey-100: #fbfbfc;
+  --synapse-grey-v2-50: #f9f9fa;
+  --synapse-grey-v2-100: #eceef1;
+  --synapse-grey-v2-200: #dee0e5;
+  --synapse-grey-v2-300: #b7bfc9;
+  --synapse-grey-v2-400: #9eaab7;
+  --synapse-grey-v2-500: #87929e;
+  --synapse-grey-v2-600: #747d88;
+  --synapse-grey-v2-700: #616972;
+  --synapse-grey-v2-800: #4d535a;
+  --synapse-grey-v2-900: #3b4046;
+  --synapse-grey-v2-950: #33373d;
+  --synapse-neutral-main: #71767F;
+  --synapse-dark-primary-main: #164B6E;
+  --synapse-light-primary-main: #f8f9fa;
+  --synapse-light-primary-contrast-text: #164B6E;
+  --synapse-light-main: #f8f9fa;
+  --synapse-light-contrast-text: #22252a;
+  --synapse-success-main: #32a330;
+  --synapse-success-contrast-text: #ffffff;
+  --synapse-info-main: #017fa5;
+  --synapse-warning-main: #cc9f00;
+  --synapse-error-main: #c13415;
+  --synapse-text-primary: #353a3f;
+  --synapse-text-secondary: #4a5056;
+  --synapse-font-family: 'DM Sans', sans-serif;
+  --synapse-font-monospace: Menlo, 'Courier New', Courier, monospace;
+  --synapse-headline1-font-size: 24px;
+  --synapse-headline1-font-weight: 700;
+  --synapse-headline1-line-height: 28px;
+  --synapse-headline2-font-size: 20px;
+  --synapse-headline2-font-weight: 400;
+  --synapse-headline2-line-height: 24px;
+  --synapse-headline3-font-size: 18px;
+  --synapse-headline3-font-weight: 700;
+  --synapse-headline3-line-height: 20px;
+  --synapse-body1-font-size: 16px;
+  --synapse-body1-font-weight: 400;
+  --synapse-body1-line-height: 24px;
+  --synapse-body1Italic-font-size: 16px;
+  --synapse-body1Italic-font-weight: 400;
+  --synapse-body1Italic-line-height: 24px;
+  --synapse-body2-font-size: 12px;
+  --synapse-body2-font-weight: 400;
+  --synapse-body2-line-height: 24px;
+  --synapse-breadcrumb1-font-size: 14px;
+  --synapse-breadcrumb1-font-weight: 400;
+  --synapse-breadcrumb1-line-height: 16px;
+  --synapse-breadcrumb2-font-size: 14px;
+  --synapse-breadcrumb2-font-weight: 700;
+  --synapse-breadcrumb2-line-height: 16px;
+  --synapse-small-text1-font-size: 14px;
+  --synapse-small-text1-font-weight: 400;
+  --synapse-small-text1-line-height: 16px;
+  --synapse-small-text2-font-size: 14px;
+  --synapse-small-text2-font-weight: 700;
+  --synapse-small-text2-line-height: 16px;
+  --synapse-small-link-font-size: 14px;
+  --synapse-small-link-font-weight: 900;
+  --synapse-small-link-line-height: 16px;
+  --synapse-label-font-size: 14px;
+  --synapse-label-font-weight: 700;
+  --synapse-label-line-height: 16px;
+  --synapse-button-link-font-size: 16px;
+  --synapse-button-link-font-weight: 900;
+  --synapse-button-link-line-height: 20px;
+  --synapse-hint-text-font-size: 16px;
+  --synapse-hint-text-font-weight: 400;
+  --synapse-hint-text-line-height: 24px;
+  --synapse-section-title-font-size: 21px;
+  --synapse-section-title-font-weight: 700;
+  --synapse-section-title-line-height: 25px;
+  --synapse-subsection-header-font-size: 18px;
+  --synapse-subsection-header-font-weight: 700;
+  --synapse-subsection-header-line-height: 21px;
+  --synapse-data-field-key-font-size: 14px;
+  --synapse-data-field-key-font-weight: 400;
+  --synapse-data-field-key-line-height: 16px;
+  --synapse-spacing: 8px;
+  --synapse-border-radius: 3px;
+  --synapse-primary-action-color: var(--synapse-primary-main);
+}
+
+body {
+  margin: 0;
+  font-family: var(--synapse-font-family);
+  font-size: var(--synapse-body1-font-size);
+  line-height: var(--synapse-body1-line-height);
+  color: var(--synapse-text-primary);
+  background: var(--synapse-grey-100);
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: calc(2 * var(--synapse-spacing));
+  padding: calc(2 * var(--synapse-spacing)) calc(4 * var(--synapse-spacing));
+  background: #fff;
+  border-bottom: 1px solid var(--synapse-grey-400);
+}
+header svg {
+  height: calc(4 * var(--synapse-spacing));
+  width: auto;
+}
+h1 {
+  font-size: var(--synapse-headline1-font-size);
+  line-height: var(--synapse-headline1-line-height);
+  font-weight: var(--synapse-headline1-font-weight);
+  margin: 0;
+}
+h2 {
+  font-size: var(--synapse-headline2-font-size);
+  line-height: var(--synapse-headline2-line-height);
+  font-weight: 700;
+  color: var(--synapse-primary-action-color);
+  margin: 0;
+}
+section {
+  margin: calc(3 * var(--synapse-spacing)) 0;
+  padding: calc(3 * var(--synapse-spacing));
+  background: #fff;
+  border: 1px solid var(--synapse-grey-400);
+  border-radius: var(--synapse-border-radius);
+}
+section > div {
+  display: flex;
+  align-items: center;
+  gap: var(--synapse-spacing);
+}
+.title {
+  color: var(--synapse-text-secondary);
+  font-size: var(--synapse-small-text1-font-size);
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--synapse-small-text1-font-size);
+  line-height: 20px;
+}
+th {
+  text-align: left;
+  background: var(--synapse-grey-200);
+  color: var(--synapse-text-secondary);
+}
+th, td {
+  padding: var(--synapse-spacing);
+  border-bottom: 1px solid var(--synapse-grey-400);
+  vertical-align: top;
+}
+code {
+  font-family: var(--synapse-font-monospace);
+  font-size: 13px;
+  background: var(--synapse-grey-200);
+  padding: 0 4px;
+  border-radius: var(--synapse-border-radius);
+  overflow-wrap: anywhere;
+}
+a {
+  font-weight: 700;
+  color: var(--synapse-primary-action-color);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  text-decoration-thickness: 1px;
+  text-decoration-color: var(--synapse-grey-600);
+}
+a:hover {
+  text-decoration-color: var(--synapse-primary-action-color);
+  text-decoration-thickness: 2px;
+}

@@ -50,8 +50,9 @@ variables {
   alarm_email                 = "alerts@example.org"
   lambda_errors_per_5_minutes = 2
   lambda_zips = {
-    prepare = { path = "tests/lambda.zip", hash = "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=" }
-    sync    = { path = "tests/lambda.zip", hash = "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=" }
+    prepare  = { path = "tests/lambda.zip", hash = "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=" }
+    sync     = { path = "tests/lambda.zip", hash = "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=" }
+    explorer = { path = "tests/lambda.zip", hash = "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=" }
   }
   data_store_tags = { VantaContainsUserData = "true" }
 }
@@ -148,12 +149,51 @@ run "each_function_reads_only_what_its_step_needs" {
       wait_for_submitter = ["rapid-test-sync-wait-for-submitter", "uploader.handler", "arm64"]
       sync               = ["rapid-test-sync-file", "sync.handler", "arm64"]
       finalize           = ["rapid-test-sync-finalize", "finalize.handler", "arm64"]
+      explorer           = ["customWidget-rapid-test-explorer", "explorer.handler", "arm64"]
     }
-    error_message = "The five functions must be the bundles' handlers, on arm64"
+    error_message = "The six functions must be the bundles' handlers, on arm64"
   }
   assert {
     condition     = [for k in ["prepare", "finalize"] : aws_lambda_function.function[k].memory_size] == [10240, 10240]
     error_message = "Prepare and Finalize must have Lambda's most memory, for the largest sidecar"
+  }
+  assert {
+    condition = jsondecode(aws_iam_role_policy.function["explorer"].policy).Statement == [
+      { Effect = "Allow", Action = "states:ListExecutions", Resource = "arn:aws:states:us-east-1:111111111111:stateMachine:rapid-test-sync" },
+      { Effect = "Allow", Action = ["states:DescribeExecution", "states:GetExecutionHistory"], Resource = "arn:aws:states:us-east-1:111111111111:execution:rapid-test-sync:*" },
+      { Effect = "Allow", Action = "s3:GetObject", Resource = "arn:aws:s3:::rapid-test-sync-results-111111111111/runs/*" },
+      { Effect = "Allow", Action = "s3:ListBucket", Resource = "arn:aws:s3:::rapid-test-sync-results-111111111111" },
+      {
+        Effect = "Allow"
+        Action = ["logs:StartQuery", "logs:GetQueryResults"]
+        Resource = [
+          for group in ["lambda/rapid-test-sync-finalize", "lambda/rapid-test-sync-prepare", "lambda/rapid-test-sync-resolve-storage", "lambda/rapid-test-sync-file", "lambda/rapid-test-sync-wait-for-submitter"] :
+          "arn:aws:logs:us-east-1:111111111111:log-group:/aws/${group}:*"
+        ]
+      },
+      { Effect = "Allow", Action = "logs:StopQuery", Resource = "*" },
+    ]
+    error_message = "The run explorer must only read the runs, their outcome.json and the run's log groups"
+  }
+}
+
+run "the_dashboard_ends_with_the_run_explorer_and_names_no_bucket" {
+  command = plan
+
+  module {
+    source = "./modules/sync-pipeline"
+  }
+
+  assert {
+    condition = (
+      jsondecode(aws_cloudwatch_dashboard.sync.dashboard_body).widgets[length(jsondecode(aws_cloudwatch_dashboard.sync.dashboard_body).widgets) - 1].properties.endpoint ==
+      "arn:aws:lambda:us-east-1:111111111111:function:customWidget-rapid-test-explorer"
+    )
+    error_message = "The dashboard's last widget must be the run explorer"
+  }
+  assert {
+    condition     = alltrue([for bucket in keys(var.buckets) : !strcontains(aws_cloudwatch_dashboard.sync.dashboard_body, bucket)])
+    error_message = "No widget may name a bucket: a shared resource lists no bucket"
   }
 }
 
@@ -170,9 +210,10 @@ run "a_run_maps_over_the_files_prepare_lists_then_finalizes" {
   }
   assert {
     condition = jsondecode(aws_sfn_state_machine.sync.definition).States.Prepare.Parameters == {
-      "detail.$" = "$", "run_id.$" = "$$.Execution.Name", "execution_arn.$" = "$$.Execution.Id"
+      "detail.$"     = "$", "run_id.$" = "$$.Execution.Name", "execution_arn.$" = "$$.Execution.Id",
+      "start_time.$" = "$$.Execution.StartTime"
     }
-    error_message = "Prepare must get the event's detail, and the run's ID and ARN"
+    error_message = "Prepare must get the event's detail, and the run's ID, ARN and start"
   }
   assert {
     condition = {
@@ -197,6 +238,10 @@ run "a_run_maps_over_the_files_prepare_lists_then_finalizes" {
       for name in ["CheckBusy", "CheckRejected", "CheckOutcome"] : jsondecode(aws_sfn_state_machine.sync.definition).States[name].Choices[0].Next
     ] == ["BatchBusy", "Finalize", "Failed"]
     error_message = "A busy batch must end the run, a rejected one go to Finalize, and a FAILED outcome fail the run"
+  }
+  assert {
+    condition     = jsondecode(aws_sfn_state_machine.sync.definition).States.Failed.CausePath == "$.finalize.cause"
+    error_message = "A failed run must give Finalize's cause"
   }
   assert {
     condition = alltrue([
@@ -228,6 +273,7 @@ run "a_run_maps_over_the_files_prepare_lists_then_finalizes" {
     condition = jsondecode(aws_sfn_state_machine.sync.definition).States.SyncFiles.ItemBatcher == {
       MaxItemsPerBatch = 3
       BatchInput = {
+        "run_id.$"              = "$.run_id"
         "bucket.$"              = "$.bucket"
         "pat_secret.$"          = "$.pat_secret"
         "project_id.$"          = "$.storage.project_id"
@@ -236,7 +282,7 @@ run "a_run_maps_over_the_files_prepare_lists_then_finalizes" {
         "submitted_by.$"        = "$.uploader.submitted_by"
       }
     }
-    error_message = "Each Sync must get SYNC.files_per_batch files, with their bucket, secret, project, location, activity and uploader"
+    error_message = "Each Sync must get SYNC.files_per_batch files, with their run, bucket, secret, project, location, activity and uploader"
   }
   assert {
     condition = (
@@ -256,6 +302,12 @@ run "a_run_maps_over_the_files_prepare_lists_then_finalizes" {
       for s in jsondecode(aws_iam_role_policy.state_machine.policy).Statement : !contains(flatten([s.Action]), "s3:ListBucket")
     ])
     error_message = "A run must list a bucket only through that bucket's policy (modules/provider-bucket)"
+  }
+  assert {
+    condition = !anytrue([
+      for r in jsondecode(aws_iam_role_policy.state_machine.policy).Statement[0].Resource : strcontains(r, "explorer")
+    ])
+    error_message = "A run must not invoke the run explorer"
   }
   assert {
     condition = jsondecode(aws_sfn_state_machine.sync.definition).States.Prepare.Retry[1] == {
@@ -381,6 +433,7 @@ run "every_alarm_is_emailed" {
       [for a in aws_cloudwatch_metric_alarm.function_errors : a.alarm_name],
       [aws_cloudwatch_metric_alarm.sidecar_dlq.alarm_name, aws_cloudwatch_metric_alarm.sidecar_dlq_age.alarm_name],
       ))) == jsonencode([
+      "rapid-test-explorer-errors",
       "rapid-test-sidecar-created-dlq-age",
       "rapid-test-sidecar-created-dlq-messages",
       "rapid-test-sync-file-errors",
