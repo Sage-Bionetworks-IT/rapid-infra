@@ -4,5 +4,6 @@ pyyaml>=6.0
 jsonschema==4.25.1
 pytest~=8.4
 -r tools/requirements.txt
-# The sync Lambda's own dependencies, for its unit tests
--r src/lambda_sync/requirements.txt
+# The sync Lambda's own dependencies, for its unit tests (unhashed: the hashed set is the
+# bundle's, for arm64 Linux)
+-r src/lambda_sync/requirements.in

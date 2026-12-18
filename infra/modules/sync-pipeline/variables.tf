@@ -1,0 +1,50 @@
+variable "prefix" {
+  description = "What every name starts with: rapid-<env>"
+  type        = string
+}
+
+variable "account" {
+  description = "The AWS account the pipeline is in"
+  type        = string
+}
+
+variable "region" {
+  description = "The AWS region the pipeline is in"
+  type        = string
+}
+
+variable "buckets" {
+  description = "The provider buckets the pipeline indexes, by name: each one's Synapse project and service account"
+  type = map(object({
+    project_name       = string
+    service_account_id = string
+  }))
+}
+
+variable "synapse_endpoint" {
+  description = "The Synapse stack's base URL, which the Synapse steps sign in to"
+  type        = string
+}
+
+variable "sync" {
+  description = "How the pipeline indexes a batch (SYNC)"
+  type = object({
+    sidecar_filename             = string
+    max_concurrency              = number
+    tolerated_failure_percentage = number
+    results_retention_days       = number
+  })
+}
+
+variable "lambda_zips" {
+  description = "The Lambda bundles' zip files and their SHA-256 (base64): prepare holds src/lambda_prepare, sync src/lambda_sync with its requirements"
+  type = object({
+    prepare = object({ path = string, hash = string })
+    sync    = object({ path = string, hash = string })
+  })
+}
+
+variable "data_store_tags" {
+  description = "Tags on the results bucket, whose results list file paths"
+  type        = map(string)
+}

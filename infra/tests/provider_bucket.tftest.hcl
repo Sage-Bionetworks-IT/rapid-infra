@@ -28,10 +28,16 @@ variables {
   service_account_id      = "3000001"
   bucket                  = "rapid-test-a"
   owner_ids               = ["1000001", "2000001"]
+  sidecar_filename        = "sidecar.json"
   project_name            = "RAPID test A"
   sts_folder              = "sts"
-  project_acl             = []
-  sts_acl                 = []
+  pipeline_roles = {
+    run     = "arn:aws:iam::111111111111:role/rapid-test-sync"
+    prepare = "arn:aws:iam::111111111111:role/rapid-test-sync-prepare"
+    file    = "arn:aws:iam::111111111111:role/rapid-test-sync-file"
+  }
+  project_acl = []
+  sts_acl     = []
 }
 
 run "owner_txt_lists_the_owners_then_the_service_account" {
@@ -87,6 +93,9 @@ run "synapse_reads_and_writes_but_its_sts_sessions_only_upload" {
       DenyStsDelete             = "Deny"
       DenyStsOverwrite          = "Deny"
       DenySynapseOwnerFileWrite = "Deny"
+      SyncPipelineReadSidecars  = "Allow"
+      SyncPipelineReadObjects   = "Allow"
+      SyncPipelineList          = "Allow"
     }
     error_message = "The provider bucket's policy must have exactly these statements"
   }
@@ -115,6 +124,30 @@ run "synapse_reads_and_writes_but_its_sts_sessions_only_upload" {
       if s.Sid == "DenySynapseOwnerFileWrite"
     ] == [["arn:aws:s3:::rapid-test-a/owner.txt", "arn:aws:s3:::rapid-test-a/*/owner.txt"]]
     error_message = "Synapse's accounts must write no owner.txt, at the root or under a prefix"
+  }
+}
+
+run "each_pipeline_role_gets_only_what_its_step_needs" {
+  command = plan
+
+  module {
+    source = "./modules/provider-bucket"
+  }
+
+  assert {
+    condition = {
+      for s in jsondecode(module.provider_bucket.policy).Statement : s.Sid => [s.Principal.AWS, s.Action, s.Resource]
+      if startswith(s.Sid, "SyncPipeline")
+      } == {
+      SyncPipelineReadSidecars = ["arn:aws:iam::111111111111:role/rapid-test-sync-prepare", "s3:GetObject", "arn:aws:s3:::rapid-test-a/*/sidecar.json"]
+      SyncPipelineReadObjects  = ["arn:aws:iam::111111111111:role/rapid-test-sync-file", "s3:GetObject", "arn:aws:s3:::rapid-test-a/*"]
+      SyncPipelineList         = ["arn:aws:iam::111111111111:role/rapid-test-sync", "s3:ListBucket", "arn:aws:s3:::rapid-test-a"]
+    }
+    error_message = "Prepare must read only sidecars in a folder, Sync the objects, and a run list the bucket"
+  }
+  assert {
+    condition     = aws_s3_bucket_notification.this.eventbridge
+    error_message = "The bucket must send its events to EventBridge"
   }
 }
 

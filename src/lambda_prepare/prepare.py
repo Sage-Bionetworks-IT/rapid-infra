@@ -1,13 +1,14 @@
 """
 First step of a sync execution: turn a sidecar's S3 "Object Created" event into the folder to
-sync and its Synapse project.
+sync, its Synapse project and the secret of the token of the bucket's service account.
 
 Input (the EventBridge event's detail):  {"bucket": {"name": ...}, "object": {"key": ...}, ...}
-Output: {"bucket", "prefix", "sidecar_key", "project_name"}
+Output: {"bucket", "prefix", "sidecar_key", "project_name", "pat_secret"}
 
-The project comes from config (BUCKET_PROJECTS: bucket → project name), never from the
-sidecar: anyone who can write to the bucket could otherwise point the service account at any
-project it can edit.
+The project and the secret come from the bucket's SSM parameter, BUCKET_PARAMETERS/<bucket>
+({"project_name", "pat_secret"}), which the deploy makes from config, never from the sidecar:
+anyone who can write to the bucket could otherwise point a service account at any project it
+can edit.
 """
 
 import json
@@ -21,6 +22,7 @@ logger = logging.getLogger()
 logger.setLevel(logging.INFO)
 
 s3 = boto3.client("s3")
+ssm = boto3.client("ssm")
 
 
 class InvalidSidecarError(Exception):
@@ -31,10 +33,12 @@ def handler(event, _context):
     bucket = event["bucket"]["name"]
     key = event["object"]["key"]
     sidecar_name = os.environ["SIDECAR_FILENAME"]
-    projects = json.loads(os.environ["BUCKET_PROJECTS"])
 
-    if bucket not in projects:
-        raise InvalidSidecarError(f"Bucket '{bucket}' has no Synapse project configured")
+    try:
+        parameter = ssm.get_parameter(Name=f"{os.environ['BUCKET_PARAMETERS']}/{bucket}")
+    except ssm.exceptions.ParameterNotFound as e:
+        raise InvalidSidecarError(f"Bucket '{bucket}' has no Synapse project configured") from e
+    config = json.loads(parameter["Parameter"]["Value"])
 
     folder, _, name = key.rpartition("/")
     if name != sidecar_name or not folder:
@@ -43,6 +47,12 @@ def handler(event, _context):
         raise InvalidSidecarError(f"'{key}' is not a {sidecar_name} inside a folder")
 
     key, body = _read(bucket, key)
+    # Checked on the key read, which may be the decoded one: Sync skips every file under a//b, so
+    # the run would index nothing
+    if "" in key.rpartition("/")[0].split("/"):
+        raise InvalidSidecarError(
+            f"'{key}' has an empty path segment, under which nothing is indexed"
+        )
     try:
         sidecar = json.loads(body)
     except (UnicodeDecodeError, json.JSONDecodeError) as e:
@@ -54,7 +64,8 @@ def handler(event, _context):
         "bucket": bucket,
         "prefix": key.rpartition("/")[0] + "/",
         "sidecar_key": key,
-        "project_name": projects[bucket],
+        "project_name": config["project_name"],
+        "pat_secret": config["pat_secret"],
     }
     logger.info(json.dumps({"event": "sync_prepared", **result}))
     return result

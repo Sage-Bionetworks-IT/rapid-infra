@@ -4,7 +4,33 @@
 # config_dir come from the command line. tests/unit/test_tofu.py reads the plans of this file's
 # runs from `tofu test -json -verbose` and checks every planned action of a dropped bucket
 
-mock_provider "aws" {}
+mock_provider "aws" {
+  # ARNs that the aws provider's own validation accepts, in place of the mock's random
+  # strings, for each resource whose ARN another resource takes
+  mock_resource "aws_iam_role" {
+    defaults = {
+      arn = "arn:aws:iam::111111111111:role/mock"
+    }
+  }
+
+  mock_resource "aws_sqs_queue" {
+    defaults = {
+      arn = "arn:aws:sqs:us-east-1:111111111111:mock"
+    }
+  }
+
+  mock_resource "aws_sfn_state_machine" {
+    defaults = {
+      arn = "arn:aws:states:us-east-1:111111111111:stateMachine:mock"
+    }
+  }
+
+  mock_resource "aws_cloudwatch_log_group" {
+    defaults = {
+      arn = "arn:aws:logs:us-east-1:111111111111:log-group:mock"
+    }
+  }
+}
 
 # One instance per service account, as the root makes them (providers.tf)
 mock_provider "synapse" {
@@ -27,6 +53,14 @@ mock_provider "synapse" {
   mock_resource "synapse_folder" {
     defaults = {
       id = "syn101"
+    }
+  }
+}
+
+mock_provider "archive" {
+  mock_data "archive_file" {
+    defaults = {
+      output_base64sha256 = "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="
     }
   }
 }
@@ -117,6 +151,10 @@ run "no_provider_bucket_no_audit_trail" {
   assert {
     condition     = length(aws_cloudtrail.audit) == 0 && length(module.audit_bucket) == 0
     error_message = "An environment with no provider bucket must have no audit trail"
+  }
+  assert {
+    condition     = length(module.sync_pipeline) == 0
+    error_message = "An environment with no provider bucket must have no sync pipeline"
   }
 }
 

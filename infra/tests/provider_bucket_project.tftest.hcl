@@ -29,8 +29,14 @@ variables {
   service_account_id      = "3000001"
   bucket                  = "rapid-test-a"
   owner_ids               = []
+  sidecar_filename        = "sidecar.json"
   project_name            = "RAPID test A"
   sts_folder              = "sts"
+  pipeline_roles = {
+    run     = "arn:aws:iam::111111111111:role/rapid-test-sync"
+    prepare = "arn:aws:iam::111111111111:role/rapid-test-sync-prepare"
+    file    = "arn:aws:iam::111111111111:role/rapid-test-sync-file"
+  }
   project_acl = [
     { principal_id = "1000001", access_type = ["READ", "DOWNLOAD", "CREATE", "UPDATE"] },
     { principal_id = "1000002", access_type = ["READ"] },

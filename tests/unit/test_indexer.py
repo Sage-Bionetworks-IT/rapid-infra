@@ -381,16 +381,22 @@ def test_resolve_storage_finds_project_by_name_and_its_location(syn):
 
 
 def test_resolve_storage_never_creates_the_project(syn):
-    with pytest.raises(indexer.IndexingError, match="setup_synapse_projects.py"):
+    with pytest.raises(
+        indexer.IndexingError,
+        match="Each deploy creates it",
+    ):
         indexer.resolve_storage(syn, "RAPID A", "provider-a")
     assert syn.entities == {}
 
 
 @pytest.mark.parametrize("locations", [None, [1]])
 def test_resolve_storage_never_creates_the_location(syn, locations):
-    # No setting yet, or Synapse default storage (1): the setup script has not run
+    # No setting yet, or Synapse default storage (1): the deploy has not set the project up
     syn.entities[(None, "RAPID A")] = {"id": "syn1", "type": "project"}
     syn.upload_locations = locations
-    with pytest.raises(indexer.IndexingError, match="setup_synapse_projects.py"):
+    with pytest.raises(
+        indexer.IndexingError,
+        match="Each deploy sets it up",
+    ):
         indexer.resolve_storage(syn, "RAPID A", "provider-a")
     assert syn.upload_locations == locations and syn.locations == {}

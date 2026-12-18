@@ -20,10 +20,26 @@ class FakeS3:
         return {"Body": io.BytesIO(self.objects[(Bucket, Key)])}
 
 
+class FakeSSM:
+    class exceptions:
+        class ParameterNotFound(Exception):
+            pass
+
+    def __init__(self, parameters):
+        self.parameters = parameters
+
+    def get_parameter(self, Name):
+        if Name not in self.parameters:
+            raise self.exceptions.ParameterNotFound(Name)
+        return {"Parameter": {"Name": Name, "Value": self.parameters[Name]}}
+
+
 @pytest.fixture(autouse=True)
 def env(monkeypatch):
     monkeypatch.setenv("SIDECAR_FILENAME", "sidecar.json")
-    monkeypatch.setenv("BUCKET_PROJECTS", json.dumps({"provider-a": "RAPID A"}))
+    monkeypatch.setenv("BUCKET_PARAMETERS", "/rapid-test-sync/buckets")
+    value = json.dumps({"project_name": "RAPID A", "pat_secret": "rapid-test-synapse-pat-3"})
+    monkeypatch.setattr(prepare, "ssm", FakeSSM({"/rapid-test-sync/buckets/provider-a": value}))
 
 
 def _event(key, bucket="provider-a"):
@@ -37,13 +53,18 @@ def test_valid_sidecar(monkeypatch):
         "prefix": "batch1/",
         "sidecar_key": "batch1/sidecar.json",
         "project_name": "RAPID A",
+        "pat_secret": "rapid-test-synapse-pat-3",
     }
 
 
-def test_project_comes_from_config_not_sidecar(monkeypatch):
-    body = json.dumps({"synapse_project_name": "Someone else's project"}).encode()
+def test_project_and_service_account_come_from_config_not_sidecar(monkeypatch):
+    body = json.dumps(
+        {"synapse_project_name": "Someone else's project", "pat_secret": "another account's"}
+    ).encode()
     monkeypatch.setattr(prepare, "s3", FakeS3({("provider-a", "b/sidecar.json"): body}))
-    assert prepare.handler(_event("b/sidecar.json"), None)["project_name"] == "RAPID A"
+    result = prepare.handler(_event("b/sidecar.json"), None)
+    assert result["project_name"] == "RAPID A"
+    assert result["pat_secret"] == "rapid-test-synapse-pat-3"
 
 
 def test_url_encoded_key_falls_back_to_decoded(monkeypatch):
@@ -65,6 +86,17 @@ def test_rejected_events(monkeypatch, event, message):
     monkeypatch.setattr(prepare, "s3", FakeS3({}))
     with pytest.raises(prepare.InvalidSidecarError, match=message):
         prepare.handler(event, None)
+
+
+@pytest.mark.parametrize(
+    "event_key", ["a//b/sidecar.json", "/b/sidecar.json", "a%2F%2Fb/sidecar.json"]
+)
+def test_a_sidecar_under_an_empty_path_segment_fails_its_run(monkeypatch, event_key):
+    # Sync indexes no file under a//b, the encoded key's decoded folder too
+    sidecars = {("provider-a", k): b"{}" for k in ("a//b/sidecar.json", "/b/sidecar.json")}
+    monkeypatch.setattr(prepare, "s3", FakeS3(sidecars))
+    with pytest.raises(prepare.InvalidSidecarError, match="empty path segment"):
+        prepare.handler(_event(event_key), None)
 
 
 @pytest.mark.parametrize("body", [b"not json", b"[1, 2]", b"\xff\xfe"])

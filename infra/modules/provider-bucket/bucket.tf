@@ -16,6 +16,12 @@
 #   storage location on that prefix and register (and so download) any key in the bucket.
 # - owner.txt at the root lists the principals who may create a storage location on the bucket,
 #   always including the bucket's service account, who must be the location's creator.
+# - The sync pipeline (modules/sync-pipeline) reads the bucket's sidecars as Prepare
+#   (SyncPipelineReadSidecars), reads its objects as Sync (SyncPipelineReadObjects) and lists it
+#   as a run (SyncPipelineList). The policy takes those roles' ARNs from the sync pipeline, so
+#   it waits for them: S3 refuses a policy that names a role that does not exist.
+# - The bucket sends its S3 events to EventBridge, where its sidecar rule (modules/sync-pipeline)
+#   picks out sidecars.
 # - CORS for browser uploads (any origin).
 #
 # A bucket that config drops is forgotten, never destroyed (lifecycle { destroy = false }), so it
@@ -93,7 +99,41 @@ module "provider_bucket" {
       Resource  = ["arn:aws:s3:::${var.bucket}/owner.txt", "arn:aws:s3:::${var.bucket}/*/owner.txt"]
       Condition = { StringEquals = { "aws:PrincipalAccount" = var.synapse_aws_account_ids } }
     },
+    # Only sidecars, in a folder
+    {
+      Sid       = "SyncPipelineReadSidecars"
+      Effect    = "Allow"
+      Principal = { AWS = var.pipeline_roles.prepare }
+      Action    = "s3:GetObject"
+      Resource  = "arn:aws:s3:::${var.bucket}/*/${var.sidecar_filename}"
+    },
+    # A file's MD5, when its ETag is not one, is read from the object
+    {
+      Sid       = "SyncPipelineReadObjects"
+      Effect    = "Allow"
+      Principal = { AWS = var.pipeline_roles.file }
+      Action    = "s3:GetObject"
+      Resource  = "arn:aws:s3:::${var.bucket}/*"
+    },
+    # A run's Distributed Map lists the sidecar's folder
+    {
+      Sid       = "SyncPipelineList"
+      Effect    = "Allow"
+      Principal = { AWS = var.pipeline_roles.run }
+      Action    = "s3:ListBucket"
+      Resource  = "arn:aws:s3:::${var.bucket}"
+    },
   ]
+}
+
+# Every S3 event goes to EventBridge, where the bucket's sidecar rule picks out sidecars
+resource "aws_s3_bucket_notification" "this" {
+  bucket      = module.provider_bucket.bucket
+  eventbridge = true
+
+  lifecycle {
+    destroy = false
+  }
 }
 
 resource "aws_s3_bucket_cors_configuration" "this" {
