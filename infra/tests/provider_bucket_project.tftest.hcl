@@ -40,6 +40,10 @@ variables {
   sts_acl = [
     { principal_id = "1000003", access_type = ["READ", "DOWNLOAD", "CREATE", "UPDATE", "DELETE"] },
   ]
+  report_acl = [
+    { principal_id = "1000001", access_type = ["READ", "DOWNLOAD", "CREATE", "UPDATE"] },
+    { principal_id = "1000002", access_type = ["READ", "DOWNLOAD"] },
+  ]
 }
 
 run "the_project_and_its_sts_folder_upload_only_to_the_bucket" {
@@ -162,7 +166,20 @@ run "each_sharing_setting_is_its_configs_plus_the_service_account_as_administrat
     error_message = "The sts folder's ACL must be sts_acl's, plus the service account as administrator"
   }
   assert {
-    condition     = synapse_acl.sts_folder.entity_id == synapse_folder.sts.id && synapse_acl.project.entity_id == synapse_project.this.id
+    condition = jsonencode({
+      for a in synapse_acl.intake_reports.resource_access : a.principal_id => sort(a.access_type)
+      }) == jsonencode({
+      "3000001" = sort(["READ", "DOWNLOAD", "CREATE", "UPDATE", "DELETE", "CHANGE_PERMISSIONS", "CHANGE_SETTINGS", "MODERATE"])
+      "1000001" = sort(["READ", "DOWNLOAD", "CREATE", "UPDATE"])
+      "1000002" = sort(["READ", "DOWNLOAD"])
+    })
+    error_message = "The intake-reports folder's ACL must be report_acl's, plus the service account as administrator"
+  }
+  assert {
+    condition = (
+      synapse_acl.sts_folder.entity_id == synapse_folder.sts.id && synapse_acl.project.entity_id == synapse_project.this.id &&
+      synapse_acl.intake_reports.entity_id == synapse_folder.intake_reports.id && synapse_folder.intake_reports.name == "intake-reports"
+    )
     error_message = "Each ACL must be its entity's own"
   }
 }

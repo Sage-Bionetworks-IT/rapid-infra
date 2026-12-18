@@ -34,6 +34,7 @@ variables {
   prepare_role            = "arn:aws:iam::111111111111:role/rapid-test-sync-prepare"
   project_acl             = []
   sts_acl                 = []
+  report_acl              = []
 }
 
 run "owner_txt_lists_the_owners_then_the_service_account" {

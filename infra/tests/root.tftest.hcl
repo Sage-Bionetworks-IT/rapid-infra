@@ -110,6 +110,8 @@ run "bucket_b_dropped" {
           sts_folder         = "sts"
           project_acl        = []
           sts_acl            = []
+          report_acl         = []
+          notify             = { contributors = [], failure = [], success = [] }
         }
       }
     }
