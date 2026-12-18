@@ -1,10 +1,6 @@
-import json
 import os
 import sys
 from pathlib import Path
-
-import aws_cdk as cdk
-import pytest
 
 # Lambda handlers import their siblings as top-level modules, as they do in the Lambda bundle
 ROOT = Path(__file__).parents[1]
@@ -20,13 +16,3 @@ os.environ.update(
     AWS_SECRET_ACCESS_KEY="testing",
 )
 os.environ.pop("AWS_PROFILE", None)
-
-
-@pytest.fixture
-def app():
-    """
-    A CDK app with cdk.json's feature flags, as `cdk synth` uses, that skips asset bundling
-    (no Docker, no pip) for template assertions.
-    """
-    context = json.loads((ROOT / "cdk.json").read_text())["context"]
-    return cdk.App(context={**context, "aws:cdk:bundling-stacks": []})
